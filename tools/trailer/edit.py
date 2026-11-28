@@ -6,6 +6,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 MODE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('-') else 'wide'
 DRAFT = '--draft' in sys.argv
 FPS = 24
+GAIN = next((a.split('=')[1] for a in sys.argv if a.startswith('--gain=')), '-2.3')
 BOLD = '/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf'
 MED = '/usr/share/fonts/opentype/inter/InterDisplay-Medium.otf'
 MONO = [f for f in glob.glob('/usr/share/fonts/**/JetBrainsMono-Regular.*', recursive=True)] or [MED]
@@ -56,7 +57,7 @@ if MODE == 'wide':
     MUSIC_AT = 0.0
     OUT = 'rebellion-trailer'
 else:
-    W, H, SRC = 1080, 1920, '1080x1920'
+    W, H, SRC = 1080, 1920, '720x1280'
     CUT = [
         ('shot', 'night-menu', 0, 3.0, 0.3, 0, [T('Russia has invaded.', 0.3, 2.8, 62, 'h*0.16', BOLD)]),
         ('shot', 'ambush-side', 0, 4.0, 0, 0, [T('A rebellion has risen.', 0.2, 3.8, 62, 'h*0.16', BOLD)]),
@@ -117,7 +118,7 @@ for i, (kind, src, skip, dur, fi, fo, ts) in enumerate(CUT):
     vf += texts(ts)
     vf.append('format=yuv420p')
     run(['ffmpeg', '-y', '-v', 'error', *inp, '-t', f'{dur}', '-r', str(FPS), '-vf', ','.join(vf),
-         '-c:v', 'libx264', '-preset', 'veryfast' if DRAFT else 'slow', '-crf', '20' if DRAFT else '15', '-pix_fmt', 'yuv420p', seg])
+         '-c:v', 'libx264', '-preset', 'veryfast' if DRAFT else 'slow', '-crf', '20' if DRAFT else '21', '-maxrate', '9M', '-bufsize', '18M', '-pix_fmt', 'yuv420p', seg])
     print(f'{total:6.2f}  {kind:5} {src or "":15} {dur}'); total += dur
 print('total', total)
 
@@ -139,7 +140,7 @@ for k, (name, at, vol, flt) in enumerate(SFX):
 if any(f == 'RADIO' for *_, f in SFX):   # radio hiss under the voice line
     at = next(a for n, a, v, f in SFX if f == 'RADIO')
     fc.append(f'anoisesrc=d=4.6:c=pink:a=0.05,highpass=f=800,lowpass=f=5000,afade=t=in:d=0.15,afade=t=out:st=4.2:d=0.4,adelay={int((at - 0.4) * 1000)}:all=1[hiss]'); labels.append('[hiss]')
-fc.append(''.join(labels) + f'amix=inputs={len(labels)}:normalize=0:duration=longest,loudnorm=I=-15:TP=-1.5:LRA=11,apad,atrim=0:{total}[a]')
+fc.append(''.join(labels) + f'amix=inputs={len(labels)}:normalize=0:duration=longest,volume={GAIN}dB,alimiter=limit=0.89:level=0,apad,atrim=0:{total}[a]')
 out = f'build/{OUT}{"-draft" if DRAFT else ""}.mp4'
 run(['ffmpeg', '-y', '-v', 'error', '-i', f'build/{MODE}-video.mp4', *ins, '-filter_complex', ';'.join(fc),
      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', out])
