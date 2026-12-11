@@ -1,3 +1,4 @@
+import { ControlRace } from '../sim/campaign';
 // Runs the deterministic simulation at a fixed tick rate, off the main thread, so rendering
 // never waits on game logic and game logic never waits on rendering.
 import { FELL_PANCAKE, FIRE_OUT, floorsAlight } from '../sim/collapse';
@@ -77,6 +78,7 @@ const MAX_CATCH_UP_TICKS = 4;
  * The game being played: the world, and the computer or the staff of every army, all built
  * from the one description of it the page sends (src/sim/match.ts).
  */
+let race: ControlRace | undefined;
 let game: Game | null = null;
 /**
  * Co-op (client/net.ts). The host runs on its own clock like a game alone, and reports the
@@ -118,6 +120,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   if (msg.type === 'init') {
     game = createGame(msg.match);
+    race = msg.chapter === undefined ? undefined : new ControlRace(msg.chapter);
     worksSent = -1;
     felledSent = 0;
     seat = msg.seat;
@@ -168,6 +171,8 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
 function tick(g: Game, orders: Command[], quiet = false): number {
   const t0 = performance.now();
   g.tick(orders);
+  if (race && g.world.tick % TICK_RATE === 0)
+    race.advance(g.world.tick / TICK_RATE, g.world.townOwner, g.world.map.townCount);
   const w = g.world;
   if (!quiet && mode !== 'solo' && w.tick % HASH_EVERY === 0) hashes.push(w.tick, hashWorld(w));
   return performance.now() - t0;
@@ -412,6 +417,7 @@ function postSnapshot(w: World, simMs: number): void {
   const events = Int32Array.from(w.events);
   w.events.length = 0;
   const snapshot: Snapshot = {
+    race: race ? { score: race.score, winner: race.winner } : undefined,
     type: 'snapshot',
     tick: w.tick,
     count: n,

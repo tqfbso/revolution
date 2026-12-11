@@ -1,3 +1,5 @@
+import { chapters, chapterLink, priority } from './sim/campaign';
+import { controlPanel } from './client/control';
 // The typeface ships with the game (security review, finding 9): no request to Google.
 import '@fontsource/inter/latin-300.css';
 import '@fontsource/inter/latin-400.css';
@@ -341,6 +343,17 @@ async function start(): Promise<void> {
       showPause();
     }
   };
+  const chapter =
+    !coop && params.has('chapter')
+      ? chapters.findIndex((_, k) => String(k) === params.get('chapter'))
+      : -1;
+  const updateRace =
+    chapter >= 0
+      ? controlPanel(chapter, map, structures, terrain, rts, scene, sun, sunDir, (x, z, q) =>
+          input.orderTo(x, z, true, q),
+        )
+      : null;
+  let ended = false;
   worker.onmessage = (e: MessageEvent<Snapshot>) => {
     seenTick = e.data.tick;
     structures.applySnapshot(e.data, performance.now() / 1000);
@@ -350,6 +363,12 @@ async function start(): Promise<void> {
     debrief?.applySnapshot(e.data);
     units.applySnapshot(e.data, performance.now());
     card.applySnapshot(e.data);
+    updateRace?.(e.data);
+    const race = e.data.race;
+    if (race && race.winner >= 0 && !ended && debrief) {
+      debrief.result = 'District control · Red ' + race.score[0] + ' / Blue ' + race.score[1] + '.';
+      card.onOver?.(race.winner === 0, NaN, NaN);
+    }
     routes.applySnapshot(e.data);
     rings.applySnapshot(e.data);
     production.applySnapshot(e.data);
@@ -409,6 +428,16 @@ async function start(): Promise<void> {
     // A short ending first (the audit, 4.2): the camera glides to the headquarters that
     // fell and the sting plays; the end screen comes up over it after ENDING seconds.
     card.onOver = (won, x, z) => {
+      if (ended) return;
+      ended = true;
+      if (chapter >= 0 && won) {
+        try {
+          localStorage.setItem('rev.win.' + chapter, '1');
+        } catch {
+          /* storage blocked */
+        }
+        if (chapter + 1 < chapters.length) debrief.next = chapterLink(chapter + 1);
+      }
       sound.ui(won ? 'win' : 'lose');
       if (Number.isFinite(x)) rts.glideTo(x, z, 110);
       document.body.classList.add('ending');
@@ -505,7 +534,15 @@ async function start(): Promise<void> {
   const speed = Number(params.get('speed') ?? saved ?? 1) || 1;
   speedNow = speed;
   const controlAll = !coop && params.get('control') === 'all';
-  post({ type: 'init', match, seat, speed, net: coop ? coop.role : 'solo', free: controlAll });
+  post({
+    type: 'init',
+    chapter: chapter >= 0 ? chapter : undefined,
+    match,
+    seat,
+    speed,
+    net: coop ? coop.role : 'solo',
+    free: controlAll,
+  });
   const speedEl = document.getElementById('game-speed') as HTMLSelectElement | null;
   const setSpeed = (v: number) => {
     speedNow = v;
@@ -557,7 +594,8 @@ async function start(): Promise<void> {
   });
   // The skirmish opens on your headquarters.
   if (scenario === 'skirmish' && map.startX[myTeam] >= 0) {
-    rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
+    if (chapter >= 0) rts.look(map.startX[myTeam] * 4 + 19, map.startY[myTeam] * 4 + 17, 74, -0.38);
+    else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
@@ -620,6 +658,8 @@ async function start(): Promise<void> {
     works,
     supply,
   );
+  if (chapter >= 0)
+    minimap.priority = () => priority(chapter, Math.floor(seenTick / TICK_RATE), map.townCount);
   minimap.pick = (x, z) => input.pickAt(x, z);
   // The front line (decision 138): traced four times a second from what the army knows,
   // on the minimap and, zoomed out, on the ground. ?front=0 turns it off.
