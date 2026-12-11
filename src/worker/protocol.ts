@@ -91,6 +91,7 @@ export type ToWorker =
   | { type: 'alone' }
   /** Game speed (0.5 to 16) and pause: both only change when ticks run, never what a tick does. */
   | { type: 'speed'; speed: number }
+  | { type: 'reinforce'; group: number }
   | { type: 'pause'; paused: boolean };
 
 /** In `structStage`: the building is fortified (sandbagged and loopholed). */
@@ -105,7 +106,7 @@ export const STRUCT_PANCAKE = 32;
 
 /** Simulation worker -> main thread, once per simulated tick batch. */
 export interface Snapshot {
-  race?: { score: number[]; winner: number };
+  race?: import('../sim/campaign').FrontState;
   type: 'snapshot';
   tick: number;
   count: number;
