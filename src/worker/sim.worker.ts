@@ -135,7 +135,16 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     inbox = [];
     accumulator = TICK_MS; // run the first tick immediately
     lastTime = performance.now();
+    // Render the opening position without spending command time compiling shaders.
+    if (race) {
+      paused = true;
+      accumulator = 0;
+      const elapsed = tick(game, []);
+      postSnapshot(game.world, elapsed);
+    }
     if (timer === undefined) timer = setInterval(pump, 5);
+  } else if (msg.type === 'reinforce') {
+    if (mode === 'solo') race?.request(msg.group);
   } else if (msg.type === 'command') {
     // Applied on the next tick this sim runs on its own clock (alone, or as the host).
     // Whoever it is from, this player or another's browser, it is signed here with the seat
@@ -170,9 +179,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
 /** One tick: the players' orders, then the computer's, then the world moves. */
 function tick(g: Game, orders: Command[], quiet = false): number {
   const t0 = performance.now();
+  race?.orders(g.world, orders);
   g.tick(orders);
-  if (race && g.world.tick % TICK_RATE === 0)
-    race.advance(g.world.tick / TICK_RATE, g.world.townOwner, g.world.map.townCount);
+  race?.advance(g.world);
   const w = g.world;
   if (!quiet && mode !== 'solo' && w.tick % HASH_EVERY === 0) hashes.push(w.tick, hashWorld(w));
   return performance.now() - t0;
@@ -417,7 +426,7 @@ function postSnapshot(w: World, simMs: number): void {
   const events = Int32Array.from(w.events);
   w.events.length = 0;
   const snapshot: Snapshot = {
-    race: race ? { score: race.score, winner: race.winner } : undefined,
+    race: race?.state,
     type: 'snapshot',
     tick: w.tick,
     count: n,

@@ -22,6 +22,7 @@ const EDGE_PX = 6;
 
 /** Classic RTS camera: looks at a point on the ground, pans, zooms and rotates around it. */
 export class RtsCamera {
+  cinema = false;
   readonly camera = new THREE.PerspectiveCamera(40, 1, 1, 4000);
   private goal = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 + 8, dist: 260, yaw: 0 };
   private cur = { ...this.goal };
@@ -121,6 +122,7 @@ export class RtsCamera {
     if (k.has('KeyE')) this.goal.yaw -= 1.6 * dt;
 
     const g = this.goal;
+    if (this.cinema) g.yaw += dt * 0.11;
     if (right !== 0 || forward !== 0) {
       const speed = g.dist * 1.1 * dt;
       const sin = Math.sin(g.yaw);
@@ -140,7 +142,7 @@ export class RtsCamera {
     c.yaw += (g.yaw - c.yaw) * a;
 
     const groundY = this.terrain.heightAt(c.x, c.z);
-    const pitch = pitchAt(c.dist);
+    const pitch = this.cinema ? 0.35 : pitchAt(c.dist);
     const horizontal = Math.cos(pitch) * c.dist;
     this.camera.position.set(
       c.x + Math.sin(c.yaw) * horizontal,

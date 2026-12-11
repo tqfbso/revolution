@@ -286,3 +286,278 @@
   color: #ffc783;
   font-size: 11px;
 }
+.campaign #perf,
+.campaign #towns,
+.campaign #armies {
+  display: none !important;
+}
+.campaign #control-race {
+  width: 244px;
+  border: 1px solid #a3c5d345;
+  border-top: 2px solid #ff754e;
+  background: linear-gradient(140deg, #101d27f5, #071018eb);
+  box-shadow: 0 7px 30px #0005;
+  padding: 12px 14px;
+}
+#control-race article,
+#control-race nav {
+  display: flex;
+  gap: 5px;
+}
+#control-race article button {
+  height: 47px;
+  font: 600 11px Inter;
+  background: #203543;
+  border: 1px solid #506573;
+  color: white;
+}
+#control-race em {
+  display: block;
+  font: 700 13px monospace;
+  margin-top: 4px;
+  color: #ffc379;
+}
+#control-race article button:disabled {
+  opacity: 0.39;
+}
+#control-race button:not(:disabled):hover {
+  background: #445c6e;
+}
+#control-race aside {
+  font: 600 11px monospace;
+  letter-spacing: 0.035em;
+  padding: 15px 0 7px;
+  color: #cfdee6;
+}
+#control-race nav {
+  margin-top: 8px;
+}
+#control-race nav button {
+  height: 28px;
+  font: 500 11px Inter;
+  border: 0;
+  flex: auto;
+  background: #ffffff12;
+}
+#control-race #locate {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+}
+#control-race small {
+  margin-top: 1px;
+}
+#control-race strong {
+  font: 700 21px monospace;
+}
+#round-flash {
+  position: fixed;
+  pointer-events: none;
+  left: 50%;
+  top: 16%;
+  transform: translateX(-50%);
+  text-shadow: 0 2px 8px black;
+  text-align: center;
+  color: white;
+  font: 500 13px Inter;
+  padding: 16px 40px;
+  background: linear-gradient(90deg, transparent, #06111dbb, transparent);
+  z-index: 4;
+}
+#round-flash strong {
+  display: block;
+  font: 700 clamp(21px, 3vw, 44px) Inter;
+  letter-spacing: -0.05em;
+}
+#round-flash small,
+#atlas small {
+  text-transform: uppercase;
+  font: 600 11px monospace;
+  color: #ffbd7b;
+  letter-spacing: 0.13em;
+}
+#atlas {
+  padding: 0;
+  background: #09141e;
+  color: #ebf1f6;
+  border: 1px solid #345062;
+  max-width: 96vw;
+  max-height: 96vh;
+}
+#atlas[open] {
+  display: flex;
+  align-items: center;
+}
+#atlas::backdrop {
+  background: #04090edf;
+  backdrop-filter: blur(5px);
+}
+#atlas aside {
+  width: clamp(205px, 24vw, 310px);
+  padding: 2vw;
+  box-sizing: border-box;
+  font: 13px/1.55 Inter;
+}
+#atlas h2 {
+  font-size: 30px;
+  margin: 6px 0;
+  letter-spacing: -0.045em;
+}
+#atlas p {
+  color: #afc2cc;
+  margin: 8px 0;
+}
+#atlas hr {
+  margin: 18px 0;
+  border: 0;
+  border-top: 1px solid #293a4b;
+}
+#atlas input {
+  width: 100%;
+  accent-color: coral;
+}
+#atlas time,
+#atlas output {
+  display: block;
+  color: #ffbd7b;
+}
+#atlas button,
+#exit-cinema {
+  background: #253747;
+  padding: 10px 12px;
+  color: white;
+  border-radius: 3px;
+  margin-top: 8px;
+}
+#atlas button {
+  width: 100%;
+}
+#atlas #commit {
+  background: coral;
+  color: #15191e;
+  font-weight: 700;
+}
+#atlas #commit:disabled {
+  opacity: 0.35;
+}
+#atlas canvas {
+  display: block;
+  position: static;
+  width: min(66vw, 90vh);
+  height: min(66vw, 90vh);
+  cursor: crosshair;
+  touch-action: none;
+}
+#exit-cinema {
+  display: none;
+  position: fixed;
+  right: 24px;
+  bottom: 3vh;
+  z-index: 18;
+}
+.cinema #exit-cinema {
+  display: block;
+}
+.cinema #game {
+  clip-path: inset(9% 0);
+}
+.cinema {
+  background: black;
+}
+.cinema
+  :is(#left, #right, #bottom, #alerts, #alert-arrows, #minimap, #log, #round-flash, #inspect) {
+  visibility: hidden;
+}
+@media (max-height: 740px), (max-width: 1150px) {
+  .campaign #control-race {
+    zoom: 0.83;
+  }
+  #round-flash {
+    top: 23%;
+    padding: 8px 12px;
+  }
+  #atlas aside {
+    font-size: 11px;
+    padding: 14px;
+  }
+}
+.campaign #missions:has(.hint:only-child) {
+  display: none !important;
+}
+.campaign #inspect {
+  top: auto;
+  bottom: 25%;
+  left: 16px;
+}
+#take-command {
+  position: fixed;
+  top: auto;
+  bottom: 6vh;
+  width: min(610px, 85vw);
+  border: 1px solid #ffffff33;
+  border-top: 3px solid #fc623f;
+  background: linear-gradient(115deg, #131f29fa, #09131ef5);
+  color: white;
+  padding: 22px 26px;
+  font: 14px Inter;
+  box-shadow: 0 15px 55px #0007;
+}
+#take-command::backdrop {
+  background: linear-gradient(transparent 44%, #0009);
+}
+#take-command small {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font: 600 11px monospace;
+  color: #ffad7b;
+}
+#take-command h2 {
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+#take-command p {
+  margin: 0 0 16px;
+  color: #dce4eb;
+  line-height: 1.5;
+}
+#take-command section {
+  display: flex;
+  gap: 7px;
+}
+#take-command button {
+  flex: 1;
+  background: #203440;
+  border-radius: 3px;
+  color: white;
+  font: 600 14px Inter;
+  height: auto;
+  padding: 13px 5px;
+  white-space: normal;
+}
+#take-command span {
+  display: block;
+  opacity: 0.85;
+  font: 11px Inter;
+  margin-top: 5px;
+}
+#take-command button:last-child {
+  background: #ff6945;
+  color: #101920;
+}
+#take-command button:is(:hover, :focus-visible) {
+  outline: 1px solid #ffb28e;
+  outline-offset: 2px;
+}
+.campaign .screen.over h1 {
+  font-weight: 700;
+  letter-spacing: -0.055em;
+}
+.campaign .screen.over::before {
+  background-image: url('/dawn.jpg');
+  opacity: 0.19;
+}

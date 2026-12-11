@@ -1,4 +1,4 @@
-import { chapters, chapterLink, priority } from './sim/campaign';
+import { chapters, chapterLink } from './sim/campaign';
 import { controlPanel } from './client/control';
 // The typeface ships with the game (security review, finding 9): no request to Google.
 import '@fontsource/inter/latin-300.css';
@@ -344,15 +344,36 @@ async function start(): Promise<void> {
     }
   };
   const chapter =
-    !coop && params.has('chapter')
-      ? chapters.findIndex((_, k) => String(k) === params.get('chapter'))
+    !coop && scenario === 'skirmish' && armies === 2 && params.has('chapter')
+      ? chapters.findIndex(
+          (_, k) => String(k) === params.get('chapter') && chapters[k].map === layout,
+        )
       : -1;
   const updateRace =
     chapter >= 0
-      ? controlPanel(chapter, map, structures, terrain, rts, scene, sun, sunDir, (x, z, q) =>
-          input.orderTo(x, z, true, q),
+      ? controlPanel(
+          chapter,
+          map,
+          structures,
+          terrain,
+          rts,
+          scene,
+          sun,
+          sunDir,
+          (x, z, q) => input.orderTo(x, z, true, q),
+          units,
+          (group) => post({ type: 'reinforce', group }),
+          setPaused,
+          () => paused,
         )
       : null;
+  if (updateRace) {
+    renderer.toneMappingExposure = night ? 1.42 : 1.28;
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = 95;
+      scene.fog.far = night ? 700 : 880;
+    }
+  }
   let ended = false;
   worker.onmessage = (e: MessageEvent<Snapshot>) => {
     seenTick = e.data.tick;
@@ -360,13 +381,18 @@ async function start(): Promise<void> {
     works.applySnapshot(e.data);
     cameras.applySnapshot(e.data, performance.now() / 1000);
     civilians.applySnapshot(e.data, performance.now() / 1000);
-    debrief?.applySnapshot(e.data);
+    if (!ended || !updateRace) debrief?.applySnapshot(e.data);
     units.applySnapshot(e.data, performance.now());
     card.applySnapshot(e.data);
-    updateRace?.(e.data);
+    updateRace?.record(e.data);
     const race = e.data.race;
     if (race && race.winner >= 0 && !ended && debrief) {
-      debrief.result = 'District control · Red ' + race.score[0] + ' / Blue ' + race.score[1] + '.';
+      debrief.result =
+        race.history
+          .map(
+            ([red, blue], k) => map.townName[chapters[chapter].route[k]] + ' ' + red + '–' + blue,
+          )
+          .join('  ·  ') + '.';
       card.onOver?.(race.winner === 0, NaN, NaN);
     }
     routes.applySnapshot(e.data);
@@ -432,13 +458,15 @@ async function start(): Promise<void> {
       ended = true;
       if (chapter >= 0 && won) {
         try {
-          localStorage.setItem('rev.win.' + chapter, '1');
+          localStorage.setItem('rev.fronts.' + chapter, '1');
         } catch {
           /* storage blocked */
         }
         if (chapter + 1 < chapters.length) debrief.next = chapterLink(chapter + 1);
       }
       sound.ui(won ? 'win' : 'lose');
+      rts.cinema = false;
+      document.body.classList.remove('cinema');
       if (Number.isFinite(x)) rts.glideTo(x, z, 110);
       document.body.classList.add('ending');
       setTimeout(() => debrief.show(won), ENDING_MS);
@@ -594,8 +622,10 @@ async function start(): Promise<void> {
   });
   // The skirmish opens on your headquarters.
   if (scenario === 'skirmish' && map.startX[myTeam] >= 0) {
-    if (chapter >= 0) rts.look(map.startX[myTeam] * 4 + 19, map.startY[myTeam] * 4 + 17, 74, -0.38);
-    else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
+    if (updateRace) {
+      const p = structures.townPos(updateRace.target());
+      rts.look(p.x, p.z, 175, 0.54);
+    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
@@ -658,8 +688,7 @@ async function start(): Promise<void> {
     works,
     supply,
   );
-  if (chapter >= 0)
-    minimap.priority = () => priority(chapter, Math.floor(seenTick / TICK_RATE), map.townCount);
+  if (updateRace) minimap.priority = updateRace.target;
   minimap.pick = (x, z) => input.pickAt(x, z);
   // The front line (decision 138): traced four times a second from what the army knows,
   // on the minimap and, zoomed out, on the ground. ?front=0 turns it off.
@@ -1043,6 +1072,8 @@ async function start(): Promise<void> {
     const now = performance.now();
     const dtMs = now - last;
     last = now;
+    // The planning canvas has its own redraw loop. Keep the frozen 3D frame behind it.
+    if (updateRace?.planning()) return;
     const held = perfTest.running ? perfTest.frame(dtMs, workMs, now) : governor.levers;
     if (perfTest.running) apply(held);
     else if (perfTest.finished()) apply(governor.levers);
@@ -1050,6 +1081,7 @@ async function start(): Promise<void> {
     frameNo++;
     const dt = Math.min(dtMs / 1000, 0.1);
     rts.update(dt);
+    updateRace?.draw(seenTick / TICK_RATE);
     units.zoom = rts.distance;
     clutter.update(rts.distance);
     const cm = rts.camera.matrixWorld.elements;

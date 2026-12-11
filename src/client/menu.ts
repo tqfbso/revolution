@@ -20,7 +20,7 @@ const RELEASES: { version: string; notes: string[] }[] = [
   {
     version: '2.0',
     notes: [
-      'Three solo operations with control points, shifting priorities and campaign records.',
+      'Three best-of-three operations, reserve columns and a planning map with 90 seconds of history.',
       'Dynamic dawn lighting and animated district markers.',
     ],
   },
@@ -237,14 +237,14 @@ const actions = [
 
 function campaign() {
   return (
-    '<div class="brief"><small>REVOLUTION II &nbsp; / &nbsp; SOLO CAMPAIGN</small><h1>City of Ash</h1><p>You command red. Move ground units to a flag and keep the district clear of rivals until it turns red. Reach the score target first or destroy the opposing headquarters.</p>' +
+    '<div class="brief"><small>REVOLUTION II &nbsp; / &nbsp; SOLO CAMPAIGN</small><h1>City of Ash</h1><p>You command red. Win two fronts or destroy the enemy HQ. After first contact, the side with more ground units inside the ring earns a second of control each second. Ties freeze the clock.</p>' +
     chapters
       .map(
         (ch, i) =>
-          `<button data-chapter="${i}"><small>0${i + 1} &nbsp; / &nbsp; ${ch.place} &nbsp; · &nbsp; ${ch.conditions}</small><strong>${ch.name} ${read('rev.win.' + i) ? '✓' : ''}</strong>${ch.brief}<b>${ch.goal} PTS &nbsp; →</b></button>`,
+          `<button data-chapter="${i}"><small>0${i + 1} &nbsp; / &nbsp; ${ch.place} &nbsp; · &nbsp; ${ch.conditions}</small><strong>${ch.name} ${read('rev.fronts.' + i) ? '✓' : ''}</strong>${ch.brief}<b>${ch.goal} SEC &nbsp; →</b></button>`,
       )
       .join('') +
-    '<p>Drag to select · Right click to move · Click a district number to locate it. Right click it to send selected units. Hold Shift to queue another district.</p><button data-go="home">← Back</button></div>'
+    '<p>Call reserves from the left panel. Other flags boost reserve income. Drag to select, right click to move. Tab opens the planning map. F2 gives you a cinematic view.</p><button data-go="home">← Back</button></div>'
   );
 }
 export function openMenu(params: URLSearchParams): void {

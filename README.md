@@ -5,18 +5,30 @@ The [original game](https://tqfbso.github.io/revolution/) stays on the main bran
 Run `npm ci` and `npm run dev` to play this branch. For static hosting, run
 `npm run build` and serve the contents of `dist/` over HTTP.
 
-Choose Campaign, then First Light. You command red. Drag to select a group.
-Click a numbered district to find its flag, right-click the number to send
-your selection, or Shift + right-click to queue the next district.
-Keep ground units there uncontested until the flag changes colour.
+For a self-contained download run `node tools/standalone.mjs` after building.
+Open `dist/Revolution-II.html` in a desktop browser. Multiplayer still needs a network.
 
-- First Light takes 600 points. Each district earns one point per second.
-- Flood Tide takes 950 points. The gold district earns four per second and changes every 90 seconds.
-- Blackout takes 1,200 points. The gold district earns seven per second and changes every minute.
+## City of Ash
 
-A tie at the target goes into overtime. Destroying the opposing headquarters
-still wins immediately. Victories are marked on this browser. All operations
-can be played in any order.
+Choose Campaign, then First Light. The clock waits while you choose an opening
+reserve or save the full 80. You command red. Win two fronts or destroy the enemy HQ.
+Each front starts with opposing columns converging. After the first unit loss of
+the round, the side with more ground units in the ring gains a second of control
+each second. Ties freeze both clocks. Trucks, aircraft and passengers do not count.
+
+- First Light takes 90 seconds per front. Call reserves with the left panel.
+- Flood Tide takes 105 seconds. Repeating the last reserve group costs 40 extra.
+- Blackout takes 120 seconds. The last 20 seconds of each minute cut reserve
+  income unless you hold a flag outside the active front.
+
+Every other flag adds 0.25 reserve per second up to a bonus of 2. The bank caps
+at 150. A new front grants 40 and resets the 14-second deployment cooldown.
+Survivors stay where they fought. Bring them forward or leave them guarding flags.
+
+Click the district name to return to the action. Right-click it to move a selection
+there. Tab pauses and opens the planning map. Drag from a red group to sketch a
+route of up to eight stops, then commit. The slider reviews the last 90 seconds
+of known positions. F2 toggles an orbit around your selection or the active front.
 
 The title illustration in `public/dawn.jpg` was generated for this edition.
 
