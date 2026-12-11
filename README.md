@@ -1,9 +1,26 @@
-# Revolution
+# Revolution II
 
-A modern real-time strategy game for the browser: present-day setting, huge battles, cities
-as fortresses. Work in progress.
+The `version-2` branch adds **City of Ash**, a three-operation solo campaign.
+The [original game](https://tqfbso.github.io/revolution/) stays on the main branch.
+Run `npm ci` and `npm run dev` to play this branch. For static hosting, run
+`npm run build` and serve the contents of `dist/` over HTTP.
 
-**Play the latest build:** https://tqfbso.github.io/revolution/
+Choose Campaign, then First Light. You command red. Drag to select a group.
+Click a numbered district to find its flag, right-click the number to send
+your selection, or Shift + right-click to queue the next district.
+Keep ground units there uncontested until the flag changes colour.
+
+- First Light takes 600 points. Each district earns one point per second.
+- Flood Tide takes 950 points. The gold district earns four per second and changes every 90 seconds.
+- Blackout takes 1,200 points. The gold district earns seven per second and changes every minute.
+
+A tie at the target goes into overtime. Destroying the opposing headquarters
+still wins immediately. Victories are marked on this browser. All operations
+can be played in any order.
+
+The title illustration in `public/dawn.jpg` was generated for this edition.
+
+## Original game modes
 
 The page opens on the main menu: Skirmish leads to the new battle screen (map, armies, time,
 weather, powers, opponent). In a skirmish you (red) and the AI (blue) each start with a
