@@ -3,11 +3,12 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v2]
   workflow_dispatch:
 
 # The build runs third-party install scripts: it gets read access and nothing more. The
-# deploy job asks for what it needs itself. Actions are pinned to commits, not tags.
+# site is published by pages.yml once this workflow passes on main or v2. Actions are
+# pinned to commits, not tags.
 permissions:
   contents: read
 
@@ -30,10 +31,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
-        with:
-          path: dist
 
   # The sim must give the same game in every JavaScript engine (lockstep co-op between
   # browsers): the golden games are played in Node, Chromium, Firefox and WebKit.
@@ -66,17 +63,3 @@ jobs:
           npx vite preview --port 4173 --host 127.0.0.1 &
           sleep 5
           node tools/ordercheck.mjs
-
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
