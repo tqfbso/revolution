@@ -33,6 +33,23 @@ Before anything heavier is drawn, find out where the time goes and take it back.
 - [ ] A budget written into the benchmark so later milestones fail loudly when they
       overspend
 
+Baseline, 12 December 2026 (main at 437bf9f; software rendering, so triangles and CPU time
+count and frame time does not):
+
+- Simulation, 25 minutes of hard computers (`tools/simbench.ts`): city mean 0.82 ms a tick,
+  worst 25.5; Kowloon 0.45 and 27.6; four armies 1.35 and 54.3. The mean is cheap; the
+  worst ticks are the stutter to remove.
+- Drawing, 3,048 units on the ridge (`tools/perfprobe.mjs`): 3.8 to 5.4 million triangles
+  close, 4.0 to 5.3 at battle zoom, 2.4 to 3.4 zoomed out. At battle zoom the units are 3.2
+  million of that, and one shape alone, the 486-triangle still soldier, is 1.5 million.
+
+Log:
+
+- [x] Still soldiers (80 m and beyond) baked from lean pieces: 222 triangles a man instead
+      of 486. Battle zoom 4.05 to 2.88 million triangles (least), 5.31 to 4.37 (with the
+      shadow pass); units 3.19 to 2.24 million. Pictures before and after in the project
+      files (`revolution-ii/perf/`): no visible change at that distance.
+
 Done when: the benchmark shows a clear gain and Fabio's Mac agrees (frame rate at 3,000 and
 4,000 units against his earlier 60 and low 40s).
 
