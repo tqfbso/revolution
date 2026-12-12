@@ -149,7 +149,7 @@ async function start(): Promise<void> {
   const shadows = params.get('shadows') !== '0';
   const lodScale = Math.min(Math.max(Number(params.get('lod') ?? 1) || 1, 0.25), 4);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.14;
   renderer.shadowMap.enabled = shadows;
   // Shadow edges a little soft, as under a hazy sun (and softer still by moonlight).
   if (quality !== 'low') renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -212,7 +212,7 @@ async function start(): Promise<void> {
   // You command the red army (team 0) and see what it sees. `?fog=0` lifts the fog,
   // `?control=all` lets you select and order every army.
   const look = makeLook(quality, shadows, night);
-  setWeather(weather, look.tex.noise);
+  setWeather(weather, look.tex.noise, look.rich && !night);
   if (look.rich && params.get('bake') !== '0') {
     // The city's materials: drawn once by the graphics card, half a second at the most.
     const baked = await Promise.race([

@@ -16,6 +16,7 @@ import {
   positionView,
   positionWorld,
   smoothstep,
+  step,
   texture,
   time,
   vec2,
@@ -377,7 +378,28 @@ export class Terrain {
       .mul(mix(vec3(0.8, 0.86, 0.66), vec3(1.1, 1.04, 0.98), smoothstep(0.3, 0.7, lush)))
       .mul(weeds.mul(0.55).add(0.72));
     const grey = dot(meadow0, vec3(0.3, 0.6, 0.1));
-    const meadow = mix(vec3(grey), meadow0, 0.86).mul(vec3(0.93, 0.97, 0.95));
+    const meadow1 = mix(vec3(grey), meadow0, 0.86).mul(vec3(0.93, 0.97, 0.95));
+    // Open country is a patchwork even where nobody farms it: stands of long dark grass,
+    // stretches gone to straw, and drifts of flowers, cream here and yellow there, that
+    // show as single specks from close and as a faint wash from high up.
+    const tall = smoothstep(0.5, 0.66, texture(tex.noise, xz.div(97).add(0.23)).r);
+    const straw = smoothstep(0.56, 0.74, texture(tex.noise, xz.div(163).add(0.61)).g).mul(
+      float(1).sub(tall),
+    );
+    const meadow2 = mix(
+      meadow1.mul(mix(vec3(1.06, 1.06, 1.04), vec3(0.8, 0.88, 0.7), tall)),
+      vec3(0.47, 0.43, 0.25).mul(G.b.mul(0.8).add(0.6)),
+      straw.mul(0.55),
+    );
+    const drift = smoothstep(0.55, 0.7, texture(tex.noise, xz.div(71).add(0.4)).b);
+    const speck = smoothstep(0.71, 0.76, texture(tex.noise, xz.div(2.3)).a);
+    const petal = mix(
+      vec3(0.74, 0.72, 0.56),
+      vec3(0.72, 0.56, 0.1),
+      step(0.5, texture(tex.noise, xz.div(211).add(0.7)).g),
+    );
+    const close = float(1).sub(smoothstep(110, 240, positionView.z.negate()));
+    const meadow = mix(meadow2, petal, drift.mul(mix(float(0.07), speck.mul(0.5), close)));
     // Wet earth is darker; so is earth that tracks have churned.
     const damp = sp.w.max(wear.mul(0.6));
     const wEarthAll = wEarth.max(wWorn);
@@ -689,7 +711,7 @@ export class Terrain {
         y,
         Math.max(0, Math.abs(b.z - z) - half),
       );
-      const fine = b.fine ? d < 85 : d < 70;
+      const fine = b.fine ? d < 150 : d < 130;
       if (fine === b.fine) continue;
       b.fine = fine;
       b.mesh.geometry = this.leafShapes[fine ? 1 : 0];
@@ -704,7 +726,7 @@ export class Terrain {
     // No two trees quite the same green: some darker, some turning toward olive. And within
     // a crown, clumps of leaves in light and in shade (a mottle the size of a branch).
     const tone = hash(instanceIndex);
-    const vary = tone.mul(0.38).add(0.82);
+    const vary = tone.mul(0.32).add(0.7);
     const olive = mix(vec3(1, 1, 1), vec3(1.16, 1.02, 0.72), hash(instanceIndex.add(7919)).pow(3));
     let leaves: THREE.Node<'vec3'> = attribute('color', 'vec3').mul(vary).mul(olive);
     if (this.look.rich) {

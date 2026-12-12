@@ -97,6 +97,8 @@ const WALLS = [0x8a8478, 0x7d6a58, 0x9a9384, 0x6f7272, 0x86705a, 0x77786a];
 const TILES = [0x7b4d3c, 0x6c4436, 0x855a43, 0x4d5055, 0x43403d];
 const TRIM = [0xa39c8c, 0x6d5a4a, 0x8f8a7c, 0x55585a, 0x9a8468, 0x8b8c7c];
 const ROOF = 0x3e3c3a;
+/** Flat roofs (Revolution II): bitumen, gravel pale and dark, brown felt, one gone green. */
+const FLAT_ROOFS = [0x3e3c3a, 0x5a5852, 0x4b453d, 0x66635b, 0x434840, 0x504e49];
 /** Brick as it is fired: reds, a brown, a buff. */
 const BRICKS = [0x7d4e3e, 0x8a5a44, 0x6e4a3c, 0x9a7a5c, 0x74503f];
 const ZINC = [0x4d5055, 0x5a5f5f, 0x43403d, 0x565248];
@@ -1597,7 +1599,9 @@ export function buildingParts(
     parts.push({
       size: [w + 0.24, 0.12, d + 0.24],
       at: [cx, top + 0.06, cz],
-      color: hk ? HK_ROOFS[Math.floor(rand(id, 79) * HK_ROOFS.length)] : ROOF,
+      color: hk
+        ? HK_ROOFS[Math.floor(rand(id, 79) * HK_ROOFS.length)]
+        : FLAT_ROOFS[Math.floor(rand(id, 79) * FLAT_ROOFS.length)],
       surf: SURF_FELT,
     });
     if (hk && floors >= 6 && S >= 4) {

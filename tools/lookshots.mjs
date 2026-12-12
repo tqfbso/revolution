@@ -67,7 +67,12 @@ await page.evaluate(
 );
 await page.waitForTimeout(8000);
 await page.keyboard.press('Space');
+const home = await page.evaluate(() => {
+  const m = window.__revolution.map;
+  return { x: m.startX[0] * 4 + 6, z: m.startY[0] * 4 + 6 };
+});
 const SHOTS = {
+  camp: [home.x, home.z, 95, 0.7],
   town: [at.x, at.z, 260, 0.6],
   street: [at.x, at.z + 20, 70, 1.25],
   close: [at.x, at.z + 7, 30, 3.1416],
@@ -102,8 +107,11 @@ for (const name of VIEWS) {
     await page.waitForTimeout(Number(process.env.FIGHT ?? 45000));
     await page.keyboard.press('Space');
   }
-  const [x, z, d, yaw] = SHOTS[name];
-  await page.evaluate(([x, z, d, y]) => window.__revolution.look(x, z, d, y), [x, z, d, yaw]);
+  // `start` (put first) is the game as it opens: the camera is left where it is.
+  if (SHOTS[name]) {
+    const [x, z, d, yaw] = SHOTS[name];
+    await page.evaluate(([x, z, d, y]) => window.__revolution.look(x, z, d, y), [x, z, d, yaw]);
+  }
   await page.waitForTimeout(Number(process.env.WAIT ?? 9000));
   await page.screenshot({ path: `${out}-${name}.png`, timeout: 900_000 });
   console.log('saved', name);

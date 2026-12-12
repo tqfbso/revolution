@@ -13,9 +13,10 @@
        * glass: blurring a moving picture costs frame rate, flat tints cost nothing.
        */
       :root {
-        --glass: rgba(14, 17, 20, 0.62);
-        --glass2: rgba(14, 17, 20, 0.74);
-        --sheet: rgba(14, 17, 20, 0.93);
+        --glass: rgba(9, 12, 15, 0.8);
+        --glass2: rgba(9, 12, 15, 0.88);
+        --sheet: rgba(9, 12, 15, 0.95);
+        --signal: #ff5536;
         --ink: #f4f6f8;
         --dim: #c9d1d9;
         --faint: #aab4be;
@@ -57,7 +58,7 @@
         color: var(--ink);
         background: var(--chip);
         border: 0;
-        border-radius: 13px;
+        border-radius: 3px;
         padding: 6px 12px;
         cursor: pointer;
       }
@@ -97,7 +98,7 @@
         font-size: 12px;
         line-height: 1.5;
         padding: 10px 14px;
-        border-radius: 18px;
+        border-radius: 3px;
         pointer-events: none;
       }
       .pill {
@@ -107,7 +108,7 @@
         min-height: 30px;
         padding: 0 14px;
         box-sizing: border-box;
-        border-radius: 18px;
+        border-radius: 3px;
         background: var(--glass);
         font-size: 12px;
         color: var(--dim);
@@ -197,7 +198,7 @@
       #resources button {
         height: 36px;
         padding: 0 14px;
-        border-radius: 18px;
+        border-radius: 3px;
         background: var(--glass);
         font-size: 13px;
         color: var(--amber);
@@ -281,7 +282,7 @@
         min-width: 170px;
         max-width: 280px;
         padding: 9px 13px;
-        border-radius: 12px;
+        border-radius: 3px;
         white-space: normal;
         line-height: 1.4;
         pointer-events: none;
@@ -352,7 +353,7 @@
       #menu summary {
         height: 28px;
         padding: 0 12px;
-        border-radius: 14px;
+        border-radius: 3px;
         background: transparent;
         font-size: 13px;
         color: var(--ink);
@@ -400,13 +401,13 @@
         padding: 12px;
         min-width: 210px;
         background: var(--sheet);
-        border-radius: 18px;
+        border-radius: 3px;
         z-index: 9;
       }
       #menu .drop button,
       #menu .drop select {
         height: 32px;
-        border-radius: 16px;
+        border-radius: 3px;
         background: var(--chip);
         text-align: left;
       }
@@ -437,7 +438,7 @@
         gap: 4px;
       }
       #missions .card {
-        border-radius: 14px;
+        border-radius: 3px;
       }
       #missions .card.open {
         background: var(--chip);
@@ -449,7 +450,7 @@
         align-items: center;
         min-height: 34px;
         padding: 7px 10px;
-        border-radius: 14px;
+        border-radius: 3px;
         cursor: pointer;
       }
       #missions .cmd.adding {
@@ -461,7 +462,7 @@
       #missions .chip {
         width: 32px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: 3px;
         color: var(--dark);
         font-size: 15px;
         font-style: normal;
@@ -535,7 +536,7 @@
       #missions button.add {
         height: 34px;
         padding: 0;
-        border-radius: 17px;
+        border-radius: 3px;
         background: var(--amber);
         box-shadow: none;
         color: var(--dark);
@@ -682,7 +683,7 @@
         padding: 0;
         line-height: 24px;
         text-align: center;
-        border-radius: 12px;
+        border-radius: 3px;
         background: rgba(255, 255, 255, 0.1);
       }
       #log .row {
@@ -845,7 +846,7 @@
       #card button {
         text-align: left;
         min-width: 104px;
-        border-radius: 12px;
+        border-radius: 3px;
         padding: 6px 10px;
       }
       #card button kbd {
@@ -969,7 +970,7 @@
         font-size: 22px;
         font-weight: 300;
         padding: 16px 30px;
-        border-radius: 30px;
+        border-radius: 3px;
       }
       #paused {
         top: 24%;
@@ -980,7 +981,7 @@
         font-weight: 300;
         letter-spacing: 0.08em;
         padding: 10px 26px;
-        border-radius: 26px;
+        border-radius: 3px;
         text-align: center;
         pointer-events: none;
       }
@@ -1059,7 +1060,7 @@
         bottom: 16px;
         width: 240px;
         height: 240px;
-        border-radius: 14px;
+        border-radius: 3px;
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
         background: #0c1014;
         cursor: pointer;
@@ -1081,7 +1082,7 @@
         min-height: 38px;
         padding: 0 14px;
         box-sizing: border-box;
-        border-radius: 19px;
+        border-radius: 3px;
         background: var(--glass2);
         font-size: 13px;
         font-weight: 600;
@@ -1145,7 +1146,7 @@
         display: block;
         padding: 8px 12px;
         white-space: normal;
-        border-radius: 14px;
+        border-radius: 3px;
       }
       #team .mate {
         display: flex;
@@ -1189,7 +1190,7 @@
       #team button {
         height: 22px;
         padding: 0 9px;
-        border-radius: 11px;
+        border-radius: 3px;
         background: var(--chip);
         color: var(--amber);
         font-size: 12px;
@@ -1235,7 +1236,7 @@
         align-items: center;
         gap: 6px;
         padding: 3px 10px;
-        border-radius: 12px;
+        border-radius: 3px;
         border: 1.5px solid #fff;
         background: var(--glass2);
         color: var(--ink);
@@ -1264,7 +1265,7 @@
       #mark-choice button {
         height: 26px;
         padding: 0 10px;
-        border-radius: 13px;
+        border-radius: 3px;
         background: var(--chip);
         color: var(--ink);
         font-size: 12px;
@@ -1540,7 +1541,7 @@
       .screen select {
         height: 40px;
         padding: 0 18px;
-        border-radius: 20px;
+        border-radius: 3px;
         font-size: 14px;
         background: rgba(255, 255, 255, 0.1);
       }
@@ -1554,7 +1555,7 @@
         height: 40px;
         padding: 0 16px;
         border: 0;
-        border-radius: 20px;
+        border-radius: 3px;
         font: inherit;
         font-size: 14px;
         font-variant-numeric: tabular-nums;
@@ -1585,7 +1586,7 @@
       .screen .bar button {
         height: 52px;
         padding: 0 28px;
-        border-radius: 26px;
+        border-radius: 3px;
         font-size: 15px;
         background: rgba(255, 255, 255, 0.14);
       }
@@ -1613,7 +1614,7 @@
         gap: 14px;
         min-height: 52px;
         padding: 0 18px;
-        border-radius: 16px;
+        border-radius: 3px;
         background: rgba(255, 255, 255, 0.08);
       }
       .screen .seat i {
@@ -1654,7 +1655,7 @@
         padding: 0 16px;
         box-sizing: border-box;
         border: 0;
-        border-radius: 20px;
+        border-radius: 3px;
         background: rgba(255, 255, 255, 0.08);
         font: inherit;
         color: var(--ink);
@@ -1669,7 +1670,7 @@
         padding: 0 16px;
         box-sizing: border-box;
         border: 0;
-        border-radius: 20px;
+        border-radius: 3px;
         background: rgba(255, 255, 255, 0.08);
         font: inherit;
         font-size: 13px;
@@ -1746,6 +1747,43 @@
       }
       .screen .seat.stat.h b {
         font-weight: 400;
+      }
+      /*
+       * Revolution II: the field console. The quiet glass of v1 cut square, darker and
+       * edged with a hairline, with the title screen's signal red for what is switched on
+       * and for the plate that holds what you own. Still no blur: flat tints cost nothing.
+       */
+      .pill,
+      .panel {
+        box-shadow:
+          inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+          0 8px 22px rgba(0, 0, 0, 0.3);
+      }
+      #resources .pill,
+      #resources.pill,
+      #actions {
+        box-shadow:
+          inset 0 2px 0 var(--signal),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+          0 8px 22px rgba(0, 0, 0, 0.3);
+      }
+      button,
+      select {
+        border-radius: 2px;
+        letter-spacing: 0.02em;
+      }
+      button.on {
+        background: rgba(255, 85, 54, 0.2);
+        box-shadow: inset 0 0 0 1px var(--signal);
+        color: #ffd9cf;
+      }
+      #minimap {
+        border-radius: 2px;
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.28),
+          0 0 0 5px rgba(9, 12, 15, 0.8),
+          0 0 0 6px rgba(255, 255, 255, 0.09),
+          0 10px 26px rgba(0, 0, 0, 0.4);
       }
     </style>
   </head>

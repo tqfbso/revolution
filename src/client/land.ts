@@ -51,7 +51,13 @@ export const P_BUS = 17;
 export const P_MINIBUS = 18;
 export const P_MTR = 19;
 export const P_PALM = 20;
-export const P_KINDS = 21;
+/** A base camp (Revolution II): a ridge tent, a length of earth-filled barrier, a pile of
+ * crates and drums under a sheet, a radio mast. */
+export const P_TENT = 21;
+export const P_HESCO = 22;
+export const P_CRATES = 23;
+export const P_MAST = 24;
+export const P_KINDS = 25;
 
 /** One small thing standing on the land. */
 export interface Prop {
@@ -1364,9 +1370,141 @@ export class Land {
     }
   }
 
+  /**
+   * Revolution II: each army's start is a camp, not a shed in a meadow. The ground round
+   * the headquarters is trodden to bare earth with wheel ruts across it, a concrete landing
+   * pad lies to one side, and behind it all (the side away from the middle of the map, where
+   * no column forms up) stand a row of tents, stores, a mast and an earth-filled wall.
+   * Cosmetic like every prop: what is built on is cleared, and units pass through.
+   */
+  private camps(): void {
+    const map = this.map;
+    if (map.layout === 'kowloon') return;
+    const fc = this.fc;
+    const mc = this.mc;
+    for (let side = 0; side < map.startX.length; side++) {
+      if (map.startX[side] < 0) continue;
+      const half = (START_PLOT * CELL) / 2;
+      const cx = map.startX[side] * CELL + half;
+      const cz = map.startY[side] * CELL + half;
+      // Toward the middle of the map along the nearer axis: that side stays open.
+      const tx = MAP_SIZE / 2 - cx;
+      const tz = MAP_SIZE / 2 - cz;
+      const fx = Math.abs(tx) >= Math.abs(tz) ? Math.sign(tx) || 1 : 0;
+      const fz = fx === 0 ? Math.sign(tz) || 1 : 0;
+      // Across the camp, at right angles to that.
+      const sx = -fz;
+      const sz = fx;
+      const at = (f: number, s: number): [number, number] => [
+        cx + fx * f + sx * s,
+        cz + fz * f + sz * s,
+      ];
+      const open = (x: number, z: number): boolean => {
+        const i = Math.floor(x / CELL);
+        const j = Math.floor(z / CELL);
+        if (i < 1 || j < 1 || i >= MAP_CELLS - 1 || j >= MAP_CELLS - 1) return false;
+        const c = j * MAP_CELLS + i;
+        return map.type[c] === T_OPEN && map.structAt[c] < 0;
+      };
+      // Bare earth: one broad patch and smaller ones running into the grass.
+      const earth = (x: number, z: number, r: number, a: number) => {
+        const g = fc.createRadialGradient(x, z, r * 0.25, x, z, r);
+        g.addColorStop(0, rgba(0x7b6d56, a));
+        g.addColorStop(0.7, rgba(0x7e7058, a * 0.7));
+        g.addColorStop(1, rgba(0x7e7058, 0));
+        fc.fillStyle = g;
+        fc.fillRect(x - r, z - r, 2 * r, 2 * r);
+      };
+      earth(...at(4, 0), 30, 0.82);
+      for (let k = 0; k < 9; k++) {
+        const [x, z] = at(-26 + 62 * hash(side, k, 301), -34 + 68 * hash(side, k, 303));
+        earth(x, z, 8 + 9 * hash(side, k, 305), 0.75);
+      }
+      // Wheel ruts: pairs of dark lines that swing out through the open side.
+      mc.save();
+      mc.lineCap = 'round';
+      for (let k = 0; k < 7; k++) {
+        const s0 = -22 + 44 * hash(side, k, 311);
+        const s1 = s0 * 0.4 + (hash(side, k, 313) - 0.5) * 30;
+        const a = at(-8 + 16 * hash(side, k, 315), s0);
+        const b = at(30, (s0 + s1) / 2 + (hash(side, k, 317) - 0.5) * 18);
+        const c = at(62 + 14 * hash(side, k, 319), s1);
+        for (const off of [-0.9, 0.9]) {
+          mc.strokeStyle = rgba(0x3f372c, 0.34);
+          mc.lineWidth = 0.42;
+          mc.beginPath();
+          mc.moveTo(a[0] + sx * off, a[1] + sz * off);
+          mc.quadraticCurveTo(b[0] + sx * off, b[1] + sz * off, c[0] + sx * off, c[1] + sz * off);
+          mc.stroke();
+        }
+      }
+      // The landing pad: concrete, a painted ring and an H.
+      const [hx, hz] = at(6, 27 * (hash(side, 1, 321) < 0.5 ? -1 : 1));
+      if (open(hx, hz)) {
+        mc.fillStyle = rgba(0x55524b, 0.9);
+        mc.fillRect(hx - 7.3, hz - 7.3, 14.6, 14.6);
+        mc.fillStyle = rgba(0xaaa8a0, 0.96);
+        mc.fillRect(hx - 7, hz - 7, 14, 14);
+        mc.strokeStyle = rgba(0x8f8d86, 0.9);
+        mc.lineWidth = 0.12;
+        for (const o of [-3.5, 0, 3.5]) {
+          mc.beginPath();
+          mc.moveTo(hx + o, hz - 7);
+          mc.lineTo(hx + o, hz + 7);
+          mc.moveTo(hx - 7, hz + o);
+          mc.lineTo(hx + 7, hz + o);
+          mc.stroke();
+        }
+        mc.strokeStyle = rgba(0xd8d4c2, 0.85);
+        mc.lineWidth = 0.5;
+        mc.beginPath();
+        mc.arc(hx, hz, 5, 0, Math.PI * 2);
+        mc.stroke();
+        mc.lineWidth = 0.7;
+        mc.beginPath();
+        mc.moveTo(hx - 1.6, hz - 2.4);
+        mc.lineTo(hx - 1.6, hz + 2.4);
+        mc.moveTo(hx + 1.6, hz - 2.4);
+        mc.lineTo(hx + 1.6, hz + 2.4);
+        mc.moveTo(hx - 1.6, hz);
+        mc.lineTo(hx + 1.6, hz);
+        mc.stroke();
+      }
+      mc.restore();
+      const along = Math.atan2(-sz, sx);
+      const put = (kind: number, f: number, s: number, rot: number, scale = 1) => {
+        const [x, z] = at(f, s);
+        if (open(x, z)) this.props.push({ kind, x, z, rot, scale });
+      };
+      // The wall behind, and a third of the way up each flank; a gate left in the middle.
+      const R = 46;
+      for (let s = -R; s <= R; s += 3) {
+        if (Math.abs(s) < 5 || hash(side, s + 99, 331) < 0.06) continue;
+        put(P_HESCO, -R, s, along);
+      }
+      for (const flank of [-1, 1]) {
+        for (let f = -R + 2.1; f < -R + 30; f += 3) {
+          if (hash(side, Math.round(f) + 7 * flank, 333) < 0.06) continue;
+          put(P_HESCO, f, flank * R, along + Math.PI / 2);
+        }
+      }
+      // Tents in a row inside the wall, stores between them, the mast by the headquarters.
+      for (let k = -2; k <= 2; k++) {
+        if (k === 0) continue;
+        const s = k * 9.5 + (k > 0 ? 3 : -3);
+        put(P_TENT, -R + 7.5, s, along + Math.PI / 2, 0.95 + 0.12 * hash(side, k, 335));
+        put(P_CRATES, -R + 15, s + 3.4, hash(side, k, 337) * 6, 1);
+      }
+      put(P_CRATES, -R + 6, 40, 1.1, 1.1);
+      put(P_CRATES, -R + 6, -40, 2.3, 1.1);
+      put(P_MAST, -11, 9 * (hash(side, 2, 339) < 0.5 ? -1 : 1), 0.4, 1);
+    }
+  }
+
   /** Call once the roads are in: lays the fields in what is left and makes the textures. */
   finish(): void {
     this.layFields();
+    this.camps();
     // Field cells are taken too, so no tuft grows in the wheat: mark them from the canvas.
     const fsize = this.fieldCanvas.width;
     const fpx = this.fc.getImageData(0, 0, fsize, fsize);
