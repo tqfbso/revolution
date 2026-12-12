@@ -731,6 +731,28 @@ export class Effects {
         0.75,
       );
     }
+    // What is left when the bang is over (Revolution II): a pale pall that hangs over the
+    // place for a quarter of a minute and drifts off down the wind, so a fight leaves the
+    // air over it dirty and a street that was shelled looks shelled.
+    for (let k = 0; k < 2; k++) {
+      const g = 0.34 + Math.random() * 0.1;
+      this.emit(
+        SMOKE,
+        x + rnd(2),
+        y + 2.5 + Math.random() * 2,
+        z + rnd(2),
+        rnd(0.5),
+        0.7 + Math.random() * 0.5,
+        rnd(0.5),
+        13 + Math.random() * 7,
+        5,
+        15 + Math.random() * 5,
+        g,
+        g * 0.98,
+        g * 0.95,
+        0.2,
+      );
+    }
     // Dust blown outward along the ground.
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * 6.283 + rnd(0.3);
@@ -821,6 +843,26 @@ export class Effects {
       g * 1.05,
       0.34 + heat * 0.3,
     );
+    // Now and then a bigger roll of it that climbs high and leans with the wind: from
+    // across the town a burning wreck is a column, not a puff.
+    if (Math.random() < 0.22 + heat * 0.2) {
+      this.emit(
+        SMOKE,
+        x + rnd(0.5),
+        y + 2,
+        z + rnd(0.5),
+        rnd(0.3),
+        2.6 + Math.random(),
+        rnd(0.3),
+        11 + Math.random() * 5,
+        2.2,
+        11 + heat * 4,
+        g * 1.6,
+        g * 1.6,
+        g * 1.7,
+        0.26 + heat * 0.16,
+      );
+    }
     // By night the fire throws a glow over the ground round it.
     if (this.night && heat > 0.05) {
       this.emit(ADDITIVE, x, y + 1.2, z, 0, 0.2, 0, 0.6, 11, 13, 1, 0.5, 0.16, 0.05 + heat * 0.1);

@@ -34,7 +34,7 @@ import {
   type Prop,
 } from './land';
 import type { Look } from './look';
-import type { Terrain } from './terrain';
+import { crown, type Terrain } from './terrain';
 
 /**
  * A common kind is batched per BATCH_SQUARE m square, so that what is off screen is culled;
@@ -209,13 +209,15 @@ function shapes(): THREE.BufferGeometry[] {
   // A town tree: a clean trunk and a round crown, small enough for a pavement.
   const trunk = new THREE.CylinderGeometry(0.1, 0.15, 1.7, 5);
   trunk.translate(0, 0.85, 0);
+  trunk.scale(1.3, 1.5, 1.3);
   g[P_TREE] = merge([
-    tint(trunk, 0x40362a),
-    blob(1.25, 1.0, 1.2, 0, 2.5, 0, 0x435628, 1),
-    blob(0.9, 0.75, 0.9, 0.6, 3.0, 0.3, 0x516a30),
-    blob(0.85, 0.7, 0.9, -0.55, 2.8, -0.4, 0x3a4c24),
-    blob(0.75, 0.6, 0.75, 0.05, 3.5, -0.2, 0x5b7335),
+    tint(trunk, 0x3a3026),
+    blob(1.9, 1.5, 1.8, 0, 4.0, 0, 0x3f5426, 1),
+    blob(1.35, 1.1, 1.35, 0.9, 4.7, 0.45, 0x486029),
+    blob(1.3, 1.05, 1.35, -0.8, 4.4, -0.6, 0x394d23),
+    blob(1.1, 0.9, 1.1, 0.1, 5.4, -0.3, 0x4f682d),
   ]);
+  crown(g[P_TREE], 2.6, 4.0, 6.3);
   // Hong Kong (Kowloon). A length of the grey-green railing along the kerbs, 3 m.
   const rail = 0x5f6b64;
   g[P_RAIL] = merge([

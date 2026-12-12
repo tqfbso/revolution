@@ -1,0 +1,110 @@
+// Stills of the same views of the same battle, for judging the look of the game (V2):
+// a town from high up, a street at battle height, and close on a column of units.
+//
+//   npm run build && npx vite preview --strictPort --port 4173 --host 127.0.0.1
+//   node tools/lookshots.mjs out-prefix [extra url parameters]
+/* global process, window, console, document */
+import { chromium } from 'playwright';
+
+const [out = 'look', extra = ''] = process.argv.slice(2);
+const VIEWS = (process.env.VIEWS ?? 'town,street,close,battle').split(',');
+const URL =
+  `http://127.0.0.1:${process.env.PORT ?? 4173}/?renderer=webgl&scale=fixed&fog=0&debug=1&control=all&ai=off` +
+  `&seed=1&map=${process.env.MAP ?? 'city'}${extra ? '&' + extra : ''}`;
+const browser = await chromium.launch({
+  args: [
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--no-proxy-server',
+  ],
+});
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+page.setDefaultTimeout(900_000);
+page.on('console', (m) => m.type() === 'error' && console.log('page:', m.text()));
+page.on('pageerror', (e) => console.log('pageerror:', e.message));
+await page.goto(URL);
+await page.waitForFunction(
+  () =>
+    (window.__revolution?.send && window.__revolution.units.count > 20) ||
+    document.getElementById('loading')?.textContent?.startsWith('Could not start'),
+);
+const failed = await page.evaluate(() => document.getElementById('loading')?.textContent ?? '');
+if (failed.startsWith('Could not start')) {
+  console.log(failed);
+  await browser.close();
+  process.exit(1);
+}
+await page.addStyleTag({ content: '#paused{display:none!important}' });
+// A mixed column on the street east of block 211 (see ruinshots.mjs), facing each other.
+const at = await page.evaluate(() => {
+  const m = window.__revolution.map;
+  const s = 211;
+  return { x: m.sX[s] * 4 + m.sW[s] * 4 + 8, z: m.sY[s] * 4 + m.sH[s] * 2 };
+});
+await page.evaluate(
+  ([x, z]) => {
+    const fx = (n) => Math.round(n * 1024);
+    const send = window.__revolution.send;
+    const put = (kind, count, dx, dz, team = 0) =>
+      send({
+        type: 3,
+        count,
+        team,
+        kind,
+        wander: false,
+        x: fx(x + dx),
+        y: fx(z + dz),
+        radius: fx(5),
+      });
+    put(0, 3, 0, 0);
+    put(1, 8, 0, 14);
+    put(3, 2, 0, -14);
+    put(1, 6, 0, 60, 1);
+    put(0, 2, 0, 74, 1);
+  },
+  [at.x, at.z],
+);
+await page.waitForTimeout(8000);
+await page.keyboard.press('Space');
+const SHOTS = {
+  town: [at.x, at.z, 260, 0.6],
+  street: [at.x, at.z + 20, 70, 1.25],
+  close: [at.x + 2, at.z + 8, 24, 1.5708],
+  battle: [at.x, at.z + 24, 62, 1.0],
+};
+for (const name of VIEWS) {
+  if (name === 'battle') {
+    // The two sides are sent at each other and photographed half a minute into the fight.
+    await page.evaluate(
+      ([x, z]) => {
+        const fx = (n) => Math.round(n * 1024);
+        const send = window.__revolution.send;
+        const put = (kind, count, dx, dz, team) =>
+          send({
+            type: 3,
+            count,
+            team,
+            kind,
+            wander: false,
+            x: fx(x + dx),
+            y: fx(z + dz),
+            radius: fx(6),
+          });
+        put(0, 3, -6, 44, 1);
+        put(1, 8, 6, 40, 1);
+        put(4, 2, 0, -70, 0);
+      },
+      [at.x, at.z],
+    );
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(Number(process.env.FIGHT ?? 45000));
+    await page.keyboard.press('Space');
+  }
+  const [x, z, d, yaw] = SHOTS[name];
+  await page.evaluate(([x, z, d, y]) => window.__revolution.look(x, z, d, y), [x, z, d, yaw]);
+  await page.waitForTimeout(Number(process.env.WAIT ?? 9000));
+  await page.screenshot({ path: `${out}-${name}.png`, timeout: 900_000 });
+  console.log('saved', name);
+}
+await browser.close();
