@@ -1,8 +1,6 @@
-# Revolution II development log
+# City of Ash and landmarks: work log from the prototype
 
-Updated 12 December 2026 · Branch `version-2`
-
-The original [Revolution roadmap](ROADMAP.md) stays separate. Keep this list in priority order. Move an item to the completed section with its test evidence when it ships.
+Written on the prototype branch, 12 December 2026. The plan that is followed now is [docs/v2/PLAN.md](v2/PLAN.md); the open items below are folded into its milestones V2-2 to V2-4.
 
 ## City of Ash
 

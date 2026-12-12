@@ -1,15 +1,16 @@
 # Revolution II
 
-The `version-2` branch adds **City of Ash**, a three-operation solo campaign.
-The [original game](https://tqfbso.github.io/revolution/) stays on the main branch.
-Run `npm ci` and `npm run dev` to play this branch. For static hosting, run
+Revolution II is built on the Revolution I engine. It adds **City of Ash**, a
+three-operation solo campaign, and is growing better demolition, graphics and performance.
+See the [vision](docs/v2/VISION.md) and the [milestones](docs/v2/PLAN.md).
+Run `npm ci` and `npm run dev` to play. For static hosting, run
 `npm run build` and serve the contents of `dist/` over HTTP.
 
 For a self-contained download run `node tools/standalone.mjs` after building.
 Open `dist/Revolution-II.html` in a desktop browser. Multiplayer still needs a network.
 
 Choose **Model gallery** to explore the three city landmarks and replay their collapses.
-See the [Revolution II roadmap](docs/V2-ROADMAP.md) for progress and next steps.
+The landmark work log is in [docs/V2-ROADMAP.md](docs/V2-ROADMAP.md).
 
 ## City of Ash
 
