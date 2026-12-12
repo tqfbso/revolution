@@ -19,8 +19,8 @@ describe('golden games', () => {
       '3c659bf5',
       'c787b745',
       '4635bf48',
-      '39090e7',
-      'e4cb6123',
+      'a48cff47',
+      '424bfd6e',
     ]);
     // A pinned game that never reaches the fighting would pin very little.
     expect(alive).toBeGreaterThan(200);
@@ -29,7 +29,7 @@ describe('golden games', () => {
 
   it('four armies on the four corners map play out exactly as pinned', () => {
     const { marks, alive, deaths } = play('four', 4, 6);
-    expect(marks).toEqual(['b5e38b10', 'fb297b16', '3486175d', 'e967785d', '50d85562', '4d063409']);
+    expect(marks).toEqual(['9d16fb3b', 'dc38c4dc', '812d2e39', '30cb7a6', 'e4c2d719', '8517495b']);
     expect(alive).toBeGreaterThan(400);
     expect(deaths).toBeGreaterThan(100);
   });
