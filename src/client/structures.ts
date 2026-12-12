@@ -1,3 +1,5 @@
+import { Landmark, sites } from './landmarks';
+import { Debris } from './debris';
 import { weathered } from './weather';
 import { ME } from './me';
 import { factionOf } from './army';
@@ -3166,6 +3168,9 @@ function squareBridgeParts(
 }
 
 export class StructureView {
+  readonly landmarks = new Map<number, Landmark>();
+  private readonly debris: Debris;
+
   readonly group = new THREE.Group();
   /** Per structure, refilled every frame by the unit view: own (or revealed) occupants. */
   readonly occ = new Uint8Array(MAX_STRUCTS);
@@ -3357,6 +3362,29 @@ export class StructureView {
       });
     }
     if (poles.length > 0) this.group.add(this.mesh(build(poles)));
+    this.debris = new Debris(
+      look.rich ? 600 : 160,
+      (x, z) => terrain.heightAt(x, z),
+      (x, y, z) => effects.dust(x, y, z, false, 0.45),
+    );
+    this.group.add(this.debris.mesh);
+    for (const [id, kind] of sites(map)) {
+      const h = map.sFloors[id] * FLOOR;
+      const landmark = new Landmark(
+        kind,
+        map.sW[id] * CELL - 1,
+        map.sH[id] * CELL - 1,
+        h,
+        !look.rich,
+      );
+      const { x, z } = this.centreOf(id);
+      const obj = this.mesh(landmark.geometry);
+      obj.position.set(x, fromFx(map.sBase[id]), z);
+      obj.updateMatrix();
+      this.group.add(obj);
+      this.landmarks.set(id, landmark);
+      this.crest[id] = landmark.roof - h;
+    }
     for (let s = 0; s < map.structCount; s++) this.show(s, 0);
     this.flush(CHUNKS * CHUNKS);
     this.ready = true;
@@ -3518,6 +3546,12 @@ export class StructureView {
     const fort = (key >> 7) & 1;
     const low = ((key >> 8) & 1) === 1;
     const level = key >> 9;
+    const landmark = this.landmarks.get(s);
+    if (landmark) {
+      landmark.damage(state, this.ruins[s], this.map.sFloors[s], holes, state === 2 && low);
+      this.shown[s] = key;
+      return;
+    }
     const sm = this.map;
     if (sm.sKind[s] === S_BASE) {
       // A base building takes the place of whatever hedge or fence stood there.
@@ -3810,6 +3844,7 @@ export class StructureView {
     const x = c.x + (alongX ? 0 : (side * m.sW[s] * CELL) / 2);
     const z = c.z + (alongX ? (side * m.sH[s] * CELL) / 2 : 0);
     const y = fromFx(m.sBase[s]) + 0.6;
+    this.debris.burst(x, y, z, alongX ? 0 : side * 2, alongX ? side * 2 : 0, 18);
     for (let i = 0; i < 4; i++) {
       this.effects.squadHit(
         x + (Math.random() - 0.5) * 2,
@@ -3823,6 +3858,22 @@ export class StructureView {
   collapse(s: number, pancake = false): void {
     const { x, z } = this.centreOf(s);
     const y = this.terrain.heightAt(x, z);
+    if (this.map.sKind[s] === S_BUILDING) {
+      const m = this.map;
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6,
+          dx = Math.cos(a),
+          dz = Math.sin(a);
+        this.debris.burst(
+          x + dx * m.sW[s] * CELL * 0.48,
+          y + Math.max(1, m.sFloors[s] * FLOOR * 0.55),
+          z + dz * m.sH[s] * CELL * 0.48,
+          dx * (pancake ? 1 : 3),
+          dz * (pancake ? 1 : 3),
+          6,
+        );
+      }
+    }
     if (pancake) {
       // Straight down: no blast, a wall of dust driven out along the street on every side.
       const m = this.map;
@@ -4015,7 +4066,9 @@ export class StructureView {
     }
   }
 
-  update(seconds: number, dt: number): void {
+  update(seconds: number, dt: number, motionDt = dt): void {
+    this.debris.update(motionDt);
+    for (const model of this.landmarks.values()) model.update(motionDt);
     const m = this.map;
     // About 2 ms a frame for changed buildings: a wall that turns to rubble a frame or two
     // late is not seen; a dropped frame is.

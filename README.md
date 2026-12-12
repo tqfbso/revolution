@@ -8,6 +8,9 @@ Run `npm ci` and `npm run dev` to play this branch. For static hosting, run
 For a self-contained download run `node tools/standalone.mjs` after building.
 Open `dist/Revolution-II.html` in a desktop browser. Multiplayer still needs a network.
 
+Choose **Model gallery** to explore the three city landmarks and replay their collapses.
+See the [Revolution II roadmap](docs/V2-ROADMAP.md) for progress and next steps.
+
 ## City of Ash
 
 Choose Campaign, then First Light. The clock waits while you choose an opening

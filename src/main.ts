@@ -1,3 +1,4 @@
+import { gallery } from './client/gallery';
 import { chapters, chapterLink } from './sim/campaign';
 import { controlPanel } from './client/control';
 // The typeface ships with the game (security review, finding 9): no request to Google.
@@ -110,6 +111,11 @@ async function createRenderer(forceWebGL: boolean) {
 async function start(): Promise<void> {
   const params = new URLSearchParams(location.search);
   wireTickers();
+  if (params.has('gallery')) {
+    const { renderer, canvas } = await createRenderer(params.get('renderer') === 'webgl');
+    gallery(renderer, canvas);
+    return;
+  }
   // No battle asked for: the main menu, which leaves by loading the page again with one.
   if (wantsMenu(params)) {
     document.getElementById('loading')?.remove();
@@ -1093,7 +1099,7 @@ async function start(): Promise<void> {
     cameras.update();
     civilians.update(now / 1000, dt);
     structures.view(rts.camera, rts.focus, rts.distance);
-    structures.update(now / 1000, dt);
+    structures.update(now / 1000, dt, paused ? 0 : dt * speedNow);
     works.update(now / 1000);
     const c2 = performance.now();
     effects.update(dt, rts.camera);
