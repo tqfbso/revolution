@@ -230,6 +230,7 @@ const actions = [
     'M2 20V18Q2 13 8 13T14 18V20M8 4A3 3 0 1 0 8.1 4M15 4A3 3 0 0 1 15 10M16 13Q22 13 22 19',
   ],
   ['versus', 'Versus', 'M2 7H19L15 3M22 17H5L9 21'],
+  ['gallery', 'Model gallery', 'M12 2L22 7V17L12 22L2 17V7ZM2 7L12 12L22 7M12 12V22'],
   ['settings', 'Settings', 'M3 6H8M12 6H21M3 17H13M17 17H21M8 3V9H12V3ZM13 14V20H17V14Z'],
   ['howto', 'How to play', 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20'],
   ['news', "What's new", 'M3 4H21V20H3ZM7 9H17M7 14H13'],
@@ -423,6 +424,10 @@ export function openMenu(params: URLSearchParams): void {
     const button = (e.target as HTMLElement).closest('button');
     if (!button || button.disabled) return;
     const go = button.dataset.go;
+    if (go === 'gallery') {
+      location.search = '?gallery=1';
+      return;
+    }
     const set = button.dataset.set;
     const v = button.dataset.v ?? '';
     if (button.dataset.chapter) {
