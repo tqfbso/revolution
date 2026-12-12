@@ -1438,7 +1438,7 @@ export class Land {
           mc.stroke();
         }
       }
-      // The landing pad: concrete, a painted ring and an H.
+      // The hardstand: a concrete apron with bays painted for parked vehicles.
       const [hx, hz] = at(6, 24 * (hash(side, 1, 321) < 0.5 ? -1 : 1));
       if (open(hx, hz)) {
         const P = 4.6;
@@ -1456,20 +1456,29 @@ export class Land {
           mc.lineTo(hx + P, hz + o);
           mc.stroke();
         }
-        mc.strokeStyle = rgba(0xd8d4c2, 0.85);
-        mc.lineWidth = 0.34;
+        // Bay lines for parked vehicles, and a worn edge line down each side.
+        mc.strokeStyle = rgba(0xd8d4c2, 0.6);
+        mc.lineWidth = 0.14;
         mc.beginPath();
-        mc.arc(hx, hz, 3.3, 0, Math.PI * 2);
+        for (let k = -2; k <= 2; k++) {
+          const o = k * 1.7;
+          mc.moveTo(hx + sx * o - fx * P * 0.8, hz + sz * o - fz * P * 0.8);
+          mc.lineTo(hx + sx * o - fx * P * 0.1, hz + sz * o - fz * P * 0.1);
+        }
+        mc.moveTo(hx - sx * 3.4 + fx * P * 0.8, hz - sz * 3.4 + fz * P * 0.8);
+        mc.lineTo(hx + sx * 3.4 + fx * P * 0.8, hz + sz * 3.4 + fz * P * 0.8);
         mc.stroke();
-        mc.lineWidth = 0.46;
-        mc.beginPath();
-        mc.moveTo(hx - 1.05, hz - 1.6);
-        mc.lineTo(hx - 1.05, hz + 1.6);
-        mc.moveTo(hx + 1.05, hz - 1.6);
-        mc.lineTo(hx + 1.05, hz + 1.6);
-        mc.moveTo(hx - 1.05, hz);
-        mc.lineTo(hx + 1.05, hz);
-        mc.stroke();
+        // Oil where engines have stood.
+        for (let k = 0; k < 4; k++) {
+          const ox = hx + sx * (k - 1.5) * 1.7 - fx * P * 0.45;
+          const oz = hz + sz * (k - 1.5) * 1.7 - fz * P * 0.45;
+          const r = 0.45 + 0.3 * hash(side, k, 323);
+          const g = mc.createRadialGradient(ox, oz, 0, ox, oz, r);
+          g.addColorStop(0, rgba(0x2b2924, 0.4));
+          g.addColorStop(1, rgba(0x2b2924, 0));
+          mc.fillStyle = g;
+          mc.fillRect(ox - r, oz - r, 2 * r, 2 * r);
+        }
       }
       mc.restore();
       const along = Math.atan2(-sz, sx);
