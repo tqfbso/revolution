@@ -16,6 +16,7 @@ import {
   positionView,
   positionWorld,
   smoothstep,
+  step,
   texture,
   time,
   vec2,
@@ -99,7 +100,7 @@ export function crown(g: THREE.BufferGeometry, from: number, cy: number, top: nu
     const k =
       (0.5 + 0.62 * t) *
       (0.9 + 0.1 * Math.min(1, r)) *
-      (0.92 + 0.16 * hash2(Math.round(p.getX(i) * 91), Math.round(y * 53 + p.getZ(i) * 37)));
+      (0.97 + 0.06 * hash2(Math.round(p.getX(i) * 91), Math.round(y * 53 + p.getZ(i) * 37)));
     c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
   }
 }
@@ -377,7 +378,28 @@ export class Terrain {
       .mul(mix(vec3(0.8, 0.86, 0.66), vec3(1.1, 1.04, 0.98), smoothstep(0.3, 0.7, lush)))
       .mul(weeds.mul(0.55).add(0.72));
     const grey = dot(meadow0, vec3(0.3, 0.6, 0.1));
-    const meadow = mix(vec3(grey), meadow0, 0.86).mul(vec3(0.93, 0.97, 0.95));
+    const meadow1 = mix(vec3(grey), meadow0, 0.86).mul(vec3(0.93, 0.97, 0.95));
+    // Open country is a patchwork even where nobody farms it: stands of long dark grass,
+    // stretches gone to straw, and drifts of flowers, cream here and yellow there, that
+    // show as single specks from close and as a faint wash from high up.
+    const tall = smoothstep(0.5, 0.66, texture(tex.noise, xz.div(97).add(0.23)).r);
+    const straw = smoothstep(0.56, 0.74, texture(tex.noise, xz.div(163).add(0.61)).g).mul(
+      float(1).sub(tall),
+    );
+    const meadow2 = mix(
+      meadow1.mul(mix(vec3(1.14, 1.13, 1.08), vec3(0.9, 0.96, 0.78), tall)),
+      vec3(0.47, 0.43, 0.25).mul(G.b.mul(0.8).add(0.6)),
+      straw.mul(0.55),
+    );
+    const drift = smoothstep(0.55, 0.7, texture(tex.noise, xz.div(71).add(0.4)).b);
+    const speck = smoothstep(0.71, 0.76, texture(tex.noise, xz.div(2.3)).a);
+    const petal = mix(
+      vec3(0.6, 0.6, 0.47),
+      vec3(0.72, 0.56, 0.1),
+      step(0.5, texture(tex.noise, xz.div(211).add(0.7)).g),
+    );
+    const close = float(1).sub(smoothstep(110, 240, positionView.z.negate()));
+    const meadow = mix(meadow2, petal, drift.mul(mix(float(0.07), speck.mul(0.5), close)));
     // Wet earth is darker; so is earth that tracks have churned.
     const damp = sp.w.max(wear.mul(0.6));
     const wEarthAll = wEarth.max(wWorn);
@@ -689,7 +711,7 @@ export class Terrain {
         y,
         Math.max(0, Math.abs(b.z - z) - half),
       );
-      const fine = b.fine ? d < 85 : d < 70;
+      const fine = b.fine ? d < 150 : d < 130;
       if (fine === b.fine) continue;
       b.fine = fine;
       b.mesh.geometry = this.leafShapes[fine ? 1 : 0];
@@ -704,7 +726,7 @@ export class Terrain {
     // No two trees quite the same green: some darker, some turning toward olive. And within
     // a crown, clumps of leaves in light and in shade (a mottle the size of a branch).
     const tone = hash(instanceIndex);
-    const vary = tone.mul(0.38).add(0.82);
+    const vary = tone.mul(0.32).add(0.7);
     const olive = mix(vec3(1, 1, 1), vec3(1.16, 1.02, 0.72), hash(instanceIndex.add(7919)).pow(3));
     let leaves: THREE.Node<'vec3'> = attribute('color', 'vec3').mul(vary).mul(olive);
     if (this.look.rich) {
@@ -712,7 +734,9 @@ export class Terrain {
         this.look.tex.noise,
         positionWorld.xz.add(positionWorld.y.mul(0.7)).div(5.5),
       ).g;
-      leaves = leaves.mul(clump.mul(0.7).add(0.68));
+      // And leaves within the clump: a fine speckle, so no face of a crown is one flat green.
+      const twigs = texture(this.look.tex.noise, positionWorld.xz.add(positionWorld.y).div(1.15)).a;
+      leaves = leaves.mul(clump.mul(0.7).add(0.68)).mul(twigs.mul(0.5).add(0.76));
     }
     material.colorNode = weathered(leaves).mul(this.fog.shade());
     // Shadows are looked up a step outside the crown (see clutter.ts): no facets in shade.

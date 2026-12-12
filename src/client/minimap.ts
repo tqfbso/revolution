@@ -22,12 +22,13 @@ import type { WorksView } from './works';
 
 const N = MAP_CELLS;
 const TERRAIN_RGB: Record<number, [number, number, number]> = {
-  [T_FOREST]: [44, 62, 38],
+  [T_FOREST]: [36, 52, 33],
   [T_WATER]: [44, 70, 80],
   [T_CLIFF]: [112, 106, 96],
   [T_FORD]: [96, 112, 104],
 };
-const OPEN_RGB: [number, number, number] = [104, 116, 74];
+// Revolution II: a darker sheet, so the armies and the grid stand out on it.
+const OPEN_RGB: [number, number, number] = [72, 84, 58];
 // Readability layer: brighter than the paint on the models, on purpose.
 export const TEAM_RGB = [
   [235, 70, 55],

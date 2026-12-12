@@ -11,6 +11,20 @@ must-haves of 12 December 2026 (demolition, graphics, performance, a next level)
 first. Save and resume is taken up in V2-4 because a campaign needs it. Faction-only units,
 replays (Fabio, 28 November: leave off for now) and human free-for-all stay parked.
 
+## The rebuild of 12 December 2026
+
+The first preview looked like Revolution I. Fabio asked for the step from Age of Empires
+to Age of Empires II, so the order below was set aside for one pass over everything on
+screen in the first minute (decision 168): light, streets, building faces, trees, open
+country, the camp round each headquarters, battle smoke, the interface. Demolition part
+by part (V2-2) went in first. What follows that pass, in order:
+
+- [ ] Fabio's performance test on his Mac (Menu, Performance test) against the v1 numbers
+- [ ] Units that read in a fight without glow (dust, tracers, flashes by day)
+- [ ] Campaign rules inside the simulation (V2-0), then the rebellion campaign (V2-4)
+
+The milestones below stay as the record of scope; their checkboxes show what is done.
+
 ## V2-0 Foundation (in progress)
 
 - [x] Vision and this plan

@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 const [out = 'look', extra = ''] = process.argv.slice(2);
 const VIEWS = (process.env.VIEWS ?? 'town,street,close,battle').split(',');
 const URL =
-  `http://127.0.0.1:${process.env.PORT ?? 4173}/?renderer=webgl&scale=fixed&fog=0&debug=1&control=all&ai=off` +
+  `http://127.0.0.1:${process.env.PORT ?? 4173}/?renderer=webgl&scale=fixed&fog=0&debug=1&control=all&ai=${process.env.AI ?? 'off'}` +
   `&seed=1&map=${process.env.MAP ?? 'city'}${extra ? '&' + extra : ''}`;
 const browser = await chromium.launch({
   args: [
@@ -42,6 +42,36 @@ const at = await page.evaluate(() => {
   const s = 211;
   return { x: m.sX[s] * 4 + m.sW[s] * 4 + 8, z: m.sY[s] * 4 + m.sH[s] * 2 };
 });
+const home = await page.evaluate(() => {
+  const m = window.__revolution.map;
+  return {
+    x: m.startX[0] * 4 + 6,
+    z: m.startY[0] * 4 + 6,
+    fx: m.startX[1] * 4 + 6,
+    fz: m.startY[1] * 4 + 6,
+  };
+});
+// Men and a tank by the trucks of the camp, for the `men` view.
+await page.evaluate(
+  ([x, z]) => {
+    const fx = (n) => Math.round(n * 1024);
+    for (const [kind, count, dx] of [
+      [1, 6, 0],
+      [0, 1, 7],
+    ])
+      window.__revolution.send({
+        type: 3,
+        count,
+        team: 0,
+        kind,
+        wander: false,
+        x: fx(x + 22 + dx),
+        y: fx(z + 30),
+        radius: fx(2),
+      });
+  },
+  [home.x, home.z],
+);
 await page.evaluate(
   ([x, z]) => {
     const fx = (n) => Math.round(n * 1024);
@@ -68,13 +98,27 @@ await page.evaluate(
 await page.waitForTimeout(8000);
 await page.keyboard.press('Space');
 const SHOTS = {
+  camp: [home.x, home.z, 95, 0.7],
+  // The other side's camp once its computer has built on it (`AI=hard FIGHT=90000`).
+  foe: [home.fx, home.fz, 95, 0.7],
+  hq: [home.x, home.z + 4, 26, 0.5],
+  units: [home.x + 10, home.z + 30, 30, 0.7],
+  men: [home.x + 25, home.z + 30, 13, 0.7],
   town: [at.x, at.z, 260, 0.6],
   street: [at.x, at.z + 20, 70, 1.25],
   close: [at.x, at.z + 7, 30, 3.1416],
 
   battle: [at.x, at.z + 24, 62, 1.0],
 };
+// Panels to have open in the stills: `KEYS=p,m` presses those keys first.
+for (const key of (process.env.KEYS ?? '').split(',').filter(Boolean))
+  await page.keyboard.press(key);
 for (const name of VIEWS) {
+  if (name === 'foe') {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(Number(process.env.FIGHT ?? 45000));
+    await page.keyboard.press('Space');
+  }
   if (name === 'battle') {
     // The two sides are sent at each other and photographed half a minute into the fight.
     await page.evaluate(
@@ -102,8 +146,11 @@ for (const name of VIEWS) {
     await page.waitForTimeout(Number(process.env.FIGHT ?? 45000));
     await page.keyboard.press('Space');
   }
-  const [x, z, d, yaw] = SHOTS[name];
-  await page.evaluate(([x, z, d, y]) => window.__revolution.look(x, z, d, y), [x, z, d, yaw]);
+  // `start` (put first) is the game as it opens: the camera is left where it is.
+  if (SHOTS[name]) {
+    const [x, z, d, yaw] = SHOTS[name];
+    await page.evaluate(([x, z, d, y]) => window.__revolution.look(x, z, d, y), [x, z, d, yaw]);
+  }
   await page.waitForTimeout(Number(process.env.WAIT ?? 9000));
   await page.screenshot({ path: `${out}-${name}.png`, timeout: 900_000 });
   console.log('saved', name);
