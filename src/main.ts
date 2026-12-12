@@ -83,7 +83,7 @@ const PLAY_ICON =
 /** The haze at the horizon: what distance fades into. */
 /** Seconds of the ending (camera on the fallen headquarters) before the end screen, in ms. */
 const ENDING_MS = 2800;
-const SKY = 0xa9b6bd;
+const SKY = 0xb4c3cf;
 const NIGHT_SKY = 0x0d131d;
 
 /**
@@ -172,8 +172,8 @@ async function start(): Promise<void> {
   scene.background = skyColour;
   scene.fog = new THREE.Fog(
     skyColour,
-    Math.min(night ? 380 : 500, sky?.fogNear ?? 1e9),
-    Math.min(night ? 1700 : 2200, sky?.fogFar ?? 1e9),
+    Math.min(night ? 380 : 260, sky?.fogNear ?? 1e9),
+    Math.min(night ? 1700 : 2100, sky?.fogFar ?? 1e9),
   );
   // Overcast-bright sky light plus a low, warm sun: long readable shadows, muted colours.
   // With reflections on, most of the sky's light comes from the environment map instead.
@@ -186,25 +186,26 @@ async function start(): Promise<void> {
             sky.hemiGround,
             sky.hemi * (quality === 'low' ? 1.5 : 1),
           )
-        : new THREE.HemisphereLight(0xcfdbe6, 0x4d4636, quality === 'low' ? 1.25 : 0.78),
+        : // Revolution II: the shade is lit by the sky, cool and clearly readable.
+          new THREE.HemisphereLight(0xbcd0ea, 0x5b5245, quality === 'low' ? 1.25 : 1.15),
   );
   // By night the same light is the moon: high, cold and a quarter as strong.
   const sun = night
     ? new THREE.DirectionalLight(0xa9c2ee, quality === 'low' ? 1.7 : 2.0)
     : sky
       ? new THREE.DirectionalLight(sky.sun, sky.sunPower)
-      : new THREE.DirectionalLight(0xffe6c0, quality === 'low' ? 3.4 : 4.3);
+      : new THREE.DirectionalLight(0xffdcae, quality === 'low' ? 3.4 : 3.7);
   // Under cloud the moon is fainter too.
   if (night && sky) sun.intensity *= 0.6;
   const sunDir = (
-    night ? new THREE.Vector3(0.38, 0.8, -0.46) : new THREE.Vector3(-0.55, 0.62, 0.42)
+    night ? new THREE.Vector3(0.38, 0.8, -0.46) : new THREE.Vector3(-0.6, 0.5, 0.44)
   ).normalize();
   sun.castShadow = shadows;
   const shadowSize = quality === 'high' ? 4096 : quality === 'low' ? 1024 : 2048;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
-  if (quality !== 'low') sun.shadow.radius = sky ? sky.shadowRadius : night ? 3 : 1.6;
+  if (quality !== 'low') sun.shadow.radius = sky ? sky.shadowRadius : night ? 3 : 2.4;
   scene.add(sun, sun.target);
 
   // The same generator the sim worker runs: both derive the map from the seed.
@@ -229,7 +230,7 @@ async function start(): Promise<void> {
       skyScene(sunDir, night, sky ? { sky: sky.sky, shine: sky.shine } : undefined),
       0.02,
     ).texture;
-    scene.environmentIntensity = night ? 0.5 : 0.45;
+    scene.environmentIntensity = night ? 0.5 : 0.62;
     pmrem.dispose();
   }
   const armies = match.armies.length;

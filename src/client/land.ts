@@ -83,6 +83,13 @@ function valueNoise(x: number, y: number, seed: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
+/** A colour `t` of the way from `a` to `b`. */
+function mixHex(a: number, b: number, t: number): number {
+  const m = (sh: number) =>
+    Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * t);
+  return (m(16) << 16) | (m(8) << 8) | m(0);
+}
+
 const rgba = (hex: number, a: number) =>
   `rgba(${(hex >> 16) & 255},${(hex >> 8) & 255},${hex & 255},${a})`;
 
@@ -232,8 +239,10 @@ export class Land {
         const r = map.road[j * MAP_CELLS + i];
         if (r === 0) continue;
         this.taken[j * MAP_CELLS + i] = 1;
-        const v = hash(i, j, 91);
-        ctx.fillStyle = rgba(v < 0.33 ? 0x8b897f : v < 0.66 ? 0x85837a : 0x908e85, 0.96);
+        // One paving, a shade lighter or darker in broad patches (the slabs themselves are
+        // drawn by the ground material, far finer than this picture could hold them).
+        const v = valueNoise(i / 9, j / 9, 91);
+        ctx.fillStyle = rgba(mixHex(0x7e7c75, 0x8f8d85, v), 0.97);
         ctx.fillRect(i * CELL - 0.05, j * CELL - 0.05, CELL + 0.1, CELL + 0.1);
       }
     }
@@ -272,39 +281,143 @@ export class Land {
       }
     };
     const half = (main: boolean) => (main ? 4.3 : 3.5);
+    // Kerbs: a line of pale stone round every carriageway, and the gutter inside it.
     each((x0, z0, x1, z1, main) => {
       const h = half(main);
-      ctx.fillStyle = rgba(0x6a6861, 1);
-      ctx.fillRect(x0 - h - 0.3, z0 - h - 0.3, x1 - x0 + 2 * h + 0.6, z1 - z0 + 2 * h + 0.6);
+      ctx.fillStyle = rgba(0xa3a199, 1);
+      ctx.fillRect(x0 - h - 0.4, z0 - h - 0.4, x1 - x0 + 2 * h + 0.8, z1 - z0 + 2 * h + 0.8);
     });
     each((x0, z0, x1, z1, main) => {
       const h = half(main);
-      ctx.fillStyle = rgba(main ? 0x45454a : 0x4b4b4f, 1);
+      ctx.fillStyle = rgba(0x2f2f33, 1);
       ctx.fillRect(x0 - h, z0 - h, x1 - x0 + 2 * h, z1 - z0 + 2 * h);
     });
+    // The asphalt itself: each street its own age, paler in the middle of each lane where
+    // tyres polish it, darker along the gutters.
+    each((x0, z0, x1, z1, main, k) => {
+      const along = x1 - x0 >= z1 - z0;
+      const h = half(main) - 0.22;
+      const age = hash(k, 3, 61);
+      const base = mixHex(main ? 0x3d3e43 : 0x45464a, main ? 0x4c4d51 : 0x57575a, age);
+      const g = along
+        ? ctx.createLinearGradient(0, z0 - h, 0, z0 + h)
+        : ctx.createLinearGradient(x0 - h, 0, x0 + h, 0);
+      const worn = mixHex(base, 0x6a6a6c, 0.28);
+      const dark = mixHex(base, 0x1e1e22, 0.3);
+      g.addColorStop(0, rgba(dark, 1));
+      g.addColorStop(0.1, rgba(base, 1));
+      g.addColorStop(0.27, rgba(worn, 1));
+      g.addColorStop(0.46, rgba(base, 1));
+      g.addColorStop(0.5, rgba(mixHex(base, dark, 0.5), 1));
+      g.addColorStop(0.54, rgba(base, 1));
+      g.addColorStop(0.73, rgba(worn, 1));
+      g.addColorStop(0.9, rgba(base, 1));
+      g.addColorStop(1, rgba(dark, 1));
+      ctx.fillStyle = g;
+      ctx.fillRect(x0 - h, z0 - h, x1 - x0 + 2 * h, z1 - z0 + 2 * h);
+    });
+    // Where streets meet the lanes stop: one plain, well-worn square of asphalt.
+    const crossings: number[] = [];
+    for (let a = 0; a + 4 < st.length; a += 5) {
+      const ax0 = Math.min(st[a], st[a + 2]);
+      const ax1 = Math.max(st[a], st[a + 2]);
+      const az0 = Math.min(st[a + 1], st[a + 3]);
+      const az1 = Math.max(st[a + 1], st[a + 3]);
+      if (ax1 - ax0 < az1 - az0) continue;
+      for (let b = 0; b + 4 < st.length; b += 5) {
+        const bx0 = Math.min(st[b], st[b + 2]);
+        const bx1 = Math.max(st[b], st[b + 2]);
+        const bz0 = Math.min(st[b + 1], st[b + 3]);
+        const bz1 = Math.max(st[b + 1], st[b + 3]);
+        if (bx1 - bx0 >= bz1 - bz0) continue;
+        // `a` runs east-west at az0, `b` north-south at bx0.
+        if (bx0 < ax0 || bx0 > ax1 || az0 < bz0 || az0 > bz1) continue;
+        const ha = half(st[a + 4] !== 0);
+        const hb = half(st[b + 4] !== 0);
+        const x = (bx0 + 0.5) * CELL;
+        const z = (az0 + 0.5) * CELL;
+        ctx.fillStyle = rgba(0x47484c, 1);
+        ctx.fillRect(x - hb + 0.2, z - ha + 0.2, 2 * hb - 0.4, 2 * ha - 0.4);
+        // Which arms there are: a street that only ends here has none beyond.
+        crossings.push(
+          x,
+          z,
+          ha,
+          hb,
+          bx0 > ax0 ? 1 : 0,
+          bx0 < ax1 ? 1 : 0,
+          az0 > bz0 ? 1 : 0,
+          az0 < bz1 ? 1 : 0,
+        );
+      }
+    }
     each((x0, z0, x1, z1, main, k) => {
       const along = x1 - x0 >= z1 - z0;
       const len = along ? x1 - x0 : z1 - z0;
       const h = half(main);
-      // Patches and old repairs.
-      for (let q = 0; q < len / 30; q++) {
-        const t = hash(k, q, 21) * len;
-        const o = (hash(k, q, 22) - 0.5) * 2 * (h - 1.2);
-        const a = 1.5 + 4 * hash(k, q, 24);
-        const b = 0.8 + 1.6 * hash(k, q, 25);
-        ctx.fillStyle = rgba(hash(k, q, 23) < 0.5 ? 0x3a3a3e : 0x55555a, 0.8);
+      const rect = (t: number, o: number, a: number, b: number) => {
         if (along) ctx.fillRect(x0 + t, z0 + o, a, b);
         else ctx.fillRect(x0 + o, z0 + t, b, a);
+      };
+      // Patches and old repairs, each with the dark line of tar round it.
+      for (let q = 0; q < len / 22; q++) {
+        const t = hash(k, q, 21) * len;
+        const o = (hash(k, q, 22) - 0.5) * 2 * (h - 1.6);
+        const a = 1.5 + 5 * hash(k, q, 24);
+        const b = 0.9 + 1.8 * hash(k, q, 25);
+        ctx.fillStyle = rgba(0x232326, 0.9);
+        rect(t - 0.12, o - 0.12, a + 0.24, b + 0.24);
+        ctx.fillStyle = rgba(hash(k, q, 23) < 0.6 ? 0x36363a : 0x5a5a5d, 0.95);
+        rect(t, o, a, b);
       }
-      if (main && len > 20) {
-        ctx.strokeStyle = rgba(0xbdb9a6, 0.75);
-        ctx.lineWidth = 0.28;
-        ctx.setLineDash([2.2, 3.4]);
+      // Seams where the road was laid in lengths, and the trench of a pipe now and then.
+      for (
+        let t = 18 + 20 * hash(k, 1, 31), q = 0;
+        t < len - 6;
+        t += 24 + 30 * hash(k, q, 32), q++
+      ) {
+        ctx.fillStyle = rgba(0x242427, 0.7);
+        rect(t, -h + 0.3, 0.16, 2 * h - 0.6);
+      }
+      // Manhole covers and the drains in the gutter.
+      for (let t = 12, q = 0; t < len - 8; t += 31, q++) {
+        const o = (hash(k, q, 51) - 0.5) * (h - 1.5);
+        const mx = along ? x0 + t + 6 * hash(k, q, 52) : x0 + o;
+        const mz = along ? z0 + o : z0 + t + 6 * hash(k, q, 52);
+        ctx.fillStyle = rgba(0x202023, 1);
+        ctx.beginPath();
+        ctx.arc(mx, mz, 0.42, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = rgba(0x4e4a44, 1);
+        ctx.beginPath();
+        ctx.arc(mx, mz, 0.27, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = rgba(0x1b1b1d, 1);
+        rect(t + 9, (q % 2 === 0 ? -1 : 1) * (h - 0.45) - 0.2, 0.7, 0.4);
+      }
+      // Lines: a broken one down the middle of every street, solid ones along the edges of
+      // a main street, and bays marked at the kerb of a side street.
+      const paint = rgba(0xd6d3c4, 0.86);
+      if (len > 14) {
+        ctx.strokeStyle = paint;
+        ctx.lineWidth = main ? 0.3 : 0.26;
+        ctx.setLineDash(main ? [3, 4.5] : [1.6, 4.4]);
         ctx.beginPath();
         ctx.moveTo(x0, z0);
         ctx.lineTo(x1, z1);
         ctx.stroke();
         ctx.setLineDash([]);
+        if (main) {
+          ctx.fillStyle = rgba(0xd6d3c4, 0.7);
+          rect(0, -h + 0.75, len, 0.24);
+          rect(0, h - 0.99, len, 0.24);
+        } else {
+          ctx.fillStyle = rgba(0xd6d3c4, 0.55);
+          const side = hash(k, 7, 71) < 0.5 ? -1 : 1;
+          for (let t = 10; t < len - 12; t += 5.6) {
+            rect(t, side > 0 ? h - 2.3 : -h + 0.3, 0.22, 2.0);
+          }
+        }
       }
       // What stands along it: lamps on both pavements, cars at the kerb, bins, a shelter.
       const put = (kind: number, t: number, o: number, rot: number) => {
@@ -346,6 +459,36 @@ export class Land {
         }
       }
     });
+    // Over the lines: each crossing swept clean, then a zebra and a stop line on every arm.
+    for (let q = 0; q < crossings.length; q += 8) {
+      const [x, z, ha, hb] = crossings.slice(q, q + 4);
+      ctx.fillStyle = rgba(0x47484c, 1);
+      ctx.fillRect(x - hb + 0.25, z - ha - 0.1, 2 * hb - 0.5, 2 * ha + 0.2);
+      ctx.fillRect(x - hb - 0.1, z - ha + 0.25, 2 * hb + 0.2, 2 * ha - 0.5);
+      const paint = rgba(0xc9c6b8, 0.7);
+      for (let arm = 0; arm < 4; arm++) {
+        if (crossings[q + 4 + arm] === 0) continue;
+        // West, east (on the east-west street), north, south (on the other).
+        const ew = arm < 2;
+        const sign = arm % 2 === 0 ? -1 : 1;
+        const wide = (ew ? ha : hb) - 0.5;
+        const from = (ew ? hb : ha) + 1.2;
+        ctx.fillStyle = rgba(0x47484c, 1);
+        if (ew)
+          ctx.fillRect(x + sign * from - (sign < 0 ? 4.4 : 0), z - wide - 0.2, 4.4, 2 * wide + 0.4);
+        else
+          ctx.fillRect(x - wide - 0.2, z + sign * from - (sign < 0 ? 4.4 : 0), 2 * wide + 0.4, 4.4);
+        ctx.fillStyle = paint;
+        for (let o = -wide + 0.2; o < wide - 0.4; o += 1.1) {
+          if (ew) ctx.fillRect(x + sign * from - (sign < 0 ? 2.4 : 0), z + o, 2.4, 0.45);
+          else ctx.fillRect(x + o, z + sign * from - (sign < 0 ? 2.4 : 0), 0.45, 2.4);
+        }
+        // The stop line, on the side of the lane that drives toward the crossing.
+        const stop = from + 3.6;
+        if (ew) ctx.fillRect(x + sign * stop, sign < 0 ? z + 0.2 : z - wide, 0.34, wide - 0.2);
+        else ctx.fillRect(sign < 0 ? x - wide : x + 0.2, z + sign * stop, wide - 0.2, 0.34);
+      }
+    }
   }
 
   /**
