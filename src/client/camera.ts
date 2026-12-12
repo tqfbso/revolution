@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { MAP_SIZE } from '../sim/world';
 import type { Terrain } from './terrain';
 
-const MIN_DIST = 14;
+const MIN_DIST = 1.25;
 const MAX_DIST = 900;
 /**
  * The camera looks down steeply from far off, where the map matters, and tilts toward the
@@ -23,6 +23,7 @@ const EDGE_PX = 6;
 /** Classic RTS camera: looks at a point on the ground, pans, zooms and rotates around it. */
 export class RtsCamera {
   cinema = false;
+  following = false;
   readonly camera = new THREE.PerspectiveCamera(40, 1, 1, 4000);
   private goal = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 + 8, dist: 260, yaw: 0 };
   private cur = { ...this.goal };
@@ -122,7 +123,7 @@ export class RtsCamera {
     if (k.has('KeyE')) this.goal.yaw -= 1.6 * dt;
 
     const g = this.goal;
-    if (this.cinema) g.yaw += dt * 0.11;
+    if (this.cinema && !this.following) g.yaw += dt * 0.11;
     if (right !== 0 || forward !== 0) {
       const speed = g.dist * 1.1 * dt;
       const sin = Math.sin(g.yaw);
@@ -142,15 +143,25 @@ export class RtsCamera {
     c.yaw += (g.yaw - c.yaw) * a;
 
     const groundY = this.terrain.heightAt(c.x, c.z);
-    const pitch = this.cinema ? 0.35 : pitchAt(c.dist);
+    // Transition from the original tactical camera to eye height without
+    // changing distant depth precision or where the pointer intersects ground.
+    const close = 1 - THREE.MathUtils.smoothstep(c.dist, 2, 14);
+    const pitch =
+      this.cinema && !this.following ? 0.35 : THREE.MathUtils.lerp(pitchAt(c.dist), 0.115, close);
+    const near = c.dist < 14 ? 0.055 : 1;
+    if (this.camera.near !== near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
+    const eyeLevel = groundY + close * 0.33;
     const horizontal = Math.cos(pitch) * c.dist;
     this.camera.position.set(
       c.x + Math.sin(c.yaw) * horizontal,
-      groundY + Math.sin(pitch) * c.dist,
+      eyeLevel + Math.sin(pitch) * c.dist,
       c.z + Math.cos(c.yaw) * horizontal,
     );
     this.focus.set(c.x, groundY, c.z);
-    this.camera.lookAt(c.x, groundY, c.z);
+    this.camera.lookAt(c.x, eyeLevel, c.z);
     this.camera.updateMatrixWorld();
   }
 }

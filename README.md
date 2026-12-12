@@ -1,5 +1,13 @@
 # Revolution II
 
+## First Light · realism branch
+
+[Download First Light](docs/first-light/First-Light.html) with **Download raw file** and open it locally. Choose **Enter campaign → Take command → Follow squad** for the live game or **Inspect scene** for the Blender models, lighting and street collapse.
+
+[Controls, architecture and next steps](docs/first-light/README.md)
+
+![First Light](docs/first-light/Portrait.jpg)
+
 ## Vesper Square · standalone engine prototype
 
 [Download Vesper.html](public/Vesper.html) with the GitHub download button and open it in a browser. Try **Explore the city → Cascade** or **Take command**. See the [design, architecture and roadmap](docs/vesper/README.md). Run `npm run vesper` to rebuild this edition.

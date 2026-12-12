@@ -1,3 +1,5 @@
+import { issueUniforms } from './client/fieldmesh';
+import { dawn } from './client/dawn';
 import { gallery } from './client/gallery';
 import { chapters, chapterLink } from './sim/campaign';
 import { controlPanel } from './client/control';
@@ -111,6 +113,11 @@ async function createRenderer(forceWebGL: boolean) {
 async function start(): Promise<void> {
   const params = new URLSearchParams(location.search);
   wireTickers();
+  if (!location.search || params.has('field')) {
+    const { renderer, canvas } = await createRenderer(params.get('renderer') === 'webgl');
+    await dawn(renderer, canvas);
+    return;
+  }
   if (params.has('gallery')) {
     const { renderer, canvas } = await createRenderer(params.get('renderer') === 'webgl');
     gallery(renderer, canvas);
@@ -124,6 +131,7 @@ async function start(): Promise<void> {
   }
   // Co-op: meet the other players before anything is built. A shared game is the host's,
   // and always the plain skirmish.
+  void issueUniforms().catch((e) => console.warn('Using standard uniforms', e));
   const coop = await openCoop(params);
   if (coop) for (const k of ['control', 'speed']) params.delete(k);
   // What is being played (decision 140): the one description of the game. Everything below
@@ -471,6 +479,7 @@ async function start(): Promise<void> {
         if (chapter + 1 < chapters.length) debrief.next = chapterLink(chapter + 1);
       }
       sound.ui(won ? 'win' : 'lose');
+      rts.following = false;
       rts.cinema = false;
       document.body.classList.remove('cinema');
       if (Number.isFinite(x)) rts.glideTo(x, z, 110);
@@ -1086,6 +1095,7 @@ async function start(): Promise<void> {
     else if (governor.frame(dtMs, workMs)) apply(governor.levers);
     frameNo++;
     const dt = Math.min(dtMs / 1000, 0.1);
+    updateRace?.followFrame();
     rts.update(dt);
     updateRace?.draw(seenTick / TICK_RATE);
     units.zoom = rts.distance;

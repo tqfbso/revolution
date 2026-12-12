@@ -1998,6 +1998,7 @@ export class UnitView {
           const troop = this.troop(factionOf(teamId));
           const soldiers = troop.soldiers;
           const near = lod === 0 && soldiers.roomNear ? 0 : 1;
+          soldiers.closeUp(near === 0 && d2 < 8 * 8);
           // The stride follows the ground covered, so feet do not slide whatever the pace.
           const gx = x - this.gaitX[i];
           const gz = z - this.gaitZ[i];

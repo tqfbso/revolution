@@ -1,3 +1,4 @@
+import { KIND_INFANTRY } from '../sim/units';
 import { plaza } from './plaza';
 import { stagingArea } from './apron';
 import * as THREE from 'three/webgpu';
@@ -60,7 +61,7 @@ export function controlPanel(
   panel.innerHTML = `<header><strong>0</strong><b>First to ${ch.goal}</b><strong>0</strong></header><div><i></i><i></i></div>
  <button id="locate"></button><small></small><aside></aside>
  <article>${groups.map((group, n) => `<button data-pack="${n}" title="${group.detail}">${group.name}<em>${group.cost}</em></button>`).join('')}</article>
- <nav><button id="plan">Tab · Plan</button><button id="base">HQ</button><button id="cinema">F2 · Cinema</button></nav>`;
+ <nav><button id="plan">Tab · Plan</button><button id="base">HQ</button><button id="cinema">F2 · Cinema</button></nav><button id="boots">Follow squad · F3</button>`;
   document.querySelector('#left')!.append(panel);
   const flash = document.createElement('section');
   flash.id = 'round-flash';
@@ -89,7 +90,53 @@ export function controlPanel(
   panel.querySelector<HTMLButtonElement>('#base')!.onclick = () =>
     rts.glideTo(map.startX[0] * 4 + 19, map.startY[0] * 4 + 17, 110);
   panel.querySelector<HTMLButtonElement>('#plan')!.onclick = plan.toggle;
+  let riding = -1,
+    generation = -1;
+  function available(id: number) {
+    return (
+      id >= 0 &&
+      units.isAlive(id) &&
+      units.teamOf(id) === 0 &&
+      units.kindOf(id) === KIND_INFANTRY &&
+      units.insideOf(id) < 0
+    );
+  }
+  function follow() {
+    if (rts.following) {
+      cinema();
+      return;
+    }
+    const p = structures.townPos(target);
+    let best = Infinity;
+    riding = -1;
+    for (let k = 0; k < units.count; k++)
+      if (available(k)) {
+        const d =
+          Math.hypot(units.renderPos[k * 3] - p.x, units.renderPos[k * 3 + 2] - p.z) -
+          (units.selected[k] ? 2000 : 0);
+        if (d < best) {
+          riding = k;
+          best = d;
+        }
+      }
+    if (riding < 0) {
+      label.textContent = 'No infantry in the open';
+      return;
+    }
+    generation = units.gen[riding];
+    const x = units.renderPos[riding * 3],
+      z = units.renderPos[riding * 3 + 2];
+    rts.look(x, z, 2.8, Math.atan2(x - p.x, z - p.z) + 0.45);
+    rts.cinema = rts.following = true;
+    document.body.classList.add('cinema');
+    exit.textContent = 'Q / E to orbit   ·   F3 to return';
+  }
+  panel.querySelector<HTMLButtonElement>('#boots')!.onclick = follow;
   function cinema() {
+    rts.following = false;
+    riding = -1;
+    exit.textContent = 'F2  /  Return to command';
+
     rts.cinema = !rts.cinema;
     document.body.classList.toggle('cinema', rts.cinema);
     if (rts.cinema) {
@@ -104,6 +151,10 @@ export function controlPanel(
   exit.onclick = cinema;
   document.body.append(exit);
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'F3' && !e.repeat && !plan.isOpen()) {
+      e.preventDefault();
+      follow();
+    }
     if (e.code === 'F2' && !e.repeat) {
       e.preventDefault();
       cinema();
@@ -145,7 +196,7 @@ export function controlPanel(
     }
     if (round !== a.round) {
       target = a.target;
-      if (round !== -1) jump();
+      if (round !== -1 && !rts.following) jump();
       round = a.round;
       const p = structures.townPos(target);
       ring.position.set(p.x, terrain.heightAt(p.x, p.z) + 0.3, p.z);
@@ -183,6 +234,14 @@ export function controlPanel(
   }
   return {
     record,
+    followFrame: () => {
+      if (!rts.following) return;
+      if (!available(riding) || generation !== units.gen[riding]) {
+        cinema();
+        return;
+      }
+      rts.moveTo(units.renderPos[riding * 3], units.renderPos[riding * 3 + 2]);
+    },
     target: () => target,
     planning: plan.isOpen,
     draw: (time: number) => {

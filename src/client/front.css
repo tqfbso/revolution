@@ -1,0 +1,150 @@
+#field {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #fff9ed;
+  background:
+    linear-gradient(90deg, #0a0f12ed, rgba(12, 15, 16, 0.54) 30%, transparent 65%),
+    linear-gradient(0deg, #0b0d1059, transparent 25%, transparent 82%, #0a0d1055);
+}
+#field header,
+#field footer {
+  position: absolute;
+  inset: 5% 5.5% auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font:
+    bold 12px Inter,
+    sans-serif;
+  letter-spacing: 3px;
+}
+#field header div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#field i {
+  width: 16px;
+  height: 23px;
+  transform: skew(-15deg);
+  border-inline: 6px solid #ff6a39;
+}
+#field section {
+  position: absolute;
+  top: 51%;
+  transform: translateY(-50%);
+  left: 5.5%;
+}
+#field small,
+#field aside {
+  font: 600 12px monospace;
+  letter-spacing: 2.7px;
+}
+#field h1 {
+  font:
+    900 clamp(86px, 10vw, 200px)/0.85 Arial,
+    sans-serif;
+  letter-spacing: -0.07em;
+  margin: 24px 0 38px;
+  color: #f4f0e6;
+}
+#field h1 span {
+  color: #ff6735;
+}
+#field button {
+  pointer-events: auto;
+  color: #fff9ed;
+  background: #101517bd;
+  border: 1px solid #ffffff50;
+  border-radius: 3px;
+  font:
+    600 14px Inter,
+    sans-serif;
+  padding: 13px 18px;
+  backdrop-filter: blur(8px);
+}
+#field button:hover,
+#field .on {
+  border-color: #ff713d;
+  background: #40261de6;
+}
+#field .launch button {
+  padding: 17px 21px;
+  margin: 4px 8px 0 0;
+}
+#field .launch button:first-child {
+  background: #ff703f;
+  color: #170f0b;
+  border-color: transparent;
+}
+#field b {
+  margin-left: 24px;
+}
+#field footer,
+#field aside,
+#field.inspect section {
+  display: none;
+}
+#field.inspect {
+  background: linear-gradient(0deg, #070c10ba, transparent 20%, transparent 84%, #0006);
+}
+#field.inspect footer {
+  display: flex;
+  top: auto;
+  bottom: 4%;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#field.inspect aside {
+  display: block;
+  position: absolute;
+  top: 7%;
+  left: 50%;
+  transform: translateX(-50%);
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 4px #000;
+}
+#field footer div {
+  display: flex;
+  gap: 4px;
+}
+@media (max-width: 940px) {
+  #field button {
+    font-size: 12px;
+    padding: 11px;
+  }
+  #field.inspect aside {
+    display: none;
+  }
+  #field.inspect footer {
+    justify-content: center;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  #field {
+    background: linear-gradient(0deg, #070c10f7, transparent 74%);
+  }
+  #field section {
+    bottom: 6%;
+    top: auto;
+    transform: none;
+  }
+  #field h1 {
+    font-size: 16vw;
+    margin: 14px 0 19px;
+  }
+  #field header {
+    font-size: 10px;
+    letter-spacing: 1px;
+  }
+  #field .launch button {
+    padding: 13px;
+  }
+  #field button {
+    padding: 10px;
+  }
+  #field b {
+    margin-left: 8px;
+  }
+}

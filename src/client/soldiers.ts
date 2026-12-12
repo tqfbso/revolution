@@ -12,6 +12,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Batch } from './batch';
+import { uniforms } from './fieldmesh';
 import { box, boxed, cyl, merge, under } from './kit';
 import { loft, setWear, type Ring } from './shape';
 
@@ -229,7 +230,24 @@ export class Soldiers {
   private readonly hands = new Float32Array(7);
 
   /** The men of the army of `faction` (sim/factions.ts): its helmets, packs and rifles. */
-  constructor(make: MakeBatch, faction = 0) {
+  // Replace only the visible uniform at inspection distances. The normal
+  // pose solver still writes every joint and remains the source for all LODs.
+  private tailored?: Map<Batch, Batch>;
+  private portrait = false;
+  closeUp(on: boolean) {
+    if (on && uniforms && !this.tailored) {
+      this.tailored = new Map();
+      for (const key of ['torso', 'head', 'thigh', 'shin', 'upper', 'fore'] as const) {
+        const geo = uniforms[key].clone();
+        this.tailored.set(this[key], this.make(geo, 32, 0));
+      }
+    }
+    this.portrait = on && !!this.tailored && (this.tailored.get(this.torso)?.n ?? 16) < 11;
+  }
+  constructor(
+    private readonly make: MakeBatch,
+    faction = 0,
+  ) {
     const m = buildParts(uniformOf(faction), faction);
     this.torso = make(m.torso, NEAR_MEN, 0);
     this.head = make(m.head, NEAR_MEN, 0);
@@ -757,7 +775,8 @@ export class Soldiers {
     f[10] = this.oy + jy * S;
     f[11] = this.oz + (jz * c - jx * s) * S;
     if (capture) capture.push({ piece: this.pieceOf.get(b)!, f: Array.from(f) });
-    else b.frame(f, this.r, this.g, this.b, this.a);
+    else
+      (this.portrait ? (this.tailored?.get(b) ?? b) : b).frame(f, this.r, this.g, this.b, this.a);
   }
 }
 

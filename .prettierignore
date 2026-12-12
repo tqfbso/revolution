@@ -3,3 +3,4 @@ node_modules
 package-lock.json
 src/client/landmarks.json
 public/Vesper.html
+docs/first-light/First-Light.html
