@@ -187,7 +187,7 @@ async function start(): Promise<void> {
             sky.hemi * (quality === 'low' ? 1.5 : 1),
           )
         : // Revolution II: the shade is lit by the sky, cool and clearly readable.
-          new THREE.HemisphereLight(0xbcd0ea, 0x5b5245, quality === 'low' ? 1.25 : 1.15),
+          new THREE.HemisphereLight(0xc2cfe2, 0x6a6052, quality === 'low' ? 1.7 : 1.6),
   );
   // By night the same light is the moon: high, cold and a quarter as strong.
   const sun = night
@@ -230,7 +230,7 @@ async function start(): Promise<void> {
       skyScene(sunDir, night, sky ? { sky: sky.sky, shine: sky.shine } : undefined),
       0.02,
     ).texture;
-    scene.environmentIntensity = night ? 0.5 : 0.62;
+    scene.environmentIntensity = night ? 0.5 : 0.75;
     pmrem.dispose();
   }
   const armies = match.armies.length;
@@ -1107,6 +1107,7 @@ async function start(): Promise<void> {
     precipitation.update(dt, rts.camera, rts.distance, night);
     const c3 = performance.now();
     terrain.update(dt);
+    terrain.treeDetail(rts.camera.position.x, rts.camera.position.y, rts.camera.position.z);
     input.update(dt);
     inspector.update(dt);
     routes.update(dt);

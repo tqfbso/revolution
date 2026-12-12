@@ -18,6 +18,7 @@ import {
   step,
   uniform,
   texture,
+  positionView,
   uv,
   vec2,
   vec3,
@@ -259,6 +260,7 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
   const t = size[k] / 2;
   const pos: number[] = [];
   const nor: number[] = [];
+  const uvs: number[] = [];
   const put = (u: number, v: number, w: number, side: number): void => {
     const q = [0, 0, 0];
     q[k] = w;
@@ -268,6 +270,9 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
     const n = [0, 0, 0];
     n[k] = side;
     nor.push(n[0], n[1], n[2]);
+    // Across the pane and up it, 0 to 1 (what a window is drawn from): up is always y.
+    if (k === 0) uvs.push(v / (2 * b) + 0.5, u / (2 * a) + 0.5);
+    else uvs.push(u / (2 * a) + 0.5, v / (2 * b) + 0.5);
   };
   for (const side of [1, -1]) {
     // Wound so that each face looks outward.
@@ -280,8 +285,23 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
   g.setIndex([...Array(12).keys()]);
   return g;
+}
+
+/**
+ * Which of eight ways a small window is dressed (plain glass, a curtain, a blind...), from 2
+ * to 9, or 0 for anything that is not a small upright pane of glass. It goes into the whole
+ * part of the pane's texture coordinate, the fraction being the place across the pane: the
+ * material draws frame, glazing bars and curtains from the two, at no cost in triangles.
+ */
+function paneKind(p: Part, gloss: number): number {
+  if (gloss < 0.9 || p.sign !== undefined || p.hip !== undefined || p.taper || p.rot) return 0;
+  const k = slabAxis(p.size);
+  if (k < 0 || k === 1 || Math.max(p.size[0], p.size[1], p.size[2]) >= 0.7) return 0;
+  const h = Math.sin(p.at[0] * 39.3468 + p.at[1] * 11.135 + p.at[2] * 83.155) * 43758.5453;
+  return 2 + Math.floor((h - Math.floor(h)) * 8);
 }
 
 /** Beyond this many metres from the camera a square of the city is drawn simplified. */
@@ -436,7 +456,9 @@ export function build(parts: Part[]): THREE.BufferGeometry {
         uv[2 * (v + k)] = u0 + su![2 * k] * du;
         uv[2 * (v + k) + 1] = v0 + su![2 * k + 1] * dv;
       }
-    } else if (su) uv.set(su, 2 * v);
+    } else if (su && g !== unitSlabs[0] && g !== unitSlabs[1] && g !== unitSlabs[2]) {
+      uv.set(su, 2 * v);
+    }
     surf.fill(part.surf ?? 0, v, v + count);
     sign.fill(part.sign === undefined ? 0 : 1, v, v + count);
     tmpColor.set(part.color).multiplyScalar(part.shade ?? 1);
@@ -447,6 +469,13 @@ export function build(parts: Part[]): THREE.BufferGeometry {
     if (gl === 1 && Math.max(part.size[0], part.size[1], part.size[2]) < 0.7) {
       const h = Math.sin(ax * 12.9898 + ay * 78.233 + az * 37.719) * 43758.5453;
       if (h - Math.floor(h) < 0.125) gl = LIT_GLOSS;
+    }
+    const kind = paneKind(part, gl);
+    if (kind > 0 && su) {
+      for (let k = 0; k < count; k++) {
+        uv[2 * (v + k)] = kind + 0.01 + su[2 * k] * 0.98;
+        uv[2 * (v + k) + 1] = su[2 * k + 1];
+      }
     }
     gloss.fill(gl, v, v + count);
     const si = g.index!.array;
@@ -535,6 +564,9 @@ export function buildEach(parts: Part[]): THREE.BufferGeometry {
       for (let i = 0; i < n; i++) t.setXY(i, u0 + t.getX(i) * du, v0 + t.getY(i) * dv);
     } else if (!g.getAttribute('uv')) {
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    } else if (!p.taper && p.hip === undefined && slabAxis(p.size) >= 0) {
+      // A slab's own coordinates are kept only by a window (below).
+      (g.getAttribute('uv').array as Float32Array).fill(0);
     }
     g.setAttribute('surf', new THREE.BufferAttribute(new Float32Array(n).fill(p.surf ?? 0), 1));
     g.setAttribute(
@@ -551,6 +583,12 @@ export function buildEach(parts: Part[]): THREE.BufferGeometry {
     if (gloss === 1 && Math.max(p.size[0], p.size[1], p.size[2]) < 0.7) {
       const h = Math.sin(p.at[0] * 12.9898 + p.at[1] * 78.233 + p.at[2] * 37.719) * 43758.5453;
       if (h - Math.floor(h) < 0.125) gloss = LIT_GLOSS;
+    }
+    const kind = paneKind(p, gloss);
+    if (kind > 0) {
+      const su = boxOrSlab(p.size).getAttribute('uv');
+      const t = g.getAttribute('uv');
+      for (let i = 0; i < n; i++) t.setXY(i, kind + 0.01 + su.getX(i) * 0.98, su.getY(i));
     }
     g.setAttribute('gloss', new THREE.BufferAttribute(new Float32Array(n).fill(gloss), 1));
     return g;
@@ -1891,8 +1929,8 @@ export function buildingParts(
           // Fortified: most windows are boarded over, a slit left to fire through.
           const boarded = fort && !door && !blown && rand(id, k + 7000) < 0.7;
           const size: [number, number, number] = alongX
-            ? [door ? 0.5 : 0.46, door ? 0.62 : 0.4, 0.05]
-            : [0.05, 0.4, 0.46];
+            ? [door ? 0.5 : 0.54, door ? 0.62 : 0.66, 0.05]
+            : [0.05, 0.66, 0.54];
           const yy = door ? base + 0.31 : y;
           const off = side * ((alongX ? d : w) / 2 + (f === 0 ? proud : 0));
           parts.push({
@@ -3323,16 +3361,51 @@ export class StructureView {
         typeof location !== 'undefined' &&
         new URLSearchParams(location.search).get('city') === 'plain';
       const wall = plain ? masonry(look, 7) : cityFace(look, attribute('surf', 'float'));
-      const gloss = attribute('gloss', 'float');
-      this.material.colorNode = weathered(painted(tint.mul(mix(wall.tone, float(1), gloss)))).mul(
-        fog.shade(),
+      const glossIn = attribute('gloss', 'float');
+      // A small window is one flat pane (paneKind): its frame, sill, glazing bars and
+      // whatever hangs behind the glass are drawn here from where on the pane a pixel is.
+      const wuv = uv();
+      const isPane = step(1.5, wuv.x).mul(float(1).sub(sign));
+      const kind = wuv.x.floor();
+      const pu = wuv.x.fract();
+      const pv = wuv.y;
+      const is = (k: number): THREE.Node<'float'> => step(k - 0.5, kind).mul(step(kind, k + 0.5));
+      const inside = step(0.085, pu).mul(step(pu, 0.915)).mul(step(0.13, pv)).mul(step(pv, 0.93));
+      const bars = step(pu.sub(0.5).abs(), 0.035)
+        .add(step(pv.sub(0.64).abs(), 0.028))
+        .min(1);
+      const cloth = is(5)
+        .mul(step(pu, 0.42))
+        .add(is(6).mul(step(0.5, pv)))
+        .add(is(8).mul(step(0.27, pu.sub(0.5).abs())))
+        .add(is(7).mul(0.55))
+        .min(1);
+      // A blind's slats, a curtain's folds.
+      const folds = mix(pu.mul(34).sin(), pv.mul(60).sin(), is(6)).mul(0.08).add(0.92);
+      const clothTint = mix(vec3(0.5, 0.47, 0.41), vec3(0.56, 0.57, 0.56), is(6).add(is(7)).min(1));
+      // Glass shows more of the sky toward its top.
+      const pane = mix(
+        tint.add(vec3(0.03, 0.05, 0.07).mul(pv)),
+        clothTint.mul(folds),
+        cloth.mul(0.8),
       );
+      const frame = float(1).sub(inside).add(bars).min(1);
+      const drawn = mix(pane, vec3(0.5, 0.49, 0.46).mul(wall.tone), frame);
+      // From far off a window is a pixel or two: its average, so nothing shimmers.
+      const near = float(1).sub(smoothstep(150, 300, positionView.z.negate()));
+      const window = mix(mix(tint, vec3(0.5, 0.49, 0.46), 0.3), drawn, near);
+      const solid = frame.max(cloth.mul(0.8)).mul(near).mul(isPane);
+      const gloss = glossIn.mul(float(1).sub(solid));
+      const face = mix(tint.mul(mix(wall.tone, float(1), glossIn)), window, isPane);
+      this.material.colorNode = weathered(painted(face)).mul(fog.shade());
       this.material.roughnessNode = mix(wall.roughness, float(0.3), gloss);
       this.material.normalNode = wall.normal;
       if (look.night) {
         // Lamplight behind the lit windows, each a little different, dimmed by the fog
         // of war like the wall it is in.
-        const lit = step(LIT_GLOSS - 0.05, gloss).mul(step(gloss, LIT_GLOSS + 0.05));
+        const lit = step(LIT_GLOSS - 0.05, glossIn)
+          .mul(step(glossIn, LIT_GLOSS + 0.05))
+          .mul(float(1).sub(solid));
         const warm = mix(
           vec3(1.0, 0.66, 0.32),
           vec3(0.95, 0.86, 0.66),

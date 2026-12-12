@@ -4,7 +4,19 @@
 // where something is built.
 import { weathered } from './weather';
 import * as THREE from 'three/webgpu';
-import { attribute, hash, instanceIndex, smoothstep, uv, vec3 } from 'three/tsl';
+import {
+  attribute,
+  hash,
+  instanceIndex,
+  mix,
+  normalWorld,
+  positionWorld,
+  smoothstep,
+  step,
+  texture,
+  uv,
+  vec3,
+} from 'three/tsl';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAP_SIZE } from '../sim/map';
 import type { Fog } from './fog';
@@ -89,6 +101,15 @@ function blob(
 ): THREE.BufferGeometry {
   const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
   g.deleteAttribute('normal');
+  if (detail > 0) {
+    // Not a ball: each point pushed in or out a little, the same wherever faces meet.
+    const q = g.getAttribute('position');
+    for (let i = 0; i < q.count; i++) {
+      const h = Math.sin(q.getX(i) * 51.3 + q.getY(i) * 17.7 + q.getZ(i) * 93.1 + rx * 7) * 43758.5;
+      const k = 0.86 + 0.26 * (h - Math.floor(h));
+      q.setXYZ(i, q.getX(i) * k, q.getY(i) * k, q.getZ(i) * k);
+    }
+  }
   g.scale(rx, ry, rz);
   g.translate(x, y, z);
   g.computeVertexNormals();
@@ -212,10 +233,10 @@ function shapes(): THREE.BufferGeometry[] {
   trunk.scale(1.3, 1.5, 1.3);
   g[P_TREE] = merge([
     tint(trunk, 0x3a3026),
-    blob(1.9, 1.5, 1.8, 0, 4.0, 0, 0x3f5426, 1),
-    blob(1.35, 1.1, 1.35, 0.9, 4.7, 0.45, 0x486029),
-    blob(1.3, 1.05, 1.35, -0.8, 4.4, -0.6, 0x394d23),
-    blob(1.1, 0.9, 1.1, 0.1, 5.4, -0.3, 0x4f682d),
+    blob(1.9, 1.5, 1.8, 0, 4.0, 0, 0x364426, 1),
+    blob(1.35, 1.1, 1.35, 0.9, 4.7, 0.45, 0x3b4927, 1),
+    blob(1.3, 1.05, 1.35, -0.8, 4.4, -0.6, 0x334124, 1),
+    blob(1.1, 0.9, 1.1, 0.1, 5.4, -0.3, 0x3f4d29, 1),
   ]);
   crown(g[P_TREE], 2.6, 4.0, 6.3);
   // Hong Kong (Kowloon). A length of the grey-green railing along the kerbs, 3 m.
@@ -313,7 +334,23 @@ export class Clutter {
     const geometry = shapes();
     const material = new THREE.MeshLambertNodeMaterial();
     const vary = hash(instanceIndex).mul(0.36).add(0.82);
-    material.colorNode = weathered(attribute('color', 'vec3').mul(vary)).mul(fog.shade());
+    const own = attribute('color', 'vec3');
+    // Leaves (the one clearly green thing here) in clumps, some in light and some in shade.
+    const leaf = step(own.x.mul(1.12), own.y).mul(step(own.z.mul(1.5), own.y));
+    const clump = texture(
+      look.tex.noise,
+      positionWorld.xz.mul(0.21).add(positionWorld.y.mul(0.17)),
+    ).x;
+    const fine = texture(
+      look.tex.noise,
+      positionWorld.xz.mul(0.93).add(positionWorld.y.mul(0.71)),
+    ).y;
+    const dapple = mix(1, clump.mul(0.75).add(fine.mul(0.5)).add(0.42), look.rich ? leaf : 0);
+    material.colorNode = weathered(own.mul(vary).mul(dapple)).mul(fog.shade());
+    // A crown is a few flat faces lit as if it were round: taken where it stands, each face
+    // turned from the sun would lie in the crown's own hard shadow. Shadows on leaves are
+    // looked up a step outside the crown instead, so only what stands beyond it shades it.
+    material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(leaf.mul(3.4)));
     // Sort the props by kind and, for the common kinds, by square.
     const inside = (p: Prop) => p.x >= 0 && p.z >= 0 && p.x < MAP_SIZE && p.z < MAP_SIZE;
     const perKind = new Array<number>(P_KINDS).fill(0);
