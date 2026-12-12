@@ -4008,3 +4008,19 @@ Fabio, the same day as Audit UX 3: a constant buzz made the game unplayable with
 - Loops no longer fade out at the end of each turn (a dip every two seconds); the end is blended into the start instead. Crickets chirp with soft edges instead of an on/off gate.
 
 Measured offline (OfflineAudioContext, RMS at the output): forty drones under the camera 0.016 (was 0.28), a dozen at battle zoom 0.005; rotor at most 0.014, plane 0.022; birdsong 0.004, rain 0.003, crickets 0.003.
+
+## 167. Revolution II: buildings come down part by part, in the simulation (2026-12-12)
+
+Fabio asked for better demolition in Revolution II, with the toughness of buildings left where it is ("perfect now"). Until this change the simulation knew one health per building; where it had been hit (decision 157) only shaped the picture, by a rule that lived in the client. So a corner could be drawn fallen while the game knew nothing of it: no rubble until the whole block went, and the garrison lost a quarter in one stroke at gutted wherever it had been hit.
+
+- Each of the up to sixteen sections of a footprint now has lost so many storeys in the simulation (`sLoss`, `src/sim/sections.ts`). The same health owes the same number of storeys as the client's old rule did, handed out by the same idea (most to the sections hit hardest and their neighbours, a little of its own chance in each), in whole numbers so every machine agrees. The record of hits and the lost storeys are in the world hash.
+- A broken section with nothing left standing beside it follows its neighbours down.
+- When a section is down to its ground floor: the squads inside each lose an eighth of their men divided by the number of sections (the loss at gutted drops from a quarter to an eighth, so the whole is what it was); ground units in the street cells along that section's outer side lose a quarter (men) or an eighth (vehicles) of what they have, and are never killed by it; and off a building of three storeys or more each of those cells is blocked by rubble 35 times in a hundred. Only the side that fell. The spill round a block of four storeys or more that goes down altogether (decision 091) is unchanged.
+- Mending stands the parts up again as the health comes back.
+- The client takes the lost storeys from the snapshot (`structLoss`) and no longer decides them.
+
+Not changed: health, stages, fire, the pancake, every timing. `tools/level.ts` before and after: house 20 s to gutted and 29 s down, block 84 s and 136 s, hall 231 s and 383 s, the same to the second for a tank at range, a tank point-blank and engineers. Golden hashes moved (the pinned skirmish, city and four corners), on purpose.
+
+Measured on six 25-minute city battles between hard computers, old against new: no pattern in buildings lost or civilians dead beyond the spread between seeds; see the pull request for the table. Flow fields are rebuilt more often (rubble arrives through the battle instead of at collapses only).
+
+Found on the way, not fixed here: the pinned four-corners game gives different hashes when it is played alone than when it is played after the city game in the same process, on the old code too. Something at module level survives from one game to the next. Two machines that have played different games before a co-op match could disagree; to be traced under V2-0.

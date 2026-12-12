@@ -65,16 +65,22 @@ until engineers clear it (`spillRubble`).
 What is new here. Toughness is not touched: the same damage brings the same building down
 in the same time; what changes is which part goes, and what that does.
 
-- [ ] Sections in the simulation: the record of where a building was hit becomes part of
-      the game itself (in the world hash). The same lost health is handed out to the up to
-      sixteen sections by where the hits landed, so the game and the picture always agree
-- [ ] Support: a section falls early when what carries it is gone (the section below, or
-      its neighbours on two sides). A building can lose a corner or a whole face and stand
-- [ ] Consequences: the men inside a section that falls are lost with it, the rest of the
-      garrison is not; a missing face no longer shelters from that side; rubble lands on
-      the side that fell and in proportion to height (any building, not only four floors
-      and up); rubble is cover for men on foot; whatever stands in the street under a
-      falling face is hit
+- [x] Sections in the simulation: the record of where a building was hit is part of the
+      game itself (in the world hash). The same lost health is handed out to the up to
+      sixteen sections by where the hits landed (`src/sim/sections.ts`), and the client
+      draws what the simulation says, so the game and the picture always agree
+- [x] Support, first rule: a broken section with nothing left standing beside it follows.
+      A building can lose a corner or a whole face and stand
+- [ ] Support, second rule: what stands on a section that has gone comes down with it
+      (needs storeys the picture can drop one by one; with The look)
+- [x] Consequences, first cut: each section that falls takes its share of the squads
+      inside (the quarter lost at gutted is now paid part by part), hurts whoever stands in
+      the street under it (a quarter of a squad, an eighth of a vehicle, never a kill), and
+      off a building of three storeys or more blocks street cells on that side only (35 in
+      a hundred of them; the old spill of the whole ring when a block of four storeys or
+      more goes down altogether is unchanged)
+- [ ] Consequences, the rest: a missing face no longer shelters from that side; rubble is
+      cover for men on foot; the AI reads which side of a block is open
 - [ ] The look: floors that settle on what stands, open rooms, scorch, dust that drifts
       with the wind, pieces that come to rest instead of passing through each other
 - [ ] The three landmarks redone to the art direction and driven by the same rules

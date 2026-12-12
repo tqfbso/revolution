@@ -145,6 +145,11 @@ export interface Snapshot {
    */
   structScar: Uint8Array;
   /**
+   * Per building, SCAR_CELLS sections each (see src/sim/sections.ts): storeys that section
+   * has lost. The simulation decides which part comes down; the client only draws it.
+   */
+  structLoss?: Uint8Array;
+  /**
    * Surveillance cameras standing: four numbers each. Slot, x and z in world units, then
    * the owner's team in the low four bits with CAMERA_KNOWN and CAMERA_BLIND above.
    */
