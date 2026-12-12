@@ -8,7 +8,7 @@ tried on the branch `revolution-ii/block` and dropped; the audit is in the proje
 ## What must be better than Revolution I
 
 1. **Demolition.** Buildings that come down the way structures do: what holds a floor up
-   decides what falls. Rubble that stays, blocks a street, opens a way through a block.
+   decides what falls, part by part, and the men inside and the street below pay for it.
    Toughness is not touched (Fabio: "perfect now"); the look and the consequences are.
 2. **Graphics.** Cities with places you can name. Light, materials and weather that read as
    a real street. Nothing that glows, no rim light, no miniature blur.

@@ -55,22 +55,38 @@ Done when: the benchmark shows a clear gain and Fabio's Mac agrees (frame rate a
 
 ## V2-2 Demolition
 
-- [ ] Support: every building section knows what carries it; a section with nothing under
-      it or beside it comes down, in the simulation, the same on every machine
-- [ ] Rubble as ground: a collapse can close a street to vehicles, slow men on foot and give
-      cover; engineers clear it; every district keeps a way out (tested)
+What Revolution I already does (checked in the code on 12 December 2026, and wrongly listed
+as missing in the first draft of this plan): a building has one health and a ground floor,
+four states, fire that climbs, a pancake when the ground floor goes, a record of where it
+was hit that shapes how the ruin is drawn (decision 157), and a block of four floors or more
+that falls throws rubble at random into the ring of streets round it, which stops vehicles
+until engineers clear it (`spillRubble`).
+
+What is new here. Toughness is not touched: the same damage brings the same building down
+in the same time; what changes is which part goes, and what that does.
+
+- [ ] Sections in the simulation: the record of where a building was hit becomes part of
+      the game itself (in the world hash). The same lost health is handed out to the up to
+      sixteen sections by where the hits landed, so the game and the picture always agree
+- [ ] Support: a section falls early when what carries it is gone (the section below, or
+      its neighbours on two sides). A building can lose a corner or a whole face and stand
+- [ ] Consequences: the men inside a section that falls are lost with it, the rest of the
+      garrison is not; a missing face no longer shelters from that side; rubble lands on
+      the side that fell and in proportion to height (any building, not only four floors
+      and up); rubble is cover for men on foot; whatever stands in the street under a
+      falling face is hit
 - [ ] The look: floors that settle on what stands, open rooms, scorch, dust that drifts
-      with the wind, pieces that rest on the ground and on each other instead of passing
-      through
+      with the wind, pieces that come to rest instead of passing through each other
 - [ ] The three landmarks redone to the art direction and driven by the same rules
 
-Done when: a tank can no longer drive through a block that came down, and a half-ruined
-building looks like one. Toughness numbers unchanged.
+Done when: Fabio can shoot one corner off a tall block, watch that corner alone come down
+into the street on that side, and see the men in the rest of it fight on.
 
 ## V2-3 Graphics
 
-- [ ] Places with names: per-district landmarks, lettered fronts, awnings, transit stops,
-      markets, rooflines; orders and reports use the names
+- [ ] Places you can tell apart (Revolution I already has drawn shop fronts, street
+      plates, hoardings, bus shelters and named flags): a landmark and a roofline for each
+      district, markets and awnings, and orders and reports that use the names
 - [ ] Light and materials: a second pass on sun, sky and wet ground; fires that light the
       street; contact shadows
 - [ ] Pavement camera: drop to street level and back without losing command
