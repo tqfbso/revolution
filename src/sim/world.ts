@@ -387,6 +387,8 @@ export interface World {
   /** Units a team has and may have (recounted once a second, raised by each new unit). */
   pop: Int32Array;
   popCap: Int32Array;
+  /** Slots for the additional columns in solo campaign battles. */
+  campaignCapacity?: number;
   /**
    * Air (see src/sim/air.ts). Per team: paratroop squads waiting off the map, helicopters
    * flying and what its helipads hold (both counted once a second, like `pop`).

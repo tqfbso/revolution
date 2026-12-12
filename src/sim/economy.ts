@@ -965,6 +965,7 @@ function rally(w: World, id: number, s: number): void {
 function countForces(w: World): void {
   w.pop.fill(0);
   w.popCap.fill(0);
+  if (w.campaignCapacity) w.popCap.fill(w.campaignCapacity, 0, 2);
   w.helis.fill(0);
   w.heliCap.fill(0);
   for (let i = 0; i < w.count; i++) {

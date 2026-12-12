@@ -1,3 +1,5 @@
+import { chapters, chapterLink } from '../sim/campaign';
+import './dawn.css';
 // The screens before a battle (decision 127): the main menu, the new battle screen where
 // the map, the armies, the time, the weather and the opponent are chosen, the settings and
 // how to play. Plain DOM over a picture of the game: nothing of the battle is built until
@@ -11,10 +13,17 @@ import { esc } from './wire';
 declare const __BUILD__: string;
 
 /** The version this build is, shown on the main menu. Bump it with each milestone. */
-export const VERSION = '0.9';
+export const VERSION = '2.0';
 
 /** What's new, newest first: one short entry per milestone, in plain words. */
 const RELEASES: { version: string; notes: string[] }[] = [
+  {
+    version: '2.0',
+    notes: [
+      'Three best-of-three operations, reserve columns and a planning map with 90 seconds of history.',
+      'Dynamic dawn lighting and animated district markers.',
+    ],
+  },
   {
     version: '0.9',
     notes: [
@@ -35,7 +44,7 @@ const RELEASES: { version: string; notes: string[] }[] = [
 ];
 
 /** What in the address asks for a battle: any of these and the menu is skipped. */
-const BATTLE_KEYS = ['play', 'join', 'coop', ...MATCH_KEYS.filter((k) => k !== 'seed')];
+const BATTLE_KEYS = ['chapter', 'play', 'join', 'coop', ...MATCH_KEYS.filter((k) => k !== 'seed')];
 
 export function wantsMenu(params: URLSearchParams): boolean {
   return !BATTLE_KEYS.some((k) => params.has(k));
@@ -199,48 +208,46 @@ function seg(name: string, label: string, choices: Choice[], value: string): str
   );
 }
 
-/**
- * The pictures behind the main menu (decision 152): stills taken in the game itself, shown
- * in turn. The first is the one every other screen uses and is all a slow line or a reader
- * who asked for less motion gets; the others are fetched only once it is on the screen.
- */
-const SHOTS = ['./menu.jpg', './menu-2.jpg', './menu-3.jpg'];
-const SHOT_SECONDS = 14;
-
-function backdrop(): HTMLElement {
+function backdrop() {
   const el = document.createElement('div');
   el.className = 'backdrop';
-  const saving = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  const still = saving === true || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const layers: HTMLElement[] = [];
-  const add = (src: string): void => {
-    const layer = document.createElement('i');
-    layer.style.backgroundImage = `url('${src}')`;
-    if (layers.length === 0) layer.className = 'on';
-    layers.push(layer);
-    el.append(layer);
-  };
-  add(SHOTS[0]);
-  if (still) return el;
-  const first = new Image();
-  first.onload = () => {
-    for (const src of SHOTS.slice(1)) {
-      const img = new Image();
-      img.onload = () => add(src);
-      img.src = src;
-    }
-  };
-  first.src = SHOTS[0];
-  let shown = 0;
-  setInterval(() => {
-    if (layers.length < 2 || document.hidden) return;
-    layers[shown].classList.remove('on');
-    shown = (shown + 1) % layers.length;
-    layers[shown].classList.add('on');
-  }, SHOT_SECONDS * 1000);
+  el.innerHTML =
+    '<i class="on"></i>' +
+    Array.from(
+      { length: 36 },
+      (_, k) =>
+        `<span style="left:${(k * 37) % 100}%;animation-delay:-${k * 0.83}s;animation-duration:${7 + (k % 9)}s"></span>`,
+    ).join('');
   return el;
 }
 
+const actions = [
+  ['campaign', 'Campaign', 'M4 21V4L12 2L20 4V12L12 10L4 12'],
+  ['skirmish', 'Skirmish', 'M3 3L7 4L20 17M15 19L21 13M21 3L17 4L4 17M9 19L3 13'],
+  [
+    'coop',
+    'Co-op',
+    'M2 20V18Q2 13 8 13T14 18V20M8 4A3 3 0 1 0 8.1 4M15 4A3 3 0 0 1 15 10M16 13Q22 13 22 19',
+  ],
+  ['versus', 'Versus', 'M2 7H19L15 3M22 17H5L9 21'],
+  ['gallery', 'Model gallery', 'M12 2L22 7V17L12 22L2 17V7ZM2 7L12 12L22 7M12 12V22'],
+  ['settings', 'Settings', 'M3 6H8M12 6H21M3 17H13M17 17H21M8 3V9H12V3ZM13 14V20H17V14Z'],
+  ['howto', 'How to play', 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20'],
+  ['news', "What's new", 'M3 4H21V20H3ZM7 9H17M7 14H13'],
+];
+
+function campaign() {
+  return (
+    '<div class="brief"><small>REVOLUTION II &nbsp; / &nbsp; SOLO CAMPAIGN</small><h1>City of Ash</h1><p>You command red. Win two fronts or destroy the enemy HQ. After first contact, the side with more ground units inside the ring earns a second of control each second. Ties freeze the clock.</p>' +
+    chapters
+      .map(
+        (ch, i) =>
+          `<button data-chapter="${i}"><small>0${i + 1} &nbsp; / &nbsp; ${ch.place} &nbsp; · &nbsp; ${ch.conditions}</small><strong>${ch.name} ${read('rev.fronts.' + i) ? '✓' : ''}</strong>${ch.brief}<b>${ch.goal} SEC &nbsp; →</b></button>`,
+      )
+      .join('') +
+    '<p>Call reserves from the left panel. Other flags boost reserve income. Drag to select, right click to move. Tab opens the planning map. F2 gives you a cinematic view.</p><button data-go="home">← Back</button></div>'
+  );
+}
 export function openMenu(params: URLSearchParams): void {
   const root = document.createElement('div');
   root.className = 'screen shots home';
@@ -256,7 +263,7 @@ export function openMenu(params: URLSearchParams): void {
   } catch {
     // the defaults, then
   }
-  let view: 'home' | 'setup' | 'settings' | 'howto' | 'news' = 'home';
+  let view: 'campaign' | 'home' | 'setup' | 'settings' | 'howto' | 'news' = 'home';
   let mode: Mode = 'skirmish';
 
   const start = (): void => {
@@ -294,15 +301,14 @@ export function openMenu(params: URLSearchParams): void {
       // no last battle
     }
     return (
-      `<h1>Revolution</h1><p class="sub">Present day. Three powers. One city at a time.</p>` +
-      `<nav>` +
-      `<button data-go="skirmish" autofocus>Skirmish</button>` +
-      `<button data-go="coop">Co-op with friends</button>` +
-      `<button data-go="versus">Versus</button>` +
-      `<button data-go="settings">Settings</button>` +
-      `<button data-go="howto">How to play</button>` +
-      `<button data-go="news">What's new</button>` +
-      `</nav><div class="corner">version ${VERSION} · build ${__BUILD__}</div>${last}`
+      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION <b>II</b></h1></div><nav>` +
+      actions
+        .map(
+          ([id, label, path]) =>
+            `<button data-go="${id}"><svg viewBox="0 0 24 24"><path d="${path}"/></svg>${label}${id === 'campaign' ? '<span>›</span>' : ''}</button>`,
+        )
+        .join('') +
+      `</nav><div class="corner">V${VERSION} &nbsp; / &nbsp; BUILD ${__BUILD__}</div>${last}`
     );
   };
 
@@ -399,13 +405,15 @@ export function openMenu(params: URLSearchParams): void {
     root.innerHTML =
       view === 'home'
         ? home()
-        : view === 'setup'
-          ? battle()
-          : view === 'settings'
-            ? settings()
-            : view === 'news'
-              ? news()
-              : howto();
+        : view === 'campaign'
+          ? campaign()
+          : view === 'setup'
+            ? battle()
+            : view === 'settings'
+              ? settings()
+              : view === 'news'
+                ? news()
+                : howto();
     // The same node goes back in: the picture that was showing still is.
     root.prepend(shots);
     root.scrollTop = 0;
@@ -416,8 +424,21 @@ export function openMenu(params: URLSearchParams): void {
     const button = (e.target as HTMLElement).closest('button');
     if (!button || button.disabled) return;
     const go = button.dataset.go;
+    if (go === 'gallery') {
+      location.search = '?gallery=1';
+      return;
+    }
     const set = button.dataset.set;
     const v = button.dataset.v ?? '';
+    if (button.dataset.chapter) {
+      location.search = chapterLink(Number(button.dataset.chapter));
+      return;
+    }
+    if (go === 'campaign') {
+      view = 'campaign';
+      render();
+      return;
+    }
     if (go === 'start') {
       start();
       return;

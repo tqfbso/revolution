@@ -59,6 +59,8 @@ interface Series {
 }
 
 export class Debrief {
+  result = '';
+  next = '';
   private won: boolean | null = null;
   /** Ticks of the samples, and per chart the values of every army at each. */
   private readonly ticks: number[] = [];
@@ -79,7 +81,8 @@ export class Debrief {
   ) {
     el.addEventListener('click', (e) => {
       const id = (e.target as HTMLElement).id;
-      if (id === 'debrief-close') el.style.display = 'none';
+      if (id === 'advance') location.search = this.next;
+      else if (id === 'debrief-close') el.style.display = 'none';
       else if (id === 'debrief-new') location.reload();
       else if (id === 'debrief-menu') setup.toMenu();
     });
@@ -134,7 +137,7 @@ export class Debrief {
       cells.map((c, k) => `<span${k === 0 ? ' class="a"' : ''}>${c}</span>`).join('');
     let html =
       `<h1 class="${this.won ? 'won' : 'lost'}">${this.won ? 'Victory' : 'Defeat'}</h1>` +
-      `<p class="sub">${this.won ? (two ? 'The enemy headquarters has fallen.' : 'The last enemy headquarters has fallen.') : 'Your headquarters has fallen.'} ` +
+      `<p class="sub">${this.result || (this.won ? (two ? 'The enemy headquarters has fallen.' : 'The last enemy headquarters has fallen.') : 'Your headquarters has fallen.')} ` +
       `The battle lasted ${clock(s.tick)}.</p>` +
       `<div class="cols2" style="margin-top:clamp(18px,5vh,48px)"><div class="col" style="gap:0">` +
       `<div class="score" style="grid-template-columns:minmax(0,1fr) repeat(${teams.length},${two ? 110 : 76}px)">` +
@@ -198,7 +201,7 @@ export class Debrief {
     }
     html +=
       `</div><div class="bar"><button id="debrief-close">Keep watching</button>` +
-      `<button id="debrief-menu">Main menu</button>` +
+      `${this.next ? '<button id="advance">Next operation →</button>' : ''}<button id="debrief-menu">Main menu</button>` +
       `<button id="debrief-new" class="go">New game</button></div>`;
     if (html !== this.html) {
       this.html = html;

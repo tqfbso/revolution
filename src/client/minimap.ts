@@ -42,6 +42,7 @@ export const TEAM_RGB = [
  * selection there. Drawn one pixel per terrain cell and scaled up by CSS.
  */
 export class Minimap {
+  priority?: () => number;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly base = new Uint8ClampedArray(N * N * 3);
   private readonly image: ImageData;
@@ -341,8 +342,20 @@ export class Minimap {
     for (let t = 0; t < this.map.townCount; t++) {
       const owner = TEAM_RGB[this.structures.townOwner[t]];
       ctx.strokeStyle = owner ? `rgb(${owner[0]},${owner[1]},${owner[2]})` : 'rgb(215,215,205)';
+      const x = this.map.townX[t] / 4096,
+        y = this.map.townY[t] / 4096;
+      const hot = this.priority?.() === t;
       ctx.beginPath();
-      ctx.arc(this.map.townX[t] / 4096, this.map.townY[t] / 4096, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, this.priority ? 8 : 5, 0, Math.PI * 2);
+      if (this.priority) {
+        ctx.fillStyle = hot ? '#ffbe40' : '#09131f';
+        ctx.fill();
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = hot ? '#16120b' : '#fff';
+        ctx.fillText(String(t + 1), x, y);
+      }
       ctx.stroke();
     }
 
