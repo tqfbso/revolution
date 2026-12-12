@@ -117,8 +117,10 @@ function conifer(): THREE.BufferGeometry {
 }
 
 /** A broadleaf tree about 8 m tall: a trunk under a broad, lumpy crown. */
-function broadleaf(): THREE.BufferGeometry {
-  const blob = (r: number, x: number, y: number, z: number, colour: number, detail = 0) => {
+function broadleaf(fine = false): THREE.BufferGeometry {
+  const blob = (r: number, x: number, y: number, z: number, colour: number) => {
+    // Seen from close, the two big lumps that make the outline are rounder.
+    const detail = fine && r > 1.58 ? 1 : 0;
     // Indexed, like the trunk it is merged with.
     const g = mergeVertices(new THREE.IcosahedronGeometry(r, detail));
     g.deleteAttribute('normal');
@@ -126,7 +128,12 @@ function broadleaf(): THREE.BufferGeometry {
     // A crown is lumpy, not a ball.
     const q = g.getAttribute('position');
     for (let i = 0; i < q.count; i++) {
-      const k = 1 + 0.2 * Math.sin(q.getX(i) * 5.1 + q.getY(i) * 3.3 + q.getZ(i) * 4.7 + x * 3);
+      const jag =
+        Math.sin(q.getX(i) * 51.3 + q.getY(i) * 17.7 + q.getZ(i) * 93.1 + r * 7) * 43758.5;
+      const k =
+        1 +
+        0.2 * Math.sin(q.getX(i) * 5.1 + q.getY(i) * 3.3 + q.getZ(i) * 4.7 + x * 3) +
+        (detail ? 0.16 * (jag - Math.floor(jag) - 0.5) : 0);
       q.setXYZ(i, q.getX(i) * k, q.getY(i) * k, q.getZ(i) * k);
     }
     g.scale(1, 0.78, 1);
@@ -140,10 +147,10 @@ function broadleaf(): THREE.BufferGeometry {
   const g = mergeGeometries(
     [
       paint(new THREE.CylinderGeometry(0.16, 0.3, 3.0, 5, 1, true), 1.5, 0x3a3026),
-      blob(2.2, 0, 4.6, 0, 0x3f5426),
-      blob(1.6, 1.4, 5.3, 0.7, 0x486029),
-      blob(1.55, -1.3, 4.9, -0.9, 0x394d23),
-      blob(1.45, 0.3, 6.2, -0.7, 0x4f682d),
+      blob(2.2, 0, 4.6, 0, 0x3b4b27),
+      blob(1.6, 1.4, 5.3, 0.7, 0x405029),
+      blob(1.55, -1.3, 4.9, -0.9, 0x374625),
+      blob(1.45, 0.3, 6.2, -0.7, 0x44552b),
     ].map(withNormals),
   );
   crown(g, 3.05, 4.6, 7.4);
@@ -664,8 +671,34 @@ export class Terrain {
     rec.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Each batch of broadleaf trees and the middle of its ground, for `treeDetail`. */
+  private readonly leafy: { mesh: THREE.InstancedMesh; x: number; z: number; fine: boolean }[] = [];
+  private leafShapes: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null;
+
+  /**
+   * Broadleaf crowns near the camera are drawn rounder (four times the faces); from further
+   * off the plain ones look the same. `x, y, z` is where the camera is.
+   */
+  treeDetail(x: number, y: number, z: number): void {
+    if (!this.leafShapes || !this.look.rich) return;
+    for (const b of this.leafy) {
+      // To the nearest edge of the batch's square of ground.
+      const half = (TREE_CHUNK * CELL) / 2;
+      const d = Math.hypot(
+        Math.max(0, Math.abs(b.x - x) - half),
+        y,
+        Math.max(0, Math.abs(b.z - z) - half),
+      );
+      const fine = b.fine ? d < 85 : d < 70;
+      if (fine === b.fine) continue;
+      b.fine = fine;
+      b.mesh.geometry = this.leafShapes[fine ? 1 : 0];
+    }
+  }
+
   private buildTrees(shadows: boolean): void {
     const kinds = [conifer(), broadleaf()];
+    this.leafShapes = [kinds[1], broadleaf(true)];
     // Trees are many and small on screen: the cheap lighting model is enough for them.
     const material = new THREE.MeshLambertNodeMaterial();
     // No two trees quite the same green: some darker, some turning toward olive. And within
@@ -682,6 +715,8 @@ export class Terrain {
       leaves = leaves.mul(clump.mul(0.7).add(0.68));
     }
     material.colorNode = weathered(leaves).mul(this.fog.shade());
+    // Shadows are looked up a step outside the crown (see clutter.ts): no facets in shade.
+    material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(3.4));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -729,6 +764,10 @@ export class Terrain {
           mesh.castShadow = shadows;
           mesh.receiveShadow = shadows && this.look.rich;
           this.trees.add(mesh);
+          if (kind === 1) {
+            const half = (TREE_CHUNK * CELL) / 2;
+            this.leafy.push({ mesh, x: ci * CELL + half, z: cj * CELL + half, fine: false });
+          }
         }
       }
     }

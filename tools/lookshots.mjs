@@ -70,7 +70,8 @@ await page.keyboard.press('Space');
 const SHOTS = {
   town: [at.x, at.z, 260, 0.6],
   street: [at.x, at.z + 20, 70, 1.25],
-  close: [at.x + 2, at.z + 8, 24, 1.5708],
+  close: [at.x, at.z + 7, 30, 3.1416],
+
   battle: [at.x, at.z + 24, 62, 1.0],
 };
 for (const name of VIEWS) {
