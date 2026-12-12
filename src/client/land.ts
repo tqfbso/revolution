@@ -1429,9 +1429,9 @@ export class Land {
         const a = at(-8 + 16 * hash(side, k, 315), s0);
         const b = at(30, (s0 + s1) / 2 + (hash(side, k, 317) - 0.5) * 18);
         const c = at(62 + 14 * hash(side, k, 319), s1);
-        for (const off of [-0.9, 0.9]) {
-          mc.strokeStyle = rgba(0x3f372c, 0.34);
-          mc.lineWidth = 0.42;
+        for (const off of [-0.42, 0.42]) {
+          mc.strokeStyle = rgba(0x3f372c, 0.36);
+          mc.lineWidth = 0.24;
           mc.beginPath();
           mc.moveTo(a[0] + sx * off, a[1] + sz * off);
           mc.quadraticCurveTo(b[0] + sx * off, b[1] + sz * off, c[0] + sx * off, c[1] + sz * off);
@@ -1439,35 +1439,36 @@ export class Land {
         }
       }
       // The landing pad: concrete, a painted ring and an H.
-      const [hx, hz] = at(6, 27 * (hash(side, 1, 321) < 0.5 ? -1 : 1));
+      const [hx, hz] = at(6, 24 * (hash(side, 1, 321) < 0.5 ? -1 : 1));
       if (open(hx, hz)) {
+        const P = 4.6;
         mc.fillStyle = rgba(0x55524b, 0.9);
-        mc.fillRect(hx - 7.3, hz - 7.3, 14.6, 14.6);
+        mc.fillRect(hx - P - 0.2, hz - P - 0.2, 2 * P + 0.4, 2 * P + 0.4);
         mc.fillStyle = rgba(0xaaa8a0, 0.96);
-        mc.fillRect(hx - 7, hz - 7, 14, 14);
+        mc.fillRect(hx - P, hz - P, 2 * P, 2 * P);
         mc.strokeStyle = rgba(0x8f8d86, 0.9);
-        mc.lineWidth = 0.12;
-        for (const o of [-3.5, 0, 3.5]) {
+        mc.lineWidth = 0.09;
+        for (const o of [-P / 3, P / 3]) {
           mc.beginPath();
-          mc.moveTo(hx + o, hz - 7);
-          mc.lineTo(hx + o, hz + 7);
-          mc.moveTo(hx - 7, hz + o);
-          mc.lineTo(hx + 7, hz + o);
+          mc.moveTo(hx + o, hz - P);
+          mc.lineTo(hx + o, hz + P);
+          mc.moveTo(hx - P, hz + o);
+          mc.lineTo(hx + P, hz + o);
           mc.stroke();
         }
         mc.strokeStyle = rgba(0xd8d4c2, 0.85);
-        mc.lineWidth = 0.5;
+        mc.lineWidth = 0.34;
         mc.beginPath();
-        mc.arc(hx, hz, 5, 0, Math.PI * 2);
+        mc.arc(hx, hz, 3.3, 0, Math.PI * 2);
         mc.stroke();
-        mc.lineWidth = 0.7;
+        mc.lineWidth = 0.46;
         mc.beginPath();
-        mc.moveTo(hx - 1.6, hz - 2.4);
-        mc.lineTo(hx - 1.6, hz + 2.4);
-        mc.moveTo(hx + 1.6, hz - 2.4);
-        mc.lineTo(hx + 1.6, hz + 2.4);
-        mc.moveTo(hx - 1.6, hz);
-        mc.lineTo(hx + 1.6, hz);
+        mc.moveTo(hx - 1.05, hz - 1.6);
+        mc.lineTo(hx - 1.05, hz + 1.6);
+        mc.moveTo(hx + 1.05, hz - 1.6);
+        mc.lineTo(hx + 1.05, hz + 1.6);
+        mc.moveTo(hx - 1.05, hz);
+        mc.lineTo(hx + 1.05, hz);
         mc.stroke();
       }
       mc.restore();
@@ -1477,27 +1478,34 @@ export class Land {
         if (open(x, z)) this.props.push({ kind, x, z, rot, scale });
       };
       // The wall behind, and a third of the way up each flank; a gate left in the middle.
-      const R = 46;
-      for (let s = -R; s <= R; s += 3) {
-        if (Math.abs(s) < 5 || hash(side, s + 99, 331) < 0.06) continue;
-        put(P_HESCO, -R, s, along);
+      // (The world is drawn small: a truck is two and a half units long. Props are modelled
+      // in metres and set down at the scale of the vehicles.)
+      const R = 44;
+      const K = 0.45;
+      const step = 3 * K;
+      for (let s = -R; s <= R; s += step) {
+        if (Math.abs(s) < 3.5 || hash(side, Math.round(s * 8) + 99, 331) < 0.05) continue;
+        put(P_HESCO, -R, s, along, K);
       }
       for (const flank of [-1, 1]) {
-        for (let f = -R + 2.1; f < -R + 30; f += 3) {
-          if (hash(side, Math.round(f) + 7 * flank, 333) < 0.06) continue;
-          put(P_HESCO, f, flank * R, along + Math.PI / 2);
+        for (let f = -R + 0.95; f < -R + 26; f += step) {
+          if (hash(side, Math.round(f * 8) + 7 * flank, 333) < 0.05) continue;
+          put(P_HESCO, f, flank * R, along + Math.PI / 2, K);
         }
       }
-      // Tents in a row inside the wall, stores between them, the mast by the headquarters.
-      for (let k = -2; k <= 2; k++) {
+      // Tents in two rows inside the wall, stores by them, the mast by the headquarters.
+      for (let k = -4; k <= 4; k++) {
         if (k === 0) continue;
-        const s = k * 9.5 + (k > 0 ? 3 : -3);
-        put(P_TENT, -R + 7.5, s, along + Math.PI / 2, 0.95 + 0.12 * hash(side, k, 335));
-        put(P_CRATES, -R + 15, s + 3.4, hash(side, k, 337) * 6, 1);
+        const s = k * 4.6 + (k > 0 ? 2 : -2);
+        const size = 0.4 + 0.05 * hash(side, k, 335);
+        put(P_TENT, -R + 4, s, along + Math.PI / 2, size);
+        if (Math.abs(k) % 2 === 1) put(P_TENT, -R + 9, s, along + Math.PI / 2, size);
+        else put(P_CRATES, -R + 8.6, s, hash(side, k, 337) * 6, 0.42);
       }
-      put(P_CRATES, -R + 6, 40, 1.1, 1.1);
-      put(P_CRATES, -R + 6, -40, 2.3, 1.1);
-      put(P_MAST, -11, 9 * (hash(side, 2, 339) < 0.5 ? -1 : 1), 0.4, 1);
+      put(P_CRATES, -R + 3, 40, 1.1, 0.45);
+      put(P_CRATES, -R + 3, -40, 2.3, 0.45);
+      put(P_CRATES, 3, hash(side, 1, 321) < 0.5 ? -19 : 19, 0.3, 0.42);
+      put(P_MAST, -9, 8 * (hash(side, 2, 339) < 0.5 ? -1 : 1), 0.4, 0.55);
     }
   }
 

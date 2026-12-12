@@ -261,16 +261,16 @@ function shapes(): THREE.BufferGeometry[] {
   ]);
   crown(g[P_TREE], 2.6, 4.0, 6.3);
   // A base camp (Revolution II). A ridge tent of faded canvas, its flaps and a stove pipe.
-  const canvas = 0x6b6750;
+  const canvas = 0x807b60;
   g[P_TENT] = merge([
     box(6.4, 1.25, 4.4, 0, 0.62, 0, canvas),
-    ridge(6.8, 2.5, 1.5, 1.25, 0x625e49),
+    ridge(6.8, 2.5, 1.5, 1.25, 0x767157),
     box(0.06, 1.5, 1.3, 3.22, 0.75, 0, 0x2b2a24),
     box(0.14, 1.1, 0.14, -1.6, 2.9, 0.7, 0x35363a),
     box(7.4, 0.05, 0.05, 0, 2.78, 0, 0x4a4738),
   ]);
   // An earth-filled barrier, 3 m: wire cages lined with cloth, the fill showing on top.
-  const cloth = 0x8b8169;
+  const cloth = 0x9d937a;
   g[P_HESCO] = merge([
     box(3.0, 1.35, 1.15, 0, 0.675, 0, cloth),
     box(2.86, 0.08, 1.0, 0, 1.37, 0, 0x6a5f4b),
@@ -378,7 +378,7 @@ function shapes(): THREE.BufferGeometry[] {
   return g;
 }
 
-const SMALL = new Set([P_TUFT, P_ROCK, P_BALE, P_STACK, P_BIN, P_RAIL]);
+const SMALL = new Set([P_TUFT, P_ROCK, P_BALE, P_STACK, P_BIN, P_RAIL, P_CRATES]);
 const NO_SHADOW = new Set([P_TUFT]);
 
 interface Batch {

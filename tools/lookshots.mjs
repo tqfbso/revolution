@@ -73,6 +73,7 @@ const home = await page.evaluate(() => {
 });
 const SHOTS = {
   camp: [home.x, home.z, 95, 0.7],
+  units: [home.x + 10, home.z + 30, 30, 0.7],
   town: [at.x, at.z, 260, 0.6],
   street: [at.x, at.z + 20, 70, 1.25],
   close: [at.x, at.z + 7, 30, 3.1416],
