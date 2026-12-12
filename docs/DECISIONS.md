@@ -4024,3 +4024,23 @@ Not changed: health, stages, fire, the pancake, every timing. `tools/level.ts` b
 Measured on six 25-minute city battles between hard computers (seeds 1 to 6), old against new, at minute 25. Buildings gutted or down: 41 against 39 on average (no change). Buildings damaged at all: 82 against 92. Civilians dead: 36 against 46 (old 18 to 57, new 40 to 67; four of six seeds up). Simulation step: 1.77 ms against 1.94 ms, about a tenth more, from flow fields rebuilt more often now that rubble arrives through the battle and not only at collapses. The spread between seeds is as large as the differences, so the rise in damaged buildings and civilians is likely but not proven; the code hurts no civilian directly. To watch.
 
 Found on the way and fixed here: the pinned four-corners game gave different hashes played alone than played after the city game in the same process, on the old code too. `arrangeShape` (formations) left the guide's own offsets unset, so the guide carried whatever an earlier march, or an earlier game in the same session, had left in the scratch arrays, and the world hash with it. Nothing in the fight read those numbers, but two machines with different histories before a co-op match would have reported a desync. The guide's offsets are now zero; the four-corners game gives the same hashes alone and after another game.
+
+## 168. Revolution II: the look is rebuilt, judged from the opening view (2026-12-12)
+
+Fabio, on the first v2 preview: "the game looks exactly the same"; he wants the step from Age of Empires to Age of Empires II, familiar and plainly a new game. The plan of small milestones was dropped for one night's rebuild of everything that is on screen in the first minute, biggest change first, each merge held to the v1 triangle and draw-call numbers at 3,000 units.
+
+What was learned first: a game opens on the headquarters, which stood in an empty meadow, so the first screen was the same whatever was done to the towns. "Does it look new" is judged from that view (`VIEWS=start` in `tools/lookshots.mjs`), then the town, the street and a fight.
+
+What changed (client only; nothing in the simulation):
+
+- Light: a warmer, lower sun and more sky in the shade; by day the grade opens the shade up (a street in the shadow of its houses was near black). Cloud shadows cross the land on a clear day.
+- Streets: kerbs, gutters, lane lines, crossings with zebra stripes and stop lines, patches, manholes; paving slabs drawn in the ground material near the camera.
+- Buildings: each small window is drawn in the material from the pane's own coordinates (`paneKind`: frame, sill, bars, and one of eight dressings), no triangles added; rain streaks down walls; flat roofs in six tones.
+- Trees: crowns lit round, with their shadow looked up a step outside the crown so no face lies in the crown's own hard shadow; rounder crowns near a low camera only.
+- Open country: long grass, straw, drifts of flowers. Each start is a camp (`Land.camps`): trodden earth, ruts, a landing pad, tents, stores, a mast and a barrier wall behind the headquarters, set down at the scale of the vehicles (a truck is two and a half units long; props are modelled in metres and scaled by about 0.45).
+- Battle: smoke from explosions and wrecks hangs as a pall for a quarter of a minute.
+- Interface: the console cut square, darker, hairline-edged, with the title screen's red; a darker minimap sheet.
+
+Numbers (3,048 units, ridge map, triangles min / max; v1 baseline in brackets): close 3.91M / 5.58M (3.76M / 5.41M), mid 2.84M / 4.37M (3.88M / 4.76M), far 2.41M / 3.40M (2.40M / 3.36M); draw calls 72 to 164 (68 to 151). The close view is 4% over for the rounder woodland crowns; mid, where battles are watched, is 27% under.
+
+Left as they were, on purpose: the title screen (already the strongest screen), unit models (they hold up close), destruction toughness, realistic proportions, no glow and no rim light.

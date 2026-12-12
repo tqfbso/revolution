@@ -48,7 +48,7 @@ export function setWeather(kind: number, tex: THREE.Texture | null, drift = fals
 }
 
 /**
- * Revolution II: how much of the sun gets through the clouds at a place, 0.8..1. Broad
+ * Revolution II: how much of the sun gets through the clouds at a place, 0.84..1. Broad
  * soft shadows a few hundred metres across that cross the map at walking pace, so the land
  * is never one flat light from edge to edge. One for a place in full sun.
  */
@@ -58,7 +58,7 @@ function cloudShade(): F {
   const big = texture(noise, at.div(1500)).r;
   const small = texture(noise, at.div(430).add(0.31)).g;
   const cover = smoothstep(0.56, 0.76, big.mul(0.75).add(small.mul(0.25)));
-  return float(1).sub(cover.mul(0.2));
+  return float(1).sub(cover.mul(0.16));
 }
 
 /** The weather called `name` in a URL or a menu, or clear. */

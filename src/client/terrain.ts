@@ -100,7 +100,7 @@ export function crown(g: THREE.BufferGeometry, from: number, cy: number, top: nu
     const k =
       (0.5 + 0.62 * t) *
       (0.9 + 0.1 * Math.min(1, r)) *
-      (0.92 + 0.16 * hash2(Math.round(p.getX(i) * 91), Math.round(y * 53 + p.getZ(i) * 37)));
+      (0.97 + 0.06 * hash2(Math.round(p.getX(i) * 91), Math.round(y * 53 + p.getZ(i) * 37)));
     c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
   }
 }
@@ -387,14 +387,14 @@ export class Terrain {
       float(1).sub(tall),
     );
     const meadow2 = mix(
-      meadow1.mul(mix(vec3(1.06, 1.06, 1.04), vec3(0.8, 0.88, 0.7), tall)),
+      meadow1.mul(mix(vec3(1.14, 1.13, 1.08), vec3(0.9, 0.96, 0.78), tall)),
       vec3(0.47, 0.43, 0.25).mul(G.b.mul(0.8).add(0.6)),
       straw.mul(0.55),
     );
     const drift = smoothstep(0.55, 0.7, texture(tex.noise, xz.div(71).add(0.4)).b);
     const speck = smoothstep(0.71, 0.76, texture(tex.noise, xz.div(2.3)).a);
     const petal = mix(
-      vec3(0.74, 0.72, 0.56),
+      vec3(0.6, 0.6, 0.47),
       vec3(0.72, 0.56, 0.1),
       step(0.5, texture(tex.noise, xz.div(211).add(0.7)).g),
     );
@@ -734,7 +734,9 @@ export class Terrain {
         this.look.tex.noise,
         positionWorld.xz.add(positionWorld.y.mul(0.7)).div(5.5),
       ).g;
-      leaves = leaves.mul(clump.mul(0.7).add(0.68));
+      // And leaves within the clump: a fine speckle, so no face of a crown is one flat green.
+      const twigs = texture(this.look.tex.noise, positionWorld.xz.add(positionWorld.y).div(1.15)).a;
+      leaves = leaves.mul(clump.mul(0.7).add(0.68)).mul(twigs.mul(0.5).add(0.76));
     }
     material.colorNode = weathered(leaves).mul(this.fog.shade());
     // Shadows are looked up a step outside the crown (see clutter.ts): no facets in shade.

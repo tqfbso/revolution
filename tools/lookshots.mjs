@@ -42,6 +42,31 @@ const at = await page.evaluate(() => {
   const s = 211;
   return { x: m.sX[s] * 4 + m.sW[s] * 4 + 8, z: m.sY[s] * 4 + m.sH[s] * 2 };
 });
+const home = await page.evaluate(() => {
+  const m = window.__revolution.map;
+  return { x: m.startX[0] * 4 + 6, z: m.startY[0] * 4 + 6 };
+});
+// Men and a tank by the trucks of the camp, for the `men` view.
+await page.evaluate(
+  ([x, z]) => {
+    const fx = (n) => Math.round(n * 1024);
+    for (const [kind, count, dx] of [
+      [1, 6, 0],
+      [0, 1, 7],
+    ])
+      window.__revolution.send({
+        type: 3,
+        count,
+        team: 0,
+        kind,
+        wander: false,
+        x: fx(x + 22 + dx),
+        y: fx(z + 30),
+        radius: fx(2),
+      });
+  },
+  [home.x, home.z],
+);
 await page.evaluate(
   ([x, z]) => {
     const fx = (n) => Math.round(n * 1024);
@@ -67,13 +92,10 @@ await page.evaluate(
 );
 await page.waitForTimeout(8000);
 await page.keyboard.press('Space');
-const home = await page.evaluate(() => {
-  const m = window.__revolution.map;
-  return { x: m.startX[0] * 4 + 6, z: m.startY[0] * 4 + 6 };
-});
 const SHOTS = {
   camp: [home.x, home.z, 95, 0.7],
   units: [home.x + 10, home.z + 30, 30, 0.7],
+  men: [home.x + 25, home.z + 30, 13, 0.7],
   town: [at.x, at.z, 260, 0.6],
   street: [at.x, at.z + 20, 70, 1.25],
   close: [at.x, at.z + 7, 30, 3.1416],
