@@ -62,7 +62,8 @@ import {
   updateFires,
 } from './collapse';
 import { scarAt, scarFace } from './scars';
-import { applyUrbanCommand, fortified, spillRubble, updateEntrench } from './urban';
+import { settleSections } from './sections';
+import { applyUrbanCommand, fortified, sectionsFell, spillRubble, updateEntrench } from './urban';
 import {
   BOMB_ARMOUR_PCT,
   BOMB_ARMOUR_REACH,
@@ -3254,12 +3255,16 @@ function resolveStructures(w: World): void {
         w.sHp[s] = 0;
       } else kindle(w, s);
     }
+    // Which part of it that brought down (Revolution II): into the street on that side,
+    // and with the men who were in it.
+    if (map.sKind[s] === S_BUILDING) sectionsFell(w, s, settleSections(w, s));
     const after = stageOf(w, s);
     if (before < STAGE_GUTTED && after >= STAGE_GUTTED && map.sKind[s] === S_BUILDING) {
-      // The roof and the floors come down: a quarter of each squad inside is lost, and
-      // the rest fights on from the shell.
+      // The roof and the last floors come down: an eighth of each squad inside is lost
+      // (with the eighth its parts took as they fell, the quarter it always was), and the
+      // rest fights on from the shell.
       for (let i = 0; i < w.count; i++) {
-        if (w.state[i] === STATE_ALIVE && w.inside[i] === s) w.hp[i] -= w.hp[i] >> 2;
+        if (w.state[i] === STATE_ALIVE && w.inside[i] === s) w.hp[i] -= w.hp[i] >> 3;
       }
       if (after === STAGE_GUTTED) w.events.push(EV_GUTTED, s, 0);
     }

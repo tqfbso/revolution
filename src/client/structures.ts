@@ -3249,6 +3249,8 @@ export class StructureView {
   readonly ruins: (Ruin | null)[] = new Array<Ruin | null>(MAX_STRUCTS).fill(null);
   /** The health (hp plus what went in below) each ruin was last worked out for. */
   private readonly ruinTop = new Int16Array(MAX_STRUCTS).fill(-1);
+  /** A number for the lost storeys last taken from the simulation, per building. */
+  private readonly lossAt = new Float64Array(MAX_STRUCTS).fill(-1);
   /**
    * The fire in the ground floor (I5): floors alight now, 1 where the ground floor is or
    * has been on fire, and 1 where the building came down as a pancake.
@@ -3749,7 +3751,26 @@ export class StructureView {
           const [gx, gz] = scarGrid(map, k);
           const t = mark === 3 ? brokenT(top) : 0;
           const before = mark === 3 ? this.ruins[k] : null;
-          this.ruins[k] = ruinOf(this.scar, at, gx, gz, map.sFloors[k], t, k, before);
+          const ruin = ruinOf(this.scar, at, gx, gz, map.sFloors[k], t, k, before);
+          this.ruins[k] = ruin;
+          this.lossAt[k] = -1;
+        }
+        // Which part has come down is the simulation's to say (Revolution II): the same
+        // part on every machine, and the part whose fall hit the street and the garrison.
+        const ruin = this.ruins[k];
+        if (ruin && mark === 3 && s.structLoss) {
+          let sum = 0;
+          for (let c = 0; c < SCAR_CELLS; c++) sum = sum * 7 + s.structLoss[at + c];
+          if (this.lossAt[k] !== sum) {
+            this.lossAt[k] = sum;
+            const loss = new Array<number>(ruin.gx * ruin.gz);
+            for (let iz = 0; iz < ruin.gz; iz++) {
+              for (let ix = 0; ix < ruin.gx; ix++) {
+                loss[iz * ruin.gx + ix] = s.structLoss[at + iz * SCAR_SIDE + ix];
+              }
+            }
+            this.ruins[k] = { gx: ruin.gx, gz: ruin.gz, loss, hit: ruin.hit };
+          }
         }
         const r = this.ruins[k];
         const level = hp > 0 && look === STAGE_DAMAGED && r ? r.loss.reduce((a, b) => a + b, 0) : 0;

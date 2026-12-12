@@ -240,6 +240,8 @@ export const EV_FIRE = 32;
 export const EV_AMBUSH = 38;
 /** A band of volunteers has joined the rebels (I8): a = town, b = team. */
 export const EV_VOLUNTEERS = 39;
+/** a = building, b = section (see sections.ts): that part of it has come down to its ground floor. */
+export const EV_SECTION = 40;
 /** Flares burning at once. */
 export const MAX_FLARES = 16;
 export const EV_CAMERA_LOST = 20; // a = camera slot, b = team: pulled down by the enemy
@@ -362,10 +364,12 @@ export interface World {
   sFire: Int32Array;
   sFell: Uint8Array;
   /**
-   * Buildings: where the damage landed, SCAR_CELLS sections each (see scars.ts). It only
-   * shapes how the building is drawn coming down, and is not in the hash.
+   * Buildings: where the damage landed, SCAR_CELLS sections each (see scars.ts). Since
+   * Revolution II it decides which part of the building comes down, and is in the hash.
    */
   sScar: Uint16Array;
+  /** Buildings: storeys each of those sections has lost (see sections.ts). */
+  sLoss: Uint8Array;
   sRepair: Int32Array;
   /** Per building: work-ticks of fortification done (FORT_TICKS in urban.ts = fortified). */
   sFort: Uint16Array;
@@ -681,6 +685,7 @@ export function createWorld(seed: number, map: GameMap = generateMap(seed)): Wor
     sFire: new Int32Array(MAX_STRUCTS),
     sFell: new Uint8Array(MAX_STRUCTS),
     sScar: new Uint16Array(MAX_STRUCTS * SCAR_CELLS),
+    sLoss: new Uint8Array(MAX_STRUCTS * SCAR_CELLS),
     sRepair: new Int32Array(MAX_STRUCTS),
     sFort: new Uint16Array(MAX_STRUCTS),
     sOcc: new Uint8Array(MAX_STRUCTS),
@@ -878,6 +883,19 @@ export function hashWorld(w: World): number {
       for (let f = 0; f < 4; f++) mix(w.sWall[4 * s + f]);
       mix(w.sGround[s]);
       mix(w.sFire[s] ^ (w.sFell[s] << 30));
+      // Whole buildings have neither scars nor lost storeys: nothing to mix for most.
+      if (w.sHp[s] > 0 && w.sHp[s] < w.map.sMaxHp[s]) {
+        const at = s * SCAR_CELLS;
+        for (let c = 0; c < SCAR_CELLS; c += 2) mix(w.sScar[at + c] | (w.sScar[at + c + 1] << 16));
+        for (let c = 0; c < SCAR_CELLS; c += 4) {
+          mix(
+            w.sLoss[at + c] |
+              (w.sLoss[at + c + 1] << 8) |
+              (w.sLoss[at + c + 2] << 16) |
+              (w.sLoss[at + c + 3] << 24),
+          );
+        }
+      }
     }
     if (w.sTeam[s] === NO_TEAM) continue;
     mix(w.map.sX[s] | (w.map.sY[s] << 8) | (w.sType[s] << 16) | (w.sTeam[s] << 24));

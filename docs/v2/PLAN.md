@@ -55,22 +55,44 @@ Done when: the benchmark shows a clear gain and Fabio's Mac agrees (frame rate a
 
 ## V2-2 Demolition
 
-- [ ] Support: every building section knows what carries it; a section with nothing under
-      it or beside it comes down, in the simulation, the same on every machine
-- [ ] Rubble as ground: a collapse can close a street to vehicles, slow men on foot and give
-      cover; engineers clear it; every district keeps a way out (tested)
+What Revolution I already does (checked in the code on 12 December 2026, and wrongly listed
+as missing in the first draft of this plan): a building has one health and a ground floor,
+four states, fire that climbs, a pancake when the ground floor goes, a record of where it
+was hit that shapes how the ruin is drawn (decision 157), and a block of four floors or more
+that falls throws rubble at random into the ring of streets round it, which stops vehicles
+until engineers clear it (`spillRubble`).
+
+What is new here. Toughness is not touched: the same damage brings the same building down
+in the same time; what changes is which part goes, and what that does.
+
+- [x] Sections in the simulation: the record of where a building was hit is part of the
+      game itself (in the world hash). The same lost health is handed out to the up to
+      sixteen sections by where the hits landed (`src/sim/sections.ts`), and the client
+      draws what the simulation says, so the game and the picture always agree
+- [x] Support, first rule: a broken section with nothing left standing beside it follows.
+      A building can lose a corner or a whole face and stand
+- [ ] Support, second rule: what stands on a section that has gone comes down with it
+      (needs storeys the picture can drop one by one; with The look)
+- [x] Consequences, first cut: each section that falls takes its share of the squads
+      inside (the quarter lost at gutted is now paid part by part), hurts whoever stands in
+      the street under it (a quarter of a squad, an eighth of a vehicle, never a kill), and
+      off a building of three storeys or more blocks street cells on that side only (35 in
+      a hundred of them; the old spill of the whole ring when a block of four storeys or
+      more goes down altogether is unchanged)
+- [ ] Consequences, the rest: a missing face no longer shelters from that side; rubble is
+      cover for men on foot; the AI reads which side of a block is open
 - [ ] The look: floors that settle on what stands, open rooms, scorch, dust that drifts
-      with the wind, pieces that rest on the ground and on each other instead of passing
-      through
+      with the wind, pieces that come to rest instead of passing through each other
 - [ ] The three landmarks redone to the art direction and driven by the same rules
 
-Done when: a tank can no longer drive through a block that came down, and a half-ruined
-building looks like one. Toughness numbers unchanged.
+Done when: Fabio can shoot one corner off a tall block, watch that corner alone come down
+into the street on that side, and see the men in the rest of it fight on.
 
 ## V2-3 Graphics
 
-- [ ] Places with names: per-district landmarks, lettered fronts, awnings, transit stops,
-      markets, rooflines; orders and reports use the names
+- [ ] Places you can tell apart (Revolution I already has drawn shop fronts, street
+      plates, hoardings, bus shelters and named flags): a landmark and a roofline for each
+      district, markets and awnings, and orders and reports that use the names
 - [ ] Light and materials: a second pass on sun, sky and wet ground; fires that light the
       street; contact shadows
 - [ ] Pavement camera: drop to street level and back without losing command

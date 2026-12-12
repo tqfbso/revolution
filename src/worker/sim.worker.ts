@@ -330,6 +330,7 @@ function postSnapshot(w: World, simMs: number): void {
   const structFire = new Uint8Array(map.structCount);
   const structGround = new Uint8Array(map.structCount).fill(255);
   const structScar = new Uint8Array(map.structCount * SCAR_CELLS);
+  const structLoss = w.sLoss.slice(0, map.structCount * SCAR_CELLS);
   for (let s = 0; s < map.structCount; s++) {
     structHp[s] = w.sHp[s] <= 0 ? 0 : Math.ceil((w.sHp[s] * 255) / map.sMaxHp[s]);
     let bits = stageOf(w, s);
@@ -444,6 +445,7 @@ function postSnapshot(w: World, simMs: number): void {
     structFire,
     structGround,
     structScar,
+    structLoss,
     cameras: Float32Array.from(cams),
     townOwner: w.townOwner.slice(0, map.townCount),
     townFolk: w.townFolk.slice(0, map.townCount),
