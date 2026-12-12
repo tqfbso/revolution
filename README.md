@@ -1,5 +1,11 @@
 # Revolution II
 
+## Vesper Square · standalone engine prototype
+
+[Download Vesper.html](public/Vesper.html) with the GitHub download button and open it in a browser. Try **Explore the city → Cascade** or **Take command**. See the [design, architecture and roadmap](docs/vesper/README.md). Run `npm run vesper` to rebuild this edition.
+
+## Previous edition
+
 The `version-2` branch adds **City of Ash**, a three-operation solo campaign.
 The [original game](https://tqfbso.github.io/revolution/) stays on the main branch.
 Run `npm ci` and `npm run dev` to play this branch. For static hosting, run

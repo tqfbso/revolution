@@ -1,5 +1,7 @@
 # Revolution II development log
 
+The independent engine rewrite tracks its [design and next steps here](vesper/README.md).
+
 Updated 12 December 2026 · Branch `version-2`
 
 The original [Revolution roadmap](ROADMAP.md) stays separate. Keep this list in priority order. Move an item to the completed section with its test evidence when it ships.
