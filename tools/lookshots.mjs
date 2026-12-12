@@ -101,6 +101,7 @@ const SHOTS = {
   camp: [home.x, home.z, 95, 0.7],
   // The other side's camp once its computer has built on it (`AI=hard FIGHT=90000`).
   foe: [home.fx, home.fz, 95, 0.7],
+  hq: [home.x, home.z + 4, 26, 0.5],
   units: [home.x + 10, home.z + 30, 30, 0.7],
   men: [home.x + 25, home.z + 30, 13, 0.7],
   town: [at.x, at.z, 260, 0.6],

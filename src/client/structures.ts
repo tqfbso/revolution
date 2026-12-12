@@ -2598,6 +2598,42 @@ function baseParts(
       });
     }
     parts.push({ size: [sw + 0.06, 0.16, sd + 0.06], at: [sx, base + h - 0.2, sz], color: paint });
+    // Rooflights let into both slopes, a gutter under each eave, and a darker skirt of
+    // weathered panel along the foot of the walls.
+    const span = Math.min(sw, sd);
+    const rise = span * 0.14;
+    const tilt = Math.atan2(rise, span / 2 + 0.15);
+    const lights = span >= 1.6 ? Math.max(1, Math.floor(long / 2.4)) : 0;
+    for (let k = 0; k < lights; k++) {
+      const a = ((k + 0.5) / lights - 0.5) * long * 0.84;
+      for (const side of [-1, 1]) {
+        const q = side * span * 0.25;
+        parts.push({
+          size: sw >= sd ? [0.5, 0.03, span * 0.24] : [span * 0.24, 0.03, 0.5],
+          at: [sx + (sw >= sd ? a : q), base + h + rise * 0.52 + 0.03, sz + (sw >= sd ? q : a)],
+          rot: sw >= sd ? [side * tilt, 0, 0] : [0, 0, -side * tilt],
+          color: 0x7c8785,
+          shade: wear,
+        });
+      }
+    }
+    for (const side of [-1, 1]) {
+      parts.push({
+        size: sw >= sd ? [sw + 0.34, 0.07, 0.09] : [0.09, 0.07, sd + 0.34],
+        at: [
+          sx + (sw >= sd ? 0 : side * (sw / 2 + 0.17)),
+          base + h - 0.02,
+          sz + (sw >= sd ? side * (sd / 2 + 0.17) : 0),
+        ],
+        color: 0x3a3d3a,
+      });
+    }
+    parts.push({
+      size: [sw + 0.04, h * 0.26, sd + 0.04],
+      at: [sx, base + h * 0.13 + 0.18, sz],
+      color,
+      shade: wear * 0.78,
+    });
     // Frame posts down the walls, a footing, a door and a row of small windows to the south.
     parts.push({ size: [sw + 0.1, 0.18, sd + 0.1], at: [sx, base + 0.09, sz], color: 0x55534d });
     const bays = Math.max(2, Math.round(sw / 1.5));
@@ -2681,6 +2717,62 @@ function baseParts(
     });
     bags(cx + w * 0.12, cz + d * 0.44, w * 0.3, true);
     bags(cx + w * 0.3, cz + d * 0.22, d * 0.2, false);
+    // A camouflage net slung over the yard beside the annexe: two sagging sheets on poles.
+    const nx = cx + w * 0.22;
+    const nz = cz + d * 0.31;
+    const nw = w * 0.36;
+    const nd = d * 0.24;
+    parts.push({
+      size: [nw, 0.04, nd],
+      at: [nx, base + 1.55, nz],
+      rot: [0.1, 0, -0.07],
+      color: 0x444a33,
+      shade: wear,
+    });
+    parts.push({
+      size: [nw * 0.62, 0.04, nd * 0.7],
+      at: [nx - nw * 0.12, base + 1.6, nz + nd * 0.06],
+      rot: [-0.06, 0.5, 0.08],
+      color: 0x565238,
+      shade: wear,
+    });
+    for (const [px, pz] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ]) {
+      parts.push({
+        size: [0.06, 1.6, 0.06],
+        at: [nx + px * nw * 0.47, base + 0.8, nz + pz * nd * 0.45],
+        color: 0x3b3d3d,
+      });
+    }
+    // Air conditioning on the main roof, fuel drums by the generator, and a line of
+    // concrete barriers across the front.
+    for (let k = 0; k < 2; k++) {
+      parts.push({
+        size: [0.7, 0.34, 0.5],
+        at: [cx - w * 0.22 + k * 1.2, base + 2.3 + d * 0.5 * 0.14 * 0.62, cz - d * 0.12 - d * 0.09],
+        color: 0x8d908b,
+      });
+    }
+    for (let k = 0; k < 3; k++) {
+      parts.push({
+        size: [0.28, 0.44, 0.28],
+        at: [cx + w * 0.44, base + 0.22, cz - d * 0.3 + (k - 1) * 0.34],
+        color: k === 1 ? 0x6b3a2a : 0x3f4a55,
+      });
+    }
+    for (let k = 0; k < 4; k++) {
+      if (k === 1) continue;
+      parts.push({
+        size: [1.1, 0.36, 0.22],
+        at: [x0 + 0.9 + k * 1.3, base + 0.18, z0 + d + 0.12],
+        color: 0x9c9a92,
+        shade: wear,
+      });
+    }
     // The flag of whoever commands from here.
     parts.push({
       size: [0.07, 4.6, 0.07],
