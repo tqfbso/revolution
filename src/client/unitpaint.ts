@@ -1,7 +1,7 @@
 // The one material every unit, body and wreck is drawn with: service paint in the army's
 // coat, the team colour on its markings, field wear, and the burn that makes a wreck of it.
 import * as THREE from 'three/webgpu';
-import { attribute, mix, step, vec3 } from 'three/tsl';
+import { attribute, max, mix, positionView, smoothstep, step, vec3 } from 'three/tsl';
 import { COATS } from './kit';
 import type { Look } from './look';
 import { fieldPaint } from './surface';
@@ -30,7 +30,11 @@ export function unitMaterial(
     vec3(...COATS[4]),
     step(3.5, army),
   );
-  const painted = mix(attribute('color', 'vec3').mul(coat), tint.xyz, marking);
+  // The readability layer: from far off a man is a few pixels of drab on drab ground, so
+  // with distance more of the whole figure takes its army's colour. Paint, not light: up
+  // close nothing changes.
+  const far = smoothstep(28, 120, positionView.z.negate()).mul(0.45);
+  const painted = mix(attribute('color', 'vec3').mul(coat), tint.xyz, max(marking, far));
   const burn = tint.w.fract().sub(BURN_BASE).div(BURN_SCALE).clamp(0, 1);
   if (look.rich) {
     const paint = fieldPaint(
