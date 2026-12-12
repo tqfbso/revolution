@@ -7,6 +7,9 @@ import type { Look } from './look';
 
 const MAX_PARTICLES = 6000;
 const MAX_TRACERS = 3000;
+const MAX_LIGHTS = 400;
+// x y z age life size r g b strength
+const LIGHT_FIELDS = 10;
 // x y z vx vy vz age life size0 size1 r g b alpha turn spin gravity minPx
 const FIELDS = 18;
 /**
@@ -34,12 +37,13 @@ function spriteMaterial(
   additive: boolean,
   look: Look | null,
   cloud: THREE.Node<'float'>,
+  dim = 1,
 ): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true });
   const tint = attribute('aTint', 'vec4');
   const alpha = tint.w.fract().div(ALPHA_SCALE);
   if (look === null) {
-    m.colorNode = tint.xyz;
+    m.colorNode = additive ? tint.xyz : tint.xyz.mul(dim);
     m.opacityNode = alpha.mul(smoothstep(0.08, 0.5, uv().sub(0.5).length()).oneMinus());
   } else {
     const puff = tint.w.floor();
@@ -53,7 +57,8 @@ function spriteMaterial(
       m.opacityNode = alpha.mul(t.x).mul(0.7);
     } else {
       // Smoke: darker in its folds, and in the shadow of a cloud like everything else.
-      m.colorNode = tint.xyz.mul(t.y.mul(0.5).add(0.5)).mul(cloud);
+      // By night it is lit by the moon alone.
+      m.colorNode = tint.xyz.mul(t.y.mul(0.5).add(0.5)).mul(cloud).mul(dim);
       m.opacityNode = alpha.mul(t.x).mul(0.62);
     }
   }
@@ -83,13 +88,17 @@ export class Effects {
   private readonly tr = new Float32Array(MAX_TRACERS * 10);
   private trN = 0;
   private readonly tracers: Batch;
+  /** Pools of firelight lying on the ground: what a blaze or a blast throws on the street. */
+  private readonly lt = new Float32Array(MAX_LIGHTS * LIGHT_FIELDS);
+  private ltN = 0;
+  private readonly lights: Batch;
 
   constructor(look: Look, cloud: THREE.Node<'float'>) {
     const quad = () => new THREE.PlaneGeometry(1, 1);
     const rich = look.rich ? look : null;
     this.sprites = [
       new Batch(quad(), spriteMaterial(true, rich, cloud), MAX_PARTICLES),
-      new Batch(quad(), spriteMaterial(false, rich, cloud), MAX_PARTICLES),
+      new Batch(quad(), spriteMaterial(false, rich, cloud, look.night ? 0.2 : 1), MAX_PARTICLES),
     ];
     // A tracer is two crossed quads along +Z, one unit long, stretched per instance.
     const a = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -106,6 +115,21 @@ export class Effects {
     tm.fog = false;
     tm.blending = THREE.AdditiveBlending;
     this.tracers = new Batch(cross, tm, MAX_TRACERS);
+    // Firelight on the ground: a flat disc that only ever adds, brightest in the middle.
+    const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const lm = new THREE.MeshBasicNodeMaterial({ transparent: true });
+    const fall = smoothstep(0, 0.5, uv().sub(0.5).length()).oneMinus();
+    lm.colorNode = tint.xyz;
+    lm.opacityNode = tint.w.mul(fall.mul(fall));
+    lm.depthWrite = false;
+    lm.fog = false;
+    lm.blending = THREE.AdditiveBlending;
+    lm.polygonOffset = true;
+    lm.polygonOffsetFactor = -2;
+    lm.polygonOffsetUnits = -2;
+    this.lights = new Batch(disc, lm, MAX_LIGHTS);
+    this.lights.mesh.renderOrder = 1;
+    this.group.add(this.lights.mesh);
     this.sprites[SMOKE].mesh.renderOrder = 1;
     this.sprites[ADDITIVE].mesh.renderOrder = 2;
     this.tracers.mesh.renderOrder = 2;
@@ -157,6 +181,36 @@ export class Effects {
     // Sparks (small, shrinking) fall; fireballs and smoke do not.
     p[o + 16] = kind === ADDITIVE && size0 < 0.3 ? -14 : 0;
     p[o + 17] = minPx;
+  }
+
+  /**
+   * Light thrown on the ground at (x, y, z): `size` across, for `life` seconds. By day the
+   * sun drowns most of it: a blast still flashes on the street, a fire barely shows.
+   */
+  private light(
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    life: number,
+    r: number,
+    g: number,
+    b: number,
+    strength: number,
+  ): void {
+    if (this.ltN >= MAX_LIGHTS || this.thin !== 0) return;
+    const o = this.ltN++ * LIGHT_FIELDS;
+    const lt = this.lt;
+    lt[o] = x;
+    lt[o + 1] = y + 0.12;
+    lt[o + 2] = z;
+    lt[o + 3] = 0;
+    lt[o + 4] = life;
+    lt[o + 5] = size;
+    lt[o + 6] = r;
+    lt[o + 7] = g;
+    lt[o + 8] = b;
+    lt[o + 9] = strength * (this.night ? 1 : 0.3);
   }
 
   /**
@@ -538,7 +592,7 @@ export class Effects {
    * splinters, a slow cloud of dust that the wind takes.
    */
   shellImpact(x: number, y: number, z: number): void {
-    this.emit(ADDITIVE, x, y + 0.3, z, 0, 0, 0, 0.18, 7, 12, 1, 0.65, 0.35, 0.25); // ground glow
+    this.light(x, y, z, 18, 0.26, 1, 0.66, 0.36, 0.7);
     this.emit(ADDITIVE, x, y + 0.6, z, 0, 0, 0, 0.12, 2.4, 5.5, 1, 0.88, 0.6, 1);
     for (let k = 0; k < 4; k++) {
       this.emit(
@@ -672,7 +726,7 @@ export class Effects {
    * turns to black smoke, plates and sparks thrown clear, dust blown out along the ground.
    */
   explosion(x: number, y: number, z: number): void {
-    this.emit(ADDITIVE, x, y + 0.3, z, 0, 0, 0, 0.22, 9, 15, 1, 0.6, 0.3, 0.28); // ground glow
+    this.light(x, y, z, 26, 0.32, 1, 0.62, 0.3, 0.9);
     this.emit(ADDITIVE, x, y + 0.8, z, 0, 0, 0, 0.14, 3, 7.5, 1, 0.9, 0.65, 1);
     for (let k = 0; k < 9; k++) {
       this.emit(
@@ -864,8 +918,8 @@ export class Effects {
       );
     }
     // By night the fire throws a glow over the ground round it.
-    if (this.night && heat > 0.05) {
-      this.emit(ADDITIVE, x, y + 1.2, z, 0, 0.2, 0, 0.6, 11, 13, 1, 0.5, 0.16, 0.05 + heat * 0.1);
+    if (heat > 0.05) {
+      this.light(x, y, z, 13 + heat * 6 + rnd(1.5), 0.7, 1, 0.5, 0.18, 0.1 + heat * 0.22);
     }
     if (Math.random() < heat * 0.9) {
       for (let k = 0; k < 2; k++) {
@@ -1066,6 +1120,42 @@ export class Effects {
       batch.flush();
     }
     this.count = this.n[0] + this.n[1];
+
+    const lt = this.lt;
+    const lb = this.lights;
+    let ln = this.ltN;
+    for (let i = 0; i < ln;) {
+      const o = i * LIGHT_FIELDS;
+      const age = (lt[o + 3] += dt);
+      const life = lt[o + 4];
+      if (age >= life) {
+        ln--;
+        lt.copyWithin(o, ln * LIGHT_FIELDS, (ln + 1) * LIGHT_FIELDS);
+        continue;
+      }
+      const k = age / life;
+      const size = lt[o + 5] * (0.85 + 0.15 * k);
+      const q = i * 16;
+      const m = lb.m;
+      m.fill(0, q, q + 16);
+      m[q] = size;
+      m[q + 5] = 1;
+      m[q + 10] = size;
+      m[q + 12] = lt[o];
+      m[q + 13] = lt[o + 1];
+      m[q + 14] = lt[o + 2];
+      m[q + 15] = 1;
+      const c = i * 4;
+      lb.t[c] = lt[o + 6];
+      lb.t[c + 1] = lt[o + 7];
+      lb.t[c + 2] = lt[o + 8];
+      // In fast, out slowly: overlapping pools from one fire make a steady flicker.
+      lb.t[c + 3] = lt[o + 9] * Math.min(1, k * 6) * (1 - k);
+      i++;
+    }
+    this.ltN = ln;
+    lb.n = ln;
+    lb.flush();
 
     const tr = this.tr;
     const tb = this.tracers;

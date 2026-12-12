@@ -1749,7 +1749,7 @@ export function buildingParts(
   // Shops along the ground floor of one face; a ground floor in dressed render on the
   // taller houses; piers down the panel blocks; drainpipes; a street plate at a corner.
   const shopFace =
-    cls === BUILD_HALL || rand(id, 70) >= (floors >= 2 ? 0.5 : 0.22)
+    cls === BUILD_HALL || rand(id, 70) >= (floors >= 2 ? 0.68 : 0.3)
       ? -1
       : rand(id, 71) < 0.6
         ? FACE_SOUTH
@@ -1816,7 +1816,7 @@ export function buildingParts(
         shade: damaged ? 0.5 : 0.95,
         sign: SIGN_SHOPS.from + Math.floor(rand(id, 1810 + i) * SIGN_SHOPS.count),
       });
-      if (!damaged && rand(id, 1820 + i) < 0.5) {
+      if (!damaged && rand(id, 1820 + i) < 0.8) {
         parts.push({
           size: faceBox(f, bay * 0.66, 0.04, 0.55),
           at: onFace(f, t - bay * 0.1, base + 1.02, 0.27),
@@ -1876,6 +1876,23 @@ export function buildingParts(
           color: trim,
           shade: 0.8,
         });
+      }
+    }
+    // And up the back of the taller ones, where the washing hangs.
+    if (floors >= 4) {
+      for (let f = 1; f < floors; f++) {
+        for (let i = 0; i < Math.floor(w / 3.4); i++) {
+          if (rand(id, 160 + f * 9 + i) < 0.55) continue;
+          const bx = cx + ((i + 0.5) / Math.floor(w / 3.4) - 0.5) * w;
+          const by = base + f * FLOOR + 0.2;
+          parts.push({ size: [1.0, 0.05, 0.36], at: [bx, by, cz - d / 2 - 0.18], color: CONCRETE });
+          parts.push({
+            size: [1.0, 0.24, 0.03],
+            at: [bx, by + 0.14, cz - d / 2 - 0.35],
+            color: rand(id, 190 + f + i) < 0.3 ? AWNINGS[(f + i) % AWNINGS.length] : trim,
+            shade: 0.8,
+          });
+        }
       }
     }
   }
