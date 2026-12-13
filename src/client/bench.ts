@@ -17,8 +17,9 @@ export const VIEWS: BenchView[] = [
   { name: 'command', pos: [-70, 80, -85], look: [0, 0, 0], budgetMs: 16.6 },
   { name: 'street', pos: [-42, 2.2, -58], look: [-38, 4, 0], budgetMs: 16.6 },
   { name: 'mid', pos: [-35, 22, -45], look: [-10, 4, -15], budgetMs: 16.6 },
-  { name: 'yard', pos: [12, 9, 22], look: [-10, 3, -5], budgetMs: 16.6 },
-  { name: 'close', pos: [-27, 2, -22], look: [-20, 1.6, -27], budgetMs: 16.6 },
+  { name: 'yard', pos: [12, 8, 13], look: [-12, 3, -12], budgetMs: 16.6 },
+  { name: 'close', pos: [-41, 1.7, -40], look: [-30, 2, -28], budgetMs: 16.6 },
+  { name: 'room', pos: [-27, 1.7, -22], look: [-20, 1.6, -27], budgetMs: 16.6 },
 ];
 
 export interface BenchResult {
