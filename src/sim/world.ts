@@ -63,15 +63,44 @@ const SUPPRESS_MAX = 1000;
 const SUPPRESS_DECAY = 6;
 
 // Weapons by role: range, energy, cooldown ticks, spread per mille, damage min, damage span,
-// suppression of a near miss, magazine rounds.
+// suppression of a near miss, magazine rounds, reload ticks, rounds carried.
 const WEAPON = [
-  [200000, 6, 14, 16, 40, 60, 70],
-  [200000, 8, 3, 28, 40, 60, 120],
-  [260000, 7, 30, 5, 60, 40, 80],
-  [200000, 6, 14, 18, 40, 60, 70],
-  [200000, 6, 16, 18, 40, 60, 70],
-  [200000, 6, 20, 20, 40, 60, 70],
+  [200000, 6, 14, 16, 40, 60, 70, 30, 50, 210],
+  [200000, 8, 3, 28, 40, 60, 120, 100, 130, 600],
+  [260000, 7, 30, 5, 60, 40, 80, 10, 50, 100],
+  [200000, 6, 14, 18, 40, 60, 70, 30, 50, 150],
+  [200000, 6, 16, 18, 40, 60, 70, 30, 50, 210],
+  [200000, 6, 20, 20, 40, 60, 70, 30, 50, 150],
 ];
+
+// Wounds: below WALKING a man is walking wounded (slower, shakier aim); below DOWN he is down
+// and bleeds one point a second until someone treats him. A buddy stops the bleeding; the
+// medic patches him up enough to fight again.
+export const HEALTH_WALKING = 70;
+export const HEALTH_DOWN = 50;
+const BLEED_TICKS = 20;
+const AID_REACH = 1500;
+const BUDDY_TICKS = 100;
+const MEDIC_TICKS = 220;
+const MEDIC_HEALTH = 55;
+const MEDIC_RANGE = 40000;
+const BUDDY_RANGE = 10000;
+
+// Morale, 0 to 1000. Fire wears it down, quiet and a nearby leader build it back, losses
+// nearby knock it down at once. Shaken men shoot worse and will not run; broken men stop
+// fighting and hug the ground until they have pulled themselves together.
+export const MORALE_MAX = 1000;
+export const MORALE_SHAKEN = 550;
+export const MORALE_BREAK = 200;
+export const MORALE_RALLY = 400;
+export const MORALE_STEADY = 0;
+export const MORALE_STATE_SHAKEN = 1;
+export const MORALE_STATE_PINNED = 2;
+export const MORALE_STATE_BROKEN = 3;
+const LOSS_RANGE = 20000;
+const LOSS_HIT = 150;
+const LEADER_LOSS_HIT = 220;
+const LEADER_RANGE = 15000;
 
 export const CMD_MOVE = 1;
 /** Set off a charge at (x, z) on a level, a metre above the floor; `power` 1 to 20. */
@@ -126,11 +155,24 @@ export interface World {
   suppress: Int16Array;
   /** ticks left standing up after firing: a man who shoots shows himself */
   exposed: Int16Array;
+  /** rounds left in the weapon; `ammo` is everything he carries, this magazine included */
+  mag: Int16Array;
+  /** ticks left changing magazines */
+  reload: Int16Array;
+  morale: Int16Array;
+  /** 1 while broken, until morale climbs back to MORALE_RALLY */
+  broken: Uint8Array;
+  /** down men: 1 once the bleeding is stopped */
+  treated: Uint8Array;
+  /** the man he is giving first aid to (-1 none), and how long he has worked on him */
+  aid: Int16Array;
+  aidTicks: Int16Array;
   pathCursor: number;
   shots: number[];
   /** counters for tests and the debrief */
   fired: number;
   hits: number;
+  treatedCount: number;
 }
 
 export function createWorld(seed: number): World {
@@ -171,10 +213,18 @@ export function createWorld(seed: number): World {
     ammo: new Int16Array(MAX_MEN),
     suppress: new Int16Array(MAX_MEN),
     exposed: new Int16Array(MAX_MEN),
+    mag: new Int16Array(MAX_MEN),
+    reload: new Int16Array(MAX_MEN),
+    morale: new Int16Array(MAX_MEN),
+    broken: new Uint8Array(MAX_MEN),
+    treated: new Uint8Array(MAX_MEN),
+    aid: new Int16Array(MAX_MEN).fill(-1),
+    aidTicks: new Int16Array(MAX_MEN),
     pathCursor: 0,
     shots: [],
     fired: 0,
     hits: 0,
+    treatedCount: 0,
   };
   seedRng(w.rng, seed);
   return w;
@@ -203,7 +253,9 @@ export function addMan(
   w.z[i] = cz;
   w.node[i] = node;
   w.heading[i] = team === 0 ? 0 : 32768;
-  w.ammo[i] = role === ROLE_MG ? 600 : 210;
+  w.ammo[i] = WEAPON[role][9];
+  w.mag[i] = WEAPON[role][7];
+  w.morale[i] = MORALE_MAX;
   return i;
 }
 
@@ -215,7 +267,9 @@ function applyCommand(w: World, c: Command): void {
   if (c.type !== CMD_MOVE) return;
   // Spread the men over a small grid around the point so they do not stack.
   c.men.forEach((m, k) => {
-    if (m < 0 || m >= w.count || w.state[m] !== STATE_OK) return;
+    if (m < 0 || m >= w.count || w.state[m] !== STATE_OK || w.broken[m]) return;
+    w.aid[m] = -1;
+    w.aidTicks[m] = 0;
     const ox = ((k % 3) - 1) * 1500;
     const oz = (Math.trunc(k / 3) - 1) * 1500;
     const goal = nearestWalkable(w.nav, c.x + ox, c.z + oz, c.level, 8);
@@ -245,14 +299,19 @@ function move(w: World, i: number): void {
   if (w.pathAt[i] >= w.pathLen[i]) {
     if (w.exposed[i] > 0) w.exposed[i]--;
     else if (w.posture[i] === POSTURE_STAND) w.posture[i] = POSTURE_CROUCH;
-    if (w.suppress[i] >= SUPPRESS_PINNED) w.posture[i] = POSTURE_PRONE;
+    if (w.suppress[i] >= SUPPRESS_PINNED || w.broken[i]) w.posture[i] = POSTURE_PRONE;
     else if (w.posture[i] === POSTURE_PRONE) w.posture[i] = POSTURE_CROUCH;
     return;
   }
-  const pinned = w.suppress[i] >= SUPPRESS_PINNED;
+  const pinned = w.suppress[i] >= SUPPRESS_PINNED || w.broken[i] === 1;
   let speed = SPEED[w.pace[i]];
   if (pinned) speed = CRAWL;
-  else if (w.suppress[i] >= SUPPRESS_CROUCH && speed > SPEED[PACE_SNEAK]) speed = SPEED[PACE_SNEAK];
+  else if (
+    (w.suppress[i] >= SUPPRESS_CROUCH || w.morale[i] < MORALE_SHAKEN) &&
+    speed > SPEED[PACE_SNEAK]
+  )
+    speed = SPEED[PACE_SNEAK];
+  if (w.health[i] < HEALTH_WALKING) speed = Math.trunc((speed * 3) / 5);
   w.posture[i] = pinned
     ? POSTURE_PRONE
     : w.pace[i] === PACE_SNEAK || speed === SPEED[PACE_SNEAK]
@@ -331,7 +390,7 @@ function scan(w: World, i: number): void {
     let best = -1;
     let bestD = 0;
     for (let j = 0; j < w.count; j++) {
-      if (w.team[j] === w.team[i] || w.state[j] === STATE_DEAD) continue;
+      if (w.team[j] === w.team[i] || w.state[j] !== STATE_OK) continue;
       const dx = w.x[j] - w.x[i];
       const dy = w.y[j] - w.y[i];
       const dz = w.z[j] - w.z[i];
@@ -370,6 +429,8 @@ function fire(w: World, i: number): void {
   let spread = wp[3];
   spread = Math.trunc((spread * (1000 + w.suppress[i])) / 1000);
   if (w.pathAt[i] < w.pathLen[i]) spread *= 2;
+  if (w.morale[i] < MORALE_SHAKEN) spread = Math.trunc((spread * 13) / 10);
+  if (w.health[i] < HEALTH_WALKING) spread = Math.trunc((spread * 3) / 2);
   if (w.posture[i] === POSTURE_PRONE) spread = Math.trunc(spread / 2);
   const off = (r: number) => Math.trunc((dist * spread * (r - 1000)) / 1000000);
   dx += off(nextInt(w.rng, 2001));
@@ -415,20 +476,13 @@ function fire(w: World, i: number): void {
   }
   if (hit >= 0) {
     w.hits++;
-    w.health[hit] -= wp[4] + nextInt(w.rng, wp[5]);
     w.suppress[hit] = SUPPRESS_MAX;
-    if (w.health[hit] <= 0) {
-      w.state[hit] = STATE_DEAD;
-      w.posture[hit] = POSTURE_PRONE;
-      w.pathLen[hit] = 0;
-    } else if (w.health[hit] < 50) {
-      w.state[hit] = STATE_DOWN;
-      w.posture[hit] = POSTURE_PRONE;
-      w.pathLen[hit] = 0;
-    }
+    wound(w, hit, wp[4] + nextInt(w.rng, wp[5]));
   }
   w.fired++;
   w.ammo[i]--;
+  w.mag[i]--;
+  if (w.mag[i] <= 0 && w.ammo[i] > 0) w.reload[i] = wp[8];
   w.cooldown[i] = wp[2] + nextInt(w.rng, 1 + (wp[2] >> 1));
   w.heading[i] = iatan2(dz, dx);
   w.shots.push(
@@ -462,11 +516,147 @@ function detonate(w: World, x: number, y: number, z: number, power: number): voi
 function wound(w: World, i: number, dmg: number): void {
   if (dmg <= 0 || w.state[i] === STATE_DEAD) return;
   w.health[i] -= dmg;
+  const was = w.state[i];
   if (w.health[i] <= 0) w.state[i] = STATE_DEAD;
-  else if (w.health[i] < 50) w.state[i] = STATE_DOWN;
+  else if (w.health[i] < HEALTH_DOWN) w.state[i] = STATE_DOWN;
   else return;
   w.posture[i] = POSTURE_PRONE;
   w.pathLen[i] = 0;
+  w.pathAt[i] = 0;
+  w.target[i] = -1;
+  w.aid[i] = -1;
+  w.reload[i] = 0;
+  if (w.state[i] === STATE_DEAD) w.treated[i] = 0;
+  if (was === STATE_OK) lose(w, i);
+}
+
+/** Man i has just gone down or died: his side nearby feels it. */
+function lose(w: World, i: number): void {
+  const hit = w.role[i] === ROLE_LEADER ? LEADER_LOSS_HIT : LOSS_HIT;
+  for (let j = 0; j < w.count; j++) {
+    if (j === i || w.team[j] !== w.team[i] || w.state[j] !== STATE_OK) continue;
+    const dx = w.x[j] - w.x[i];
+    const dy = w.y[j] - w.y[i];
+    const dz = w.z[j] - w.z[i];
+    if (dx * dx + dy * dy + dz * dz > LOSS_RANGE * LOSS_RANGE) continue;
+    w.morale[j] = Math.max(0, w.morale[j] - hit);
+  }
+}
+
+function moraleStep(w: World, i: number): void {
+  const s = w.suppress[i];
+  let m = w.morale[i];
+  if (s > SUPPRESS_CROUCH) m -= Math.trunc(s / 400);
+  else if (s < 100) {
+    m += 2;
+    if ((w.tick + i) % 10 === 0 && w.role[i] !== ROLE_LEADER && leaderNear(w, i)) m += 10;
+  }
+  if (w.health[i] < HEALTH_WALKING && m > MORALE_SHAKEN + 100) m = MORALE_SHAKEN + 100;
+  m = Math.max(0, Math.min(MORALE_MAX, m));
+  w.morale[i] = m;
+  if (!w.broken[i] && m < MORALE_BREAK) {
+    w.broken[i] = 1;
+    w.pathLen[i] = 0;
+    w.pathAt[i] = 0;
+    w.target[i] = -1;
+    w.aid[i] = -1;
+  } else if (w.broken[i] && m >= MORALE_RALLY) w.broken[i] = 0;
+}
+
+function leaderNear(w: World, i: number): boolean {
+  for (let j = 0; j < w.count; j++) {
+    if (w.role[j] !== ROLE_LEADER || w.team[j] !== w.team[i] || w.state[j] !== STATE_OK) continue;
+    const dx = w.x[j] - w.x[i];
+    const dy = w.y[j] - w.y[i];
+    const dz = w.z[j] - w.z[i];
+    if (dx * dx + dy * dy + dz * dz <= LEADER_RANGE * LEADER_RANGE) return true;
+  }
+  return false;
+}
+
+/** Morale state for the interface: steady, shaken, pinned or broken. */
+export function moraleState(w: World, i: number): number {
+  if (w.broken[i]) return MORALE_STATE_BROKEN;
+  if (w.suppress[i] >= SUPPRESS_PINNED) return MORALE_STATE_PINNED;
+  if (w.morale[i] < MORALE_SHAKEN) return MORALE_STATE_SHAKEN;
+  return MORALE_STEADY;
+}
+
+/** Down men bleed until treated. Every second, each untreated man who is down and has no one
+ * on the way gets the medic if he is free and near, else the nearest free buddy. */
+function bleedAndCall(w: World): void {
+  for (let d = 0; d < w.count; d++) {
+    if (w.state[d] !== STATE_DOWN || w.treated[d]) continue;
+    if ((w.tick + d) % BLEED_TICKS === 0) wound(w, d, 1);
+    if (w.state[d] !== STATE_DOWN || (w.tick + d) % TICK_HZ !== 0) continue;
+    let coming = false;
+    for (let j = 0; j < w.count && !coming; j++) coming = w.aid[j] === d && w.state[j] === STATE_OK;
+    if (coming) continue;
+    let best = -1;
+    let bestD = 0;
+    for (let pass = 0; pass < 2 && best < 0; pass++) {
+      const range = pass === 0 ? MEDIC_RANGE : BUDDY_RANGE;
+      for (let j = 0; j < w.count; j++) {
+        if (w.team[j] !== w.team[d] || w.state[j] !== STATE_OK || w.broken[j]) continue;
+        if (w.aid[j] >= 0 || w.suppress[j] >= SUPPRESS_PINNED) continue;
+        if (pass === 0 && w.role[j] !== ROLE_MEDIC) continue;
+        const dx = w.x[j] - w.x[d];
+        const dy = w.y[j] - w.y[d];
+        const dz = w.z[j] - w.z[d];
+        const dd = dx * dx + dy * dy + dz * dz;
+        if (dd > range * range) continue;
+        if (best < 0 || dd < bestD) {
+          best = j;
+          bestD = dd;
+        }
+      }
+    }
+    if (best < 0) continue;
+    w.aid[best] = d;
+    w.aidTicks[best] = 0;
+    w.goal[best] = w.node[d];
+    w.pace[best] = PACE_RUN;
+    w.wantPath[best] = 1;
+  }
+}
+
+/** Man i is giving aid: once beside the wounded man and still, he works on him. Returns true
+ * while he is busy (he does not shoot). */
+function giveAid(w: World, i: number): boolean {
+  const d = w.aid[i];
+  if (d < 0) return false;
+  if (w.state[d] !== STATE_DOWN || w.treated[d]) {
+    w.aid[i] = -1;
+    w.aidTicks[i] = 0;
+    return false;
+  }
+  if (w.pathAt[i] < w.pathLen[i] || w.wantPath[i]) return true;
+  const dx = w.x[d] - w.x[i];
+  const dy = w.y[d] - w.y[i];
+  const dz = w.z[d] - w.z[i];
+  if (dx * dx + dy * dy + dz * dz > AID_REACH * AID_REACH) {
+    // Could not get there: give up and let someone else be called.
+    w.aid[i] = -1;
+    w.aidTicks[i] = 0;
+    return false;
+  }
+  w.posture[i] = POSTURE_CROUCH;
+  if (dx !== 0 || dz !== 0) w.heading[i] = iatan2(dz, dx);
+  if (w.suppress[i] >= SUPPRESS_PINNED) return true;
+  w.aidTicks[i]++;
+  const medic = w.role[i] === ROLE_MEDIC;
+  if (w.aidTicks[i] < (medic ? MEDIC_TICKS : BUDDY_TICKS)) return true;
+  w.treatedCount++;
+  if (medic) {
+    w.state[d] = STATE_OK;
+    w.health[d] = MEDIC_HEALTH;
+    w.posture[d] = POSTURE_CROUCH;
+    w.morale[d] = MORALE_SHAKEN;
+    w.suppress[d] = 0;
+  } else w.treated[d] = 1;
+  w.aid[i] = -1;
+  w.aidTicks[i] = 0;
+  return false;
 }
 
 /**
@@ -526,18 +716,26 @@ export function step(w: World, cmds: Command[] = []): void {
   stepStructure(w.block, w.st);
   for (const c of cmds) applyCommand(w, c);
   settle(w);
+  bleedAndCall(w);
   planPaths(w);
   for (let i = 0; i < w.count; i++) {
     if (w.state[i] !== STATE_OK) continue;
     move(w, i);
+    moraleStep(w, i);
     if (w.suppress[i] > 0) w.suppress[i] = Math.max(0, w.suppress[i] - SUPPRESS_DECAY);
+    if (giveAid(w, i)) continue;
+    if (w.broken[i]) continue;
     if ((w.tick + i) % 10 === 0) scan(w, i);
+    if (w.reload[i] > 0) {
+      if (--w.reload[i] === 0) w.mag[i] = Math.min(w.ammo[i], WEAPON[w.role[i]][7]);
+      continue;
+    }
     if (w.cooldown[i] > 0) {
       w.cooldown[i]--;
       continue;
     }
     const t = w.target[i];
-    if (t < 0 || w.state[t] === STATE_DEAD || w.ammo[i] <= 0) continue;
+    if (t < 0 || w.state[t] !== STATE_OK || w.mag[i] <= 0) continue;
     if (w.suppress[i] >= SUPPRESS_PINNED) continue;
     if (w.pace[i] === PACE_RUN && w.pathAt[i] < w.pathLen[i]) continue;
     fire(w, i);
@@ -565,6 +763,13 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.ammo, n);
   h = hashArray(h, w.exposed, n);
   h = hashArray(h, w.suppress, n);
+  h = hashArray(h, w.mag, n);
+  h = hashArray(h, w.reload, n);
+  h = hashArray(h, w.morale, n);
+  h = hashArray(h, w.broken, n);
+  h = hashArray(h, w.treated, n);
+  h = hashArray(h, w.aid, n);
+  h = hashArray(h, w.aidTicks, n);
   // The damage state is large and rarely changes: rehash it only when it has.
   const st = w.st;
   if (st.hashedVersion !== st.version) {

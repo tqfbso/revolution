@@ -49,3 +49,16 @@ The bpy wheel has no Draco, so glTF-Transform quantises and meshopt-compresses t
 (three's MeshoptDecoder reads it). The soldier is rigidly skinned (each part to one bone)
 and his animations are keyed from poses written in the script; CC0 motion capture can be
 retargeted onto the same skeleton later.
+
+## 006 The combat model: wounds that bleed, morale that wears down, magazines
+
+Health 100. Below 70 a man is walking wounded: he moves at three fifths speed and aims
+half as well again worse. Below 50 he is down and bleeds a point a second until treated.
+Each second the free medic within 40 m, or else the nearest free buddy within 10 m, is
+sent to him. A buddy takes 5 s to stop the bleeding. The medic takes 11 s and gets him
+back on his feet at 55, shaken. Morale runs 0 to 1000: heavy suppression wears it down,
+quiet builds it back, and quiet with a leader within 15 m builds it faster. A man going
+down or dying knocks 150 off his friends within 20 m, and 220 if he was a leader. Under
+550 a man is shaken: he will not run and aims worse. Under 200 he breaks: he stops
+shooting, ignores orders and hugs the ground until he is back to 400. Weapons have
+magazines and a reload time; nobody shoots at a man who is already down.

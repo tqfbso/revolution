@@ -4,13 +4,25 @@ import { demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
 import {
   createWorld,
   hashWorld,
+  moraleState,
   SHOT_FIELDS,
   step,
   TICK_MS,
   type Command,
   type World,
 } from '../sim/world';
-import { FLAG_FIRED, FLAG_HIT, INFO, type Mode, type Snapshot, type ToWorker } from './protocol';
+import {
+  FLAG_AID,
+  FLAG_DRY,
+  FLAG_FIRED,
+  FLAG_HIT,
+  FLAG_RELOAD,
+  FLAG_TREATED,
+  INFO,
+  type Mode,
+  type Snapshot,
+  type ToWorker,
+} from './protocol';
 
 let world: World | null = null;
 let script: Scripted[] = [];
@@ -38,6 +50,13 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     info[o + 2] = w.posture[i];
     info[o + 3] = w.role[i];
     info[o + 4] = w.pathAt[i] < w.pathLen[i] ? 1 + w.pace[i] : 0;
+    info[o + 5] =
+      (w.reload[i] > 0 ? FLAG_RELOAD : 0) |
+      (w.aid[i] >= 0 && w.aidTicks[i] > 0 ? FLAG_AID : 0) |
+      (w.treated[i] ? FLAG_TREATED : 0) |
+      (w.ammo[i] <= 0 ? FLAG_DRY : 0);
+    info[o + 6] = moraleState(w, i);
+    info[o + 7] = Math.max(0, w.health[i]);
     suppress[i] = w.suppress[i];
   }
   const shotCount = w.shots.length / SHOT_FIELDS;

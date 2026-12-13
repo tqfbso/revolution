@@ -27,7 +27,8 @@ export interface Snapshot {
   /** x, y, z per man in metres, as floats for the renderer only */
   pos: Float32Array;
   heading: Float32Array; // radians
-  /** INFO bytes per man: team, state, posture, role, motion (0 still, 1 + pace), flags */
+  /** INFO bytes per man: team, state, posture, role, motion (0 still, 1 + pace), flags,
+   * morale state (steady, shaken, pinned, broken), health */
   info: Uint8Array;
   suppress: Uint16Array;
   /** shots this tick: sx, sy, sz, ex, ey, ez in metres, then hit (1/0) */
@@ -55,7 +56,12 @@ export interface StructureState {
 export type FromWorker = Snapshot;
 
 /** Bytes per man in Snapshot.info. */
-export const INFO = 6;
-/** Snapshot.info flags: fired this tick, was hit this tick. */
+export const INFO = 8;
+/** Snapshot.info flags: fired this tick, was hit this tick, changing magazines, giving first
+ * aid, (down men) bleeding stopped, out of ammunition. */
 export const FLAG_FIRED = 1;
 export const FLAG_HIT = 2;
+export const FLAG_RELOAD = 4;
+export const FLAG_AID = 8;
+export const FLAG_TREATED = 16;
+export const FLAG_DRY = 32;
