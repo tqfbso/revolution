@@ -1,6 +1,7 @@
 // The simulation runs here, at a fixed tick, away from the renderer.
 import { TURN } from '../sim/fixed';
-import { demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
+import { createAi, thinkAi, type Ai } from '../sim/ai';
+import { assault, demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
 import {
   createWorld,
   hashWorld,
@@ -30,6 +31,7 @@ import {
 
 let world: World | null = null;
 let script: Scripted[] = [];
+let ai: Ai = createAi();
 let pending: Command[] = [];
 const frames: { tick: number; cmds: Command[] }[] = [];
 let mode: Mode = 'solo';
@@ -139,7 +141,7 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
 
 function runTick(w: World, cmds: Command[]): void {
   const t0 = performance.now();
-  step(w, [...due(script, w.tick), ...cmds]);
+  step(w, [...due(script, w.tick), ...thinkAi(w, ai), ...cmds]);
   send(w, performance.now() - t0, cmds);
 }
 
@@ -177,10 +179,15 @@ onmessage = (e: MessageEvent<ToWorker>) => {
   if (m.type === 'start') {
     mode = m.mode;
     world = createWorld(m.seed);
-    script = setupBattle(world, m.squads, mode === 'watch');
+    ai = createAi();
+    script = setupBattle(world, m.squads, false, ai);
+    // ?watch: each attacking squad plays the set-piece assault on the AI's building.
+    if (mode === 'watch')
+      for (let k = 0; k < m.squads; k++) script.push(...assault(world, k, 20 * TICK_HZ + k * 200));
     if (m.demo) script.push(...demoCharges(world, m.skipTicks + 60, 10)); // three at once
     // Fast-forward for screenshots and testing: ?skip=seconds.
-    while (world.tick < m.skipTicks) step(world, due(script, world.tick));
+    while (world.tick < m.skipTicks)
+      step(world, [...due(script, world.tick), ...thinkAi(world, ai)]);
     next = performance.now();
     loop();
   } else if (m.type === 'pause') paused = m.paused;
