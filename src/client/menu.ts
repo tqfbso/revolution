@@ -13,7 +13,7 @@ import { esc } from './wire';
 declare const __BUILD__: string;
 
 /** The version this build is, shown on the main menu. Bump it with each milestone. */
-export const VERSION = '2.0';
+export const VERSION = '1.5';
 
 /** What's new, newest first: one short entry per milestone, in plain words. */
 const RELEASES: { version: string; notes: string[] }[] = [
@@ -238,7 +238,7 @@ const actions = [
 
 function campaign() {
   return (
-    '<div class="brief"><small>REVOLUTION II &nbsp; / &nbsp; SOLO CAMPAIGN</small><h1>City of Ash</h1><p>You command red. Win two fronts or destroy the enemy HQ. After first contact, the side with more ground units inside the ring earns a second of control each second. Ties freeze the clock.</p>' +
+    '<div class="brief"><small>REVOLUTION &nbsp; / &nbsp; SOLO CAMPAIGN</small><h1>City of Ash</h1><p>You command red. Win two fronts or destroy the enemy HQ. After first contact, the side with more ground units inside the ring earns a second of control each second. Ties freeze the clock.</p>' +
     chapters
       .map(
         (ch, i) =>
@@ -301,7 +301,7 @@ export function openMenu(params: URLSearchParams): void {
       // no last battle
     }
     return (
-      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION <b>II</b></h1></div><nav>` +
+      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION</h1></div><nav>` +
       actions
         .map(
           ([id, label, path]) =>
