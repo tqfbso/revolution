@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "golden": "node tools/crossbrowser.mjs"
+    "golden": "node tools/crossbrowser.mjs",
+    "art": "node tools/art.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
@@ -21,9 +22,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^26.6.6",
     "@types/three": "^0.187.0",
     "eslint": "^10.14.0",
+    "meshoptimizer": "^1.3.0",
     "playwright": "^1.63.0",
     "prettier": "^3.9.10",
     "typescript": "^5.9.3",

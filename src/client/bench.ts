@@ -22,6 +22,8 @@ export const VIEWS: BenchView[] = [
   { name: 'room', pos: [-27, 1.7, -22], look: [-20, 1.6, -27], budgetMs: 16.6 },
   { name: 'ruin', pos: [52, 17, -52], look: [24, 5, -24], budgetMs: 16.6 },
   { name: 'ruin2', pos: [0, 10, 2], look: [-18, 3, 18], budgetMs: 16.6 },
+  { name: 'troops-close', pos: [-4.5, 1.9, 0.5], look: [-1.5, 0.9, -5], budgetMs: 16.6 },
+  { name: 'troops-mid', pos: [3, 9, 8], look: [-1, 0, -5], budgetMs: 16.6 },
   { name: 'breach', pos: [-40, 2.4, -20], look: [-30.5, 1.4, -24], budgetMs: 16.6 },
 ];
 

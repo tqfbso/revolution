@@ -39,3 +39,13 @@ floors still standing; they are only the picture, so co-op players may see chunk
 differently but never a different fight. Rapier loads on the first collapse (1.7 MB
 gzipped), and the content security policy allows WebAssembly to compile for it
 (`wasm-unsafe-eval`, which does not allow `eval`).
+
+## 005 Art is built by scripts in headless Blender, compressed with meshopt
+
+Models are Python scripts run in Blender as a module (`bpy` 5.3.1 on Python 3.13), not
+hand-edited .blend files: `npm run art` rebuilds them all. Buildings are built from the
+simulation's own structure (exported as JSON), so the art and the fight cannot disagree.
+The bpy wheel has no Draco, so glTF-Transform quantises and meshopt-compresses the output
+(three's MeshoptDecoder reads it). The soldier is rigidly skinned (each part to one bone)
+and his animations are keyed from poses written in the script; CC0 motion capture can be
+retargeted onto the same skeleton later.
