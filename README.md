@@ -1,83 +1,27 @@
 # Revolution II
 
-**New direction (14 December 2026):** Revolution II is now a squad-scale tactical
-simulation, a new game rather than an extension of the Revolution I RTS. Read the
-[vision](docs/VISION.md), the [roadmap](docs/ROADMAP.md) and the
-[engine recommendation](docs/ENGINE.md). The code below this line is still the earlier
-RTS-based preview (City of Ash); its plans are kept in [docs/archive/](docs/archive/).
+A squad-scale tactical simulation for the browser: a platoon of real fireteams fighting
+through a city, with suppression, morale, wounds, heavy destruction and co-op against the
+AI. Read the [vision](docs/VISION.md), the [roadmap](docs/ROADMAP.md), the
+[engine call](docs/ENGINE.md) and the [decisions](docs/DECISIONS.md).
 
-Run `npm ci` and `npm run dev` to play. For static hosting, run
-`npm run build` and serve the contents of `dist/` over HTTP.
+Revolution I, the RTS, lives on `main`. The earlier RTS-based Revolution II code is kept on
+the branch `archive/v2-rts`.
 
-For a self-contained download run `node tools/standalone.mjs` after building.
-Open `dist/Revolution-II.html` in a desktop browser. Multiplayer still needs a network.
-
-Choose **Model gallery** to explore the three city landmarks and replay their collapses.
-The landmark work log is in [docs/archive/rev2-rts/CITY-OF-ASH-LOG.md](docs/archive/rev2-rts/CITY-OF-ASH-LOG.md).
-
-## City of Ash
-
-Choose Campaign, then First Light. The clock waits while you choose an opening
-reserve or save the full 80. You command red. Win two fronts or destroy the enemy HQ.
-Each front starts with opposing columns converging. After the first unit loss of
-the round, the side with more ground units in the ring gains a second of control
-each second. Ties freeze both clocks. Trucks, aircraft and passengers do not count.
-
-- First Light takes 90 seconds per front. Call reserves with the left panel.
-- Flood Tide takes 105 seconds. Repeating the last reserve group costs 40 extra.
-- Blackout takes 120 seconds. The last 20 seconds of each minute cut reserve
-  income unless you hold a flag outside the active front.
-
-Every other flag adds 0.25 reserve per second up to a bonus of 2. The bank caps
-at 150. A new front grants 40 and resets the 14-second deployment cooldown.
-Survivors stay where they fought. Bring them forward or leave them guarding flags.
-
-Click the district name to return to the action. Right-click it to move a selection
-there. Tab pauses and opens the planning map. Drag from a red group to sketch a
-route of up to eight stops, then commit. The slider reviews the last 90 seconds
-of known positions. F2 toggles an orbit around your selection or the active front.
-
-The title illustration in `public/dawn.jpg` was generated for this edition.
-
-## Original game modes
-
-The page opens on the main menu: Skirmish leads to the new battle screen (map, armies, time,
-weather, powers, opponent). In a skirmish you (red) and the AI (blue) each start with a
-headquarters, six trucks and a patrol; the enemy base stays unknown until you scout it. A link
-that names a battle skips the menu. URL options: `?ai=recruit`, `?ai=normal`, `?ai=hard` or `?ai=off` (the default is
-easy), `?demo=1` to watch the AI play both sides, `?speed=4` to run the game faster,
-`?seed=7` a different map, `?scenario=assault` the old attack on a held town (`clash` and
-`roam` are stress tests, sized with `?units=6000`), `?map=river` the old river map (the skirmish defaults to the ridge map), `?quality=low` (or `high`) graphics detail, `?shadows=0` no shadows, `?lod=0.5` drop
-detail sooner (or `2` to keep it longer), `?renderer=webgl` force the WebGL2 fallback.
-
-## Controls
-
-| Action       | Input                                     |
-| ------------ | ----------------------------------------- |
-| Select       | Left drag (box), left click, Shift to add |
-| Select all   | Ctrl+A                                    |
-| Move         | Right click (breaks off any fight)        |
-| Attack       | Right click an enemy unit                 |
-| Attack-move  | C then click, or Alt + right click        |
-| Stop / clear | X / Esc                                   |
-| Pan          | WASD, arrow keys, or mouse at screen edge |
-| Zoom         | Mouse wheel                               |
-| Rotate       | Q / E, or middle-mouse drag               |
-
-## Development
+## Running it
 
 ```
 npm ci
-npm run dev        # local dev server
-npm test           # unit tests, including the determinism test
-npm run lint && npm run format:check && npm run typecheck
-npm run build      # production build in dist/
+npm run dev          # the game at http://localhost:5173
+npm test             # unit tests and the pinned golden hashes
+npm run golden       # the golden game in Node, Chromium, Firefox and WebKit
 ```
 
-Every merge to `main` runs CI and deploys to GitHub Pages.
+Open the page with `?bench` for the benchmark of fixed views, and with `?renderer=webgl2`
+to force the lower tier. The corner shows the build id, the renderer tier, the frame rate,
+the simulation tick and the world hash.
 
-## Docs
+## Live build
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Decisions](docs/DECISIONS.md)
+Every merge to `v2` deploys to `/v2/` on the project's GitHub Pages site (see
+`.github/workflows/pages.yml` on `main`).

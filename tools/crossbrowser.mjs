@@ -1,5 +1,5 @@
 // The sim must give the same game in every JavaScript engine: lockstep co-op between a
-// Mac on Safari and a PC on Firefox depends on it. This plays the golden games
+// Mac on Safari and a PC on Firefox depends on it. This plays the golden game
 // (tools/golden.ts) in Node, Chromium, Firefox and WebKit and fails if any hash differs.
 //   npx playwright install chromium firefox webkit   (once)
 //   node tools/crossbrowser.mjs [chromium firefox webkit]

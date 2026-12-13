@@ -1,4 +1,4 @@
-// Seeded xorshift32. State lives in the world so it is hashed and (later) saved/synced.
+// Seeded xorshift32. State lives in the world so it is hashed, saved and synced with it.
 
 export function seedRng(state: Uint32Array, seed: number): void {
   // Avalanche the seed so nearby seeds diverge immediately; state must never be 0.
@@ -20,7 +20,7 @@ export function nextU32(state: Uint32Array): number {
   return x;
 }
 
-/** Uniform-ish integer in [0, n). Modulo bias is irrelevant for gameplay ranges. */
+/** Integer in [0, n). Modulo bias is irrelevant for gameplay ranges. */
 export function nextInt(state: Uint32Array, n: number): number {
   return nextU32(state) % n;
 }
