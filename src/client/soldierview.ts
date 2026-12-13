@@ -4,7 +4,15 @@
 // smoothly between ticks. The enemy wears a different uniform.
 import * as THREE from 'three/webgpu';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { FLAG_FIRED, FLAG_HIT, INFO, type Snapshot } from '../worker/protocol';
+import {
+  FLAG_AID,
+  FLAG_FIRED,
+  FLAG_HIT,
+  FLAG_RELOAD,
+  FLAG_TREATED,
+  INFO,
+  type Snapshot,
+} from '../worker/protocol';
 import { TICK_MS } from '../sim/world';
 import type { SoldierAsset } from './soldiers';
 
@@ -130,11 +138,13 @@ export function createSoldierView(asset: SoldierAsset): SoldierView {
         m.root.rotation.y = m.yaw;
 
         if (state === 2) play(m, 'wounded', 1, true);
-        else if (state === 1) play(m, 'wounded', 0.6);
+        else if (state === 1) play(m, 'wounded', flags & FLAG_TREATED ? 0.25 : 0.7);
         else if (fresh && flags & FLAG_HIT && posture === 0 && m.current !== 'hit') play(m, 'hit');
         else if (m.current === 'hit' && (m.actions.get('hit')?.isRunning() ?? false)) {
           // let the flinch finish
         } else if (posture === 2) play(m, 'prone', 1);
+        else if (flags & FLAG_AID) play(m, 'crouch', 1.6);
+        else if (flags & FLAG_RELOAD && motion === 0) play(m, 'reload', 1);
         else if (motion === 2) play(m, 'run', 1);
         else if (motion === 3 || (motion > 0 && posture === 1)) play(m, 'sneak', 1);
         else if (motion === 1) play(m, 'walk', 1);
