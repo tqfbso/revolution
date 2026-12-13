@@ -1,6 +1,6 @@
 # City of Ash and landmarks: work log from the prototype
 
-Written on the prototype branch, 12 December 2026. The plan that is followed now is [docs/v2/PLAN.md](v2/PLAN.md); the open items below are folded into its milestones V2-2 to V2-4.
+Written on the prototype branch, 12 December 2026. The plan that is followed now is [PLAN.md](PLAN.md); the open items below are folded into its milestones V2-2 to V2-4.
 
 ## City of Ash
 
