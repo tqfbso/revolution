@@ -30,7 +30,16 @@ type V3 = THREE.Node<'vec3'>;
  * middle, shadows pulled cool and highlights warm (the look of the references: overcast
  * steel and warm earth), a vignette, and fine grain that hides banding in smoke and sky.
  */
-function grade(c: V3): V3 {
+function grade(c0: V3, day: boolean): V3 {
+  const dark = dot(c0, vec3(0.2126, 0.7152, 0.0722));
+  // Revolution II: the shade is opened up, as film is exposed for it. A street in the shadow
+  // of its houses is where most fights are, and it was near black on the screen.
+  const c = c0.mul(
+    float(1)
+      .sub(smoothstep(0.0, 0.34, dark))
+      .mul(day ? 0.8 : 0)
+      .add(1),
+  );
   const luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   // An S-curve round middle grey, mixed in at half strength.
   const curved = c.mul(c).mul(float(3).sub(c.mul(2)));
@@ -84,7 +93,7 @@ export function makePost(
   let out: V3 = renderOutput(vec4(lit, 1)).rgb;
   // Sharpen before the grain goes on, or it sharpens the grain.
   if (high) out = sharpen(vec4(out, 1), 0.16).rgb;
-  out = grade(out);
+  out = grade(out, !look.night);
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
   pipeline.outputNode = out;

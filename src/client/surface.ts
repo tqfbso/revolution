@@ -82,8 +82,17 @@ export function cityFace(look: Look, surf: F): Detail {
   const bent = n.add(mix(side, vec3(tilt.x, 0, tilt.y), flat)).normalize();
   // A slow drift of tone across the town, so the repeat never shows from above.
   const drift = texture(look.tex.noise, p.xz.mul(0.013).add(p.y.mul(0.021))).y;
+  // Revolution II: rain has run down every wall for years. Stains in streaks, long down the
+  // wall and narrow along it, darker under the roof line of some stretches than others.
+  const run = texture(look.tex.noise, vec2(along.mul(0.29), p.y.mul(0.017))).z;
+  const fine = texture(look.tex.noise, vec2(along.mul(1.1), p.y.mul(0.06))).y;
+  const stain = mix(
+    float(1),
+    smoothstep(0.25, 0.75, run).mul(0.3).add(fine.mul(0.16)).add(0.74),
+    float(1).sub(flat),
+  );
   return {
-    tone: t.b.mul(0.9).add(0.55).mul(drift.mul(0.3).add(0.85)),
+    tone: t.b.mul(0.9).add(0.55).mul(drift.mul(0.3).add(0.85)).mul(stain),
     roughness: t.a,
     normal: cameraViewMatrix.transformDirection(bent),
   };

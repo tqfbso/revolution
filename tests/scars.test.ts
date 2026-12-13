@@ -54,17 +54,17 @@ describe('where buildings are hit (decision 157)', () => {
     expect(cell(w, 3, 0) + cell(w, 3, 1)).toBeGreaterThan(cell(w, 3, 2) + cell(w, 3, 3));
   });
 
-  it('does not change the battle: the hash is the same as without the record', () => {
+  it('is part of the battle since Revolution II: the record is in the hash', () => {
     const a = shell(545, 500, 20);
     const b = shell(545, 500, 20);
     expect(hashWorld(a)).toBe(hashWorld(b));
     expect(Array.from(a.sScar.subarray(0, SCAR_CELLS))).toEqual(
       Array.from(b.sScar.subarray(0, SCAR_CELLS)),
     );
-    // Wiping the record leaves the hash alone.
+    // It decides which part of the building falls, so wiping it is a different battle.
     const h = hashWorld(a);
     a.sScar.fill(0);
-    expect(hashWorld(a)).toBe(h);
+    expect(hashWorld(a)).not.toBe(h);
   });
 });
 

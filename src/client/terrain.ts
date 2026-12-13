@@ -4,13 +4,19 @@ import {
   attribute,
   cameraViewMatrix,
   color,
+  dot,
   float,
+  floor,
+  fract,
   hash,
   instanceIndex,
   mix,
+  mod,
   normalWorld,
+  positionView,
   positionWorld,
   smoothstep,
+  step,
   texture,
   time,
   vec2,
@@ -69,19 +75,53 @@ function paint(g: THREE.BufferGeometry, y: number, colour: number): THREE.Buffer
   return g;
 }
 
-/** A spruce about 4 units tall: trunk and three drooping tiers. */
-function conifer(): THREE.BufferGeometry {
-  return mergeGeometries([
-    paint(new THREE.CylinderGeometry(0.09, 0.16, 1.3, 5, 1, true), 0.65, 0x4a3d2e),
-    paint(new THREE.ConeGeometry(1.05, 1.7, 7, 1, true), 1.6, 0x3d5030),
-    paint(new THREE.ConeGeometry(0.8, 1.6, 7, 1, true), 2.5, 0x465a36),
-    paint(new THREE.ConeGeometry(0.5, 1.5, 6, 1, true), 3.45, 0x54683e),
-  ]);
+/**
+ * Light a crown as one mass of leaves and not as a few balls (Revolution II): every vertex
+ * above `from` takes a normal that points out from the middle of the crown and a good way
+ * up, so the top catches the sun, the flanks fall away softly and no facet shows. Its
+ * colour runs from dark under the crown to light on top, with a little of its own in each.
+ */
+export function crown(g: THREE.BufferGeometry, from: number, cy: number, top: number): void {
+  g.computeVertexNormals();
+  const p = g.getAttribute('position');
+  const n = g.getAttribute('normal');
+  const c = g.getAttribute('color');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y < from) continue;
+    v.set(p.getX(i), (y - cy) * 1.25, p.getZ(i)).normalize();
+    v.y += 0.55;
+    v.normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+    const t = Math.min(1, Math.max(0, (y - from) / (top - from)));
+    const r = Math.hypot(p.getX(i), p.getZ(i));
+    // Darker low down and deep inside, lighter where the sky reaches.
+    const k =
+      (0.5 + 0.62 * t) *
+      (0.9 + 0.1 * Math.min(1, r)) *
+      (0.97 + 0.06 * hash2(Math.round(p.getX(i) * 91), Math.round(y * 53 + p.getZ(i) * 37)));
+    c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+  }
 }
 
-/** A broadleaf tree: a short trunk under a lumpy crown, lighter where the sun reaches it. */
-function broadleaf(): THREE.BufferGeometry {
-  const blob = (r: number, x: number, y: number, z: number, colour: number, detail = 0) => {
+/** A spruce about 9 m tall: trunk and four drooping tiers. */
+function conifer(): THREE.BufferGeometry {
+  const g = mergeGeometries([
+    paint(new THREE.CylinderGeometry(0.12, 0.24, 2.4, 5, 1, true), 1.2, 0x3f3428),
+    paint(new THREE.ConeGeometry(2.0, 3.6, 7, 1, true), 3.1, 0x2f4428),
+    paint(new THREE.ConeGeometry(1.5, 3.3, 7, 1, true), 5.2, 0x364b2d),
+    paint(new THREE.ConeGeometry(0.9, 3.0, 6, 1, true), 7.2, 0x425738),
+  ]);
+  crown(g, 1.45, 3.5, 8.8);
+  return g;
+}
+
+/** A broadleaf tree about 8 m tall: a trunk under a broad, lumpy crown. */
+function broadleaf(fine = false): THREE.BufferGeometry {
+  const blob = (r: number, x: number, y: number, z: number, colour: number) => {
+    // Seen from close, the two big lumps that make the outline are rounder.
+    const detail = fine && r > 1.58 ? 1 : 0;
     // Indexed, like the trunk it is merged with.
     const g = mergeVertices(new THREE.IcosahedronGeometry(r, detail));
     g.deleteAttribute('normal');
@@ -89,25 +129,33 @@ function broadleaf(): THREE.BufferGeometry {
     // A crown is lumpy, not a ball.
     const q = g.getAttribute('position');
     for (let i = 0; i < q.count; i++) {
-      const k = 1 + 0.16 * Math.sin(q.getX(i) * 9.1 + q.getY(i) * 5.3 + q.getZ(i) * 7.7 + x * 3);
+      const jag =
+        Math.sin(q.getX(i) * 51.3 + q.getY(i) * 17.7 + q.getZ(i) * 93.1 + r * 7) * 43758.5;
+      const k =
+        1 +
+        0.2 * Math.sin(q.getX(i) * 5.1 + q.getY(i) * 3.3 + q.getZ(i) * 4.7 + x * 3) +
+        (detail ? 0.16 * (jag - Math.floor(jag) - 0.5) : 0);
       q.setXYZ(i, q.getX(i) * k, q.getY(i) * k, q.getZ(i) * k);
     }
-    g.scale(1, 0.8, 1);
+    g.scale(1, 0.78, 1);
     g.translate(x, 0, z);
     return paint(g, y, colour);
   };
-  return mergeGeometries(
+  const withNormals = (part: THREE.BufferGeometry) => {
+    part.computeVertexNormals();
+    return part;
+  };
+  const g = mergeGeometries(
     [
-      paint(new THREE.CylinderGeometry(0.11, 0.19, 1.5, 5, 1, true), 0.75, 0x40362a),
-      blob(1.05, 0, 2.2, 0, 0x435628),
-      blob(0.8, 0.6, 2.7, 0.3, 0x516a30),
-      blob(0.75, -0.55, 2.5, -0.4, 0x3a4c24),
-      blob(0.7, 0.1, 3.1, -0.3, 0x5b7335),
-    ].map((g) => {
-      g.computeVertexNormals();
-      return g;
-    }),
+      paint(new THREE.CylinderGeometry(0.16, 0.3, 3.0, 5, 1, true), 1.5, 0x3a3026),
+      blob(2.2, 0, 4.6, 0, 0x3b4b27),
+      blob(1.6, 1.4, 5.3, 0.7, 0x405029),
+      blob(1.55, -1.3, 4.9, -0.9, 0x374625),
+      blob(1.45, 0.3, 6.2, -0.7, 0x44552b),
+    ].map(withNormals),
   );
+  crown(g, 3.05, 4.6, 7.4);
+  return g;
 }
 
 export class Terrain {
@@ -134,9 +182,7 @@ export class Terrain {
     for (let k = 0; k < VERTS * VERTS; k++) this.heights[k] = fromFx(map.heights[k]);
     this.wearTexture = new THREE.DataTexture(this.wear, WEAR, WEAR, THREE.RedFormat);
     this.wearTexture.magFilter = this.wearTexture.minFilter = THREE.LinearFilter;
-    this.land = look.rich
-      ? new Land(map, this.heights, look.quality === 'high' ? 4096 : 2048)
-      : null;
+    this.land = look.rich ? new Land(map, this.heights, 4096) : null;
     this.layTracks();
     this.land?.finish();
     this.wearTexture.needsUpdate = true;
@@ -324,6 +370,36 @@ export class Terrain {
     const grass = dry
       .mul(G.b.mul(0.9).add(0.55))
       .mul(macro.r.mul(0.5).add(patch.r.mul(0.3)).add(0.62));
+    // Revolution II: no lawn is one green. Lush and thin patches a few paces across, weedy
+    // clumps, and the whole a little less acid under the warm sun.
+    const lush = texture(tex.noise, xz.div(23)).g;
+    const weeds = texture(tex.noise, xz.div(7.3)).r;
+    const meadow0 = grass
+      .mul(mix(vec3(0.8, 0.86, 0.66), vec3(1.1, 1.04, 0.98), smoothstep(0.3, 0.7, lush)))
+      .mul(weeds.mul(0.55).add(0.72));
+    const grey = dot(meadow0, vec3(0.3, 0.6, 0.1));
+    const meadow1 = mix(vec3(grey), meadow0, 0.86).mul(vec3(0.93, 0.97, 0.95));
+    // Open country is a patchwork even where nobody farms it: stands of long dark grass,
+    // stretches gone to straw, and drifts of flowers, cream here and yellow there, that
+    // show as single specks from close and as a faint wash from high up.
+    const tall = smoothstep(0.5, 0.66, texture(tex.noise, xz.div(97).add(0.23)).r);
+    const straw = smoothstep(0.56, 0.74, texture(tex.noise, xz.div(163).add(0.61)).g).mul(
+      float(1).sub(tall),
+    );
+    const meadow2 = mix(
+      meadow1.mul(mix(vec3(1.14, 1.13, 1.08), vec3(0.9, 0.96, 0.78), tall)),
+      vec3(0.47, 0.43, 0.25).mul(G.b.mul(0.8).add(0.6)),
+      straw.mul(0.55),
+    );
+    const drift = smoothstep(0.55, 0.7, texture(tex.noise, xz.div(71).add(0.4)).b);
+    const speck = smoothstep(0.71, 0.76, texture(tex.noise, xz.div(2.3)).a);
+    const petal = mix(
+      vec3(0.6, 0.6, 0.47),
+      vec3(0.72, 0.56, 0.1),
+      step(0.5, texture(tex.noise, xz.div(211).add(0.7)).g),
+    );
+    const close = float(1).sub(smoothstep(110, 240, positionView.z.negate()));
+    const meadow = mix(meadow2, petal, drift.mul(mix(float(0.07), speck.mul(0.5), close)));
     // Wet earth is darker; so is earth that tracks have churned.
     const damp = sp.w.max(wear.mul(0.6));
     const wEarthAll = wEarth.max(wWorn);
@@ -332,9 +408,30 @@ export class Terrain {
       .mul(mix(float(1), float(0.55), damp));
     const rock = color(0x6d675d).mul(R.b.mul(0.9).add(0.55));
     // Fields lie in the grass , streets on it all.
-    const sown = mix(grass, field.rgb.mul(G.b.mul(0.7).add(0.68)), field.a);
+    const sown = mix(meadow, field.rgb.mul(G.b.mul(0.7).add(0.68)), field.a);
     const natural = mix(mix(sown, earth, wEarth), rock, wRock);
-    const made = mix(natural, mark.rgb.mul(mix(float(1), P.b.mul(0.7).add(0.65), wPaved)), mark.a);
+    // Paving (Revolution II): slabs laid in bond, each its own shade, with dark joints. Too
+    // fine for the painted picture, so it is drawn here, and fades out before it could
+    // shimmer from high up. Asphalt, kerbs and paint are told from paving by how light they are.
+    const lum = dot(mark.rgb, vec3(0.3, 0.6, 0.1));
+    const isPave = smoothstep(0.125, 0.165, lum)
+      .mul(float(1).sub(smoothstep(0.3, 0.34, lum)))
+      .mul(wPaved);
+    const sv = xz.y.div(0.62);
+    const row = floor(sv);
+    const su = xz.x.div(0.94).add(mod(row, 2).mul(0.5));
+    const edge = (f: F) => smoothstep(0.0, 0.06, f).mul(float(1).sub(smoothstep(0.94, 1.0, f)));
+    const joint = float(1).sub(edge(fract(su)).mul(edge(fract(sv))));
+    const slab = hash(floor(su).add(row.mul(57.31)))
+      .mul(0.16)
+      .add(0.92);
+    const near = float(1).sub(smoothstep(70, 170, positionView.z.negate()));
+    const paving = mix(float(1), slab.mul(float(1).sub(joint.mul(0.26))), isPave.mul(near));
+    const made = mix(
+      natural,
+      mark.rgb.mul(mix(float(1), P.b.mul(0.7).add(0.65), wPaved)).mul(paving),
+      mark.a,
+    );
     const albedo = mix(made, earth, wWorn);
     const detail = mix(mix(mix(mix(G, D, wEarth), R, wRock), P, wPaved), D, wWorn);
     const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
@@ -596,13 +693,54 @@ export class Terrain {
     rec.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Each batch of broadleaf trees and the middle of its ground, for `treeDetail`. */
+  private readonly leafy: { mesh: THREE.InstancedMesh; x: number; z: number; fine: boolean }[] = [];
+  private leafShapes: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null;
+
+  /**
+   * Broadleaf crowns near the camera are drawn rounder (four times the faces); from further
+   * off the plain ones look the same. `x, y, z` is where the camera is.
+   */
+  treeDetail(x: number, y: number, z: number): void {
+    if (!this.leafShapes || !this.look.rich) return;
+    for (const b of this.leafy) {
+      // To the nearest edge of the batch's square of ground.
+      const half = (TREE_CHUNK * CELL) / 2;
+      const d = Math.hypot(
+        Math.max(0, Math.abs(b.x - x) - half),
+        y,
+        Math.max(0, Math.abs(b.z - z) - half),
+      );
+      const fine = b.fine ? d < 150 : d < 130;
+      if (fine === b.fine) continue;
+      b.fine = fine;
+      b.mesh.geometry = this.leafShapes[fine ? 1 : 0];
+    }
+  }
+
   private buildTrees(shadows: boolean): void {
     const kinds = [conifer(), broadleaf()];
+    this.leafShapes = [kinds[1], broadleaf(true)];
     // Trees are many and small on screen: the cheap lighting model is enough for them.
     const material = new THREE.MeshLambertNodeMaterial();
-    // No two trees quite the same green.
-    const vary = hash(instanceIndex).mul(0.5).add(0.8);
-    material.colorNode = weathered(attribute('color', 'vec3').mul(vary)).mul(this.fog.shade());
+    // No two trees quite the same green: some darker, some turning toward olive. And within
+    // a crown, clumps of leaves in light and in shade (a mottle the size of a branch).
+    const tone = hash(instanceIndex);
+    const vary = tone.mul(0.32).add(0.7);
+    const olive = mix(vec3(1, 1, 1), vec3(1.16, 1.02, 0.72), hash(instanceIndex.add(7919)).pow(3));
+    let leaves: THREE.Node<'vec3'> = attribute('color', 'vec3').mul(vary).mul(olive);
+    if (this.look.rich) {
+      const clump = texture(
+        this.look.tex.noise,
+        positionWorld.xz.add(positionWorld.y.mul(0.7)).div(5.5),
+      ).g;
+      // And leaves within the clump: a fine speckle, so no face of a crown is one flat green.
+      const twigs = texture(this.look.tex.noise, positionWorld.xz.add(positionWorld.y).div(1.15)).a;
+      leaves = leaves.mul(clump.mul(0.7).add(0.68)).mul(twigs.mul(0.5).add(0.76));
+    }
+    material.colorNode = weathered(leaves).mul(this.fog.shade());
+    // Shadows are looked up a step outside the crown (see clutter.ts): no facets in shade.
+    material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(3.4));
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -638,7 +776,7 @@ export class Terrain {
             for (let k = 0; k < TREES_PER_CELL; k++) {
               const x = (i + 0.1 + 0.8 * hash2(cell * 3 + k, 11)) * CELL;
               const z = (j + 0.1 + 0.8 * hash2(cell * 3 + k, 29)) * CELL;
-              const s = 0.75 + 0.6 * hash2(cell * 3 + k, 47);
+              const s = 0.7 + 0.55 * hash2(cell * 3 + k, 47);
               p.set(x, this.heightAt(x, z) - 0.05, z);
               q.setFromAxisAngle(up, hash2(cell * 3 + k, 61) * Math.PI * 2);
               scale.set(s, s * (0.9 + 0.3 * hash2(cell * 3 + k, 83)), s);
@@ -650,6 +788,10 @@ export class Terrain {
           mesh.castShadow = shadows;
           mesh.receiveShadow = shadows && this.look.rich;
           this.trees.add(mesh);
+          if (kind === 1) {
+            const half = (TREE_CHUNK * CELL) / 2;
+            this.leafy.push({ mesh, x: ci * CELL + half, z: cj * CELL + half, fine: false });
+          }
         }
       }
     }

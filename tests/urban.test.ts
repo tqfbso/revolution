@@ -172,8 +172,9 @@ describe('buildings that die slowly (U1)', () => {
     expect(events(w, EV_GUTTED).length).toBe(1);
     // Still inside, a quarter down: the shell is a position.
     expect(w.inside[0]).toBe(0);
-    const gutted = FULL - (FULL >> 2);
-    expect(w.hp[0]).toBe(gutted);
+    // (Since Revolution II half of that quarter goes part by part as the house comes down.)
+    const gutted = w.hp[0];
+    expect(Math.abs(gutted - (FULL - (FULL >> 2)))).toBeLessThanOrEqual(FULL >> 5);
     w.sHp[0] = 40;
     for (let t = 0; t < 400 && stageOf(w, 0) < STAGE_RUIN; t++) step(w, []);
     expect(stageOf(w, 0)).toBe(STAGE_RUIN);

@@ -1,9 +1,42 @@
-# Revolution
+# Revolution II
 
-A modern real-time strategy game for the browser: present-day setting, huge battles, cities
-as fortresses. Work in progress.
+Revolution II is built on the Revolution I engine. It adds **City of Ash**, a
+three-operation solo campaign, and is growing better demolition, graphics and performance.
+See the [vision](docs/v2/VISION.md) and the [milestones](docs/v2/PLAN.md).
+Run `npm ci` and `npm run dev` to play. For static hosting, run
+`npm run build` and serve the contents of `dist/` over HTTP.
 
-**Play the latest build:** https://tqfbso.github.io/revolution/
+For a self-contained download run `node tools/standalone.mjs` after building.
+Open `dist/Revolution-II.html` in a desktop browser. Multiplayer still needs a network.
+
+Choose **Model gallery** to explore the three city landmarks and replay their collapses.
+The landmark work log is in [docs/V2-ROADMAP.md](docs/V2-ROADMAP.md).
+
+## City of Ash
+
+Choose Campaign, then First Light. The clock waits while you choose an opening
+reserve or save the full 80. You command red. Win two fronts or destroy the enemy HQ.
+Each front starts with opposing columns converging. After the first unit loss of
+the round, the side with more ground units in the ring gains a second of control
+each second. Ties freeze both clocks. Trucks, aircraft and passengers do not count.
+
+- First Light takes 90 seconds per front. Call reserves with the left panel.
+- Flood Tide takes 105 seconds. Repeating the last reserve group costs 40 extra.
+- Blackout takes 120 seconds. The last 20 seconds of each minute cut reserve
+  income unless you hold a flag outside the active front.
+
+Every other flag adds 0.25 reserve per second up to a bonus of 2. The bank caps
+at 150. A new front grants 40 and resets the 14-second deployment cooldown.
+Survivors stay where they fought. Bring them forward or leave them guarding flags.
+
+Click the district name to return to the action. Right-click it to move a selection
+there. Tab pauses and opens the planning map. Drag from a red group to sketch a
+route of up to eight stops, then commit. The slider reviews the last 90 seconds
+of known positions. F2 toggles an orbit around your selection or the active front.
+
+The title illustration in `public/dawn.jpg` was generated for this edition.
+
+## Original game modes
 
 The page opens on the main menu: Skirmish leads to the new battle screen (map, armies, time,
 weather, powers, opponent). In a skirmish you (red) and the AI (blue) each start with a

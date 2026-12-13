@@ -1,3 +1,5 @@
+import { Landmark, sites } from './landmarks';
+import { Debris } from './debris';
 import { weathered } from './weather';
 import { ME } from './me';
 import { factionOf } from './army';
@@ -16,6 +18,7 @@ import {
   step,
   uniform,
   texture,
+  positionView,
   uv,
   vec2,
   vec3,
@@ -94,6 +97,8 @@ const WALLS = [0x8a8478, 0x7d6a58, 0x9a9384, 0x6f7272, 0x86705a, 0x77786a];
 const TILES = [0x7b4d3c, 0x6c4436, 0x855a43, 0x4d5055, 0x43403d];
 const TRIM = [0xa39c8c, 0x6d5a4a, 0x8f8a7c, 0x55585a, 0x9a8468, 0x8b8c7c];
 const ROOF = 0x3e3c3a;
+/** Flat roofs (Revolution II): bitumen, gravel pale and dark, brown felt, one gone green. */
+const FLAT_ROOFS = [0x3e3c3a, 0x5a5852, 0x4b453d, 0x66635b, 0x434840, 0x504e49];
 /** Brick as it is fired: reds, a brown, a buff. */
 const BRICKS = [0x7d4e3e, 0x8a5a44, 0x6e4a3c, 0x9a7a5c, 0x74503f];
 const ZINC = [0x4d5055, 0x5a5f5f, 0x43403d, 0x565248];
@@ -257,6 +262,7 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
   const t = size[k] / 2;
   const pos: number[] = [];
   const nor: number[] = [];
+  const uvs: number[] = [];
   const put = (u: number, v: number, w: number, side: number): void => {
     const q = [0, 0, 0];
     q[k] = w;
@@ -266,6 +272,9 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
     const n = [0, 0, 0];
     n[k] = side;
     nor.push(n[0], n[1], n[2]);
+    // Across the pane and up it, 0 to 1 (what a window is drawn from): up is always y.
+    if (k === 0) uvs.push(v / (2 * b) + 0.5, u / (2 * a) + 0.5);
+    else uvs.push(u / (2 * a) + 0.5, v / (2 * b) + 0.5);
   };
   for (const side of [1, -1]) {
     // Wound so that each face looks outward.
@@ -278,8 +287,23 @@ function boxOrSlab(size: [number, number, number]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
   g.setIndex([...Array(12).keys()]);
   return g;
+}
+
+/**
+ * Which of eight ways a small window is dressed (plain glass, a curtain, a blind...), from 2
+ * to 9, or 0 for anything that is not a small upright pane of glass. It goes into the whole
+ * part of the pane's texture coordinate, the fraction being the place across the pane: the
+ * material draws frame, glazing bars and curtains from the two, at no cost in triangles.
+ */
+function paneKind(p: Part, gloss: number): number {
+  if (gloss < 0.9 || p.sign !== undefined || p.hip !== undefined || p.taper || p.rot) return 0;
+  const k = slabAxis(p.size);
+  if (k < 0 || k === 1 || Math.max(p.size[0], p.size[1], p.size[2]) >= 0.7) return 0;
+  const h = Math.sin(p.at[0] * 39.3468 + p.at[1] * 11.135 + p.at[2] * 83.155) * 43758.5453;
+  return 2 + Math.floor((h - Math.floor(h)) * 8);
 }
 
 /** Beyond this many metres from the camera a square of the city is drawn simplified. */
@@ -434,7 +458,9 @@ export function build(parts: Part[]): THREE.BufferGeometry {
         uv[2 * (v + k)] = u0 + su![2 * k] * du;
         uv[2 * (v + k) + 1] = v0 + su![2 * k + 1] * dv;
       }
-    } else if (su) uv.set(su, 2 * v);
+    } else if (su && g !== unitSlabs[0] && g !== unitSlabs[1] && g !== unitSlabs[2]) {
+      uv.set(su, 2 * v);
+    }
     surf.fill(part.surf ?? 0, v, v + count);
     sign.fill(part.sign === undefined ? 0 : 1, v, v + count);
     tmpColor.set(part.color).multiplyScalar(part.shade ?? 1);
@@ -445,6 +471,13 @@ export function build(parts: Part[]): THREE.BufferGeometry {
     if (gl === 1 && Math.max(part.size[0], part.size[1], part.size[2]) < 0.7) {
       const h = Math.sin(ax * 12.9898 + ay * 78.233 + az * 37.719) * 43758.5453;
       if (h - Math.floor(h) < 0.125) gl = LIT_GLOSS;
+    }
+    const kind = paneKind(part, gl);
+    if (kind > 0 && su) {
+      for (let k = 0; k < count; k++) {
+        uv[2 * (v + k)] = kind + 0.01 + su[2 * k] * 0.98;
+        uv[2 * (v + k) + 1] = su[2 * k + 1];
+      }
     }
     gloss.fill(gl, v, v + count);
     const si = g.index!.array;
@@ -533,6 +566,9 @@ export function buildEach(parts: Part[]): THREE.BufferGeometry {
       for (let i = 0; i < n; i++) t.setXY(i, u0 + t.getX(i) * du, v0 + t.getY(i) * dv);
     } else if (!g.getAttribute('uv')) {
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    } else if (!p.taper && p.hip === undefined && slabAxis(p.size) >= 0) {
+      // A slab's own coordinates are kept only by a window (below).
+      (g.getAttribute('uv').array as Float32Array).fill(0);
     }
     g.setAttribute('surf', new THREE.BufferAttribute(new Float32Array(n).fill(p.surf ?? 0), 1));
     g.setAttribute(
@@ -549,6 +585,12 @@ export function buildEach(parts: Part[]): THREE.BufferGeometry {
     if (gloss === 1 && Math.max(p.size[0], p.size[1], p.size[2]) < 0.7) {
       const h = Math.sin(p.at[0] * 12.9898 + p.at[1] * 78.233 + p.at[2] * 37.719) * 43758.5453;
       if (h - Math.floor(h) < 0.125) gloss = LIT_GLOSS;
+    }
+    const kind = paneKind(p, gloss);
+    if (kind > 0) {
+      const su = boxOrSlab(p.size).getAttribute('uv');
+      const t = g.getAttribute('uv');
+      for (let i = 0; i < n; i++) t.setXY(i, kind + 0.01 + su.getX(i) * 0.98, su.getY(i));
     }
     g.setAttribute('gloss', new THREE.BufferAttribute(new Float32Array(n).fill(gloss), 1));
     return g;
@@ -1557,7 +1599,9 @@ export function buildingParts(
     parts.push({
       size: [w + 0.24, 0.12, d + 0.24],
       at: [cx, top + 0.06, cz],
-      color: hk ? HK_ROOFS[Math.floor(rand(id, 79) * HK_ROOFS.length)] : ROOF,
+      color: hk
+        ? HK_ROOFS[Math.floor(rand(id, 79) * HK_ROOFS.length)]
+        : FLAT_ROOFS[Math.floor(rand(id, 79) * FLAT_ROOFS.length)],
       surf: SURF_FELT,
     });
     if (hk && floors >= 6 && S >= 4) {
@@ -1705,7 +1749,7 @@ export function buildingParts(
   // Shops along the ground floor of one face; a ground floor in dressed render on the
   // taller houses; piers down the panel blocks; drainpipes; a street plate at a corner.
   const shopFace =
-    cls === BUILD_HALL || rand(id, 70) >= (floors >= 2 ? 0.5 : 0.22)
+    cls === BUILD_HALL || rand(id, 70) >= (floors >= 2 ? 0.68 : 0.3)
       ? -1
       : rand(id, 71) < 0.6
         ? FACE_SOUTH
@@ -1772,7 +1816,7 @@ export function buildingParts(
         shade: damaged ? 0.5 : 0.95,
         sign: SIGN_SHOPS.from + Math.floor(rand(id, 1810 + i) * SIGN_SHOPS.count),
       });
-      if (!damaged && rand(id, 1820 + i) < 0.5) {
+      if (!damaged && rand(id, 1820 + i) < 0.8) {
         parts.push({
           size: faceBox(f, bay * 0.66, 0.04, 0.55),
           at: onFace(f, t - bay * 0.1, base + 1.02, 0.27),
@@ -1834,6 +1878,23 @@ export function buildingParts(
         });
       }
     }
+    // And up the back of the taller ones, where the washing hangs.
+    if (floors >= 4) {
+      for (let f = 1; f < floors; f++) {
+        for (let i = 0; i < Math.floor(w / 3.4); i++) {
+          if (rand(id, 160 + f * 9 + i) < 0.55) continue;
+          const bx = cx + ((i + 0.5) / Math.floor(w / 3.4) - 0.5) * w;
+          const by = base + f * FLOOR + 0.2;
+          parts.push({ size: [1.0, 0.05, 0.36], at: [bx, by, cz - d / 2 - 0.18], color: CONCRETE });
+          parts.push({
+            size: [1.0, 0.24, 0.03],
+            at: [bx, by + 0.14, cz - d / 2 - 0.35],
+            color: rand(id, 190 + f + i) < 0.3 ? AWNINGS[(f + i) % AWNINGS.length] : trim,
+            shade: 0.8,
+          });
+        }
+      }
+    }
   }
   // Windows on all four faces: dark glass set just proud of the wall. A Hong Kong block
   // has them in bands, one to a floor, between the columns of its frame.
@@ -1889,8 +1950,8 @@ export function buildingParts(
           // Fortified: most windows are boarded over, a slit left to fire through.
           const boarded = fort && !door && !blown && rand(id, k + 7000) < 0.7;
           const size: [number, number, number] = alongX
-            ? [door ? 0.5 : 0.46, door ? 0.62 : 0.4, 0.05]
-            : [0.05, 0.4, 0.46];
+            ? [door ? 0.5 : 0.54, door ? 0.62 : 0.66, 0.05]
+            : [0.05, 0.66, 0.54];
           const yy = door ? base + 0.31 : y;
           const off = side * ((alongX ? d : w) / 2 + (f === 0 ? proud : 0));
           parts.push({
@@ -2554,6 +2615,42 @@ function baseParts(
       });
     }
     parts.push({ size: [sw + 0.06, 0.16, sd + 0.06], at: [sx, base + h - 0.2, sz], color: paint });
+    // Rooflights let into both slopes, a gutter under each eave, and a darker skirt of
+    // weathered panel along the foot of the walls.
+    const span = Math.min(sw, sd);
+    const rise = span * 0.14;
+    const tilt = Math.atan2(rise, span / 2 + 0.15);
+    const lights = span >= 1.6 ? Math.max(1, Math.floor(long / 2.4)) : 0;
+    for (let k = 0; k < lights; k++) {
+      const a = ((k + 0.5) / lights - 0.5) * long * 0.84;
+      for (const side of [-1, 1]) {
+        const q = side * span * 0.25;
+        parts.push({
+          size: sw >= sd ? [0.5, 0.03, span * 0.24] : [span * 0.24, 0.03, 0.5],
+          at: [sx + (sw >= sd ? a : q), base + h + rise * 0.52 + 0.03, sz + (sw >= sd ? q : a)],
+          rot: sw >= sd ? [side * tilt, 0, 0] : [0, 0, -side * tilt],
+          color: 0x7c8785,
+          shade: wear,
+        });
+      }
+    }
+    for (const side of [-1, 1]) {
+      parts.push({
+        size: sw >= sd ? [sw + 0.34, 0.07, 0.09] : [0.09, 0.07, sd + 0.34],
+        at: [
+          sx + (sw >= sd ? 0 : side * (sw / 2 + 0.17)),
+          base + h - 0.02,
+          sz + (sw >= sd ? side * (sd / 2 + 0.17) : 0),
+        ],
+        color: 0x3a3d3a,
+      });
+    }
+    parts.push({
+      size: [sw + 0.04, h * 0.26, sd + 0.04],
+      at: [sx, base + h * 0.13 + 0.18, sz],
+      color,
+      shade: wear * 0.78,
+    });
     // Frame posts down the walls, a footing, a door and a row of small windows to the south.
     parts.push({ size: [sw + 0.1, 0.18, sd + 0.1], at: [sx, base + 0.09, sz], color: 0x55534d });
     const bays = Math.max(2, Math.round(sw / 1.5));
@@ -2637,6 +2734,62 @@ function baseParts(
     });
     bags(cx + w * 0.12, cz + d * 0.44, w * 0.3, true);
     bags(cx + w * 0.3, cz + d * 0.22, d * 0.2, false);
+    // A camouflage net slung over the yard beside the annexe: two sagging sheets on poles.
+    const nx = cx + w * 0.22;
+    const nz = cz + d * 0.31;
+    const nw = w * 0.36;
+    const nd = d * 0.24;
+    parts.push({
+      size: [nw, 0.04, nd],
+      at: [nx, base + 1.55, nz],
+      rot: [0.1, 0, -0.07],
+      color: 0x444a33,
+      shade: wear,
+    });
+    parts.push({
+      size: [nw * 0.62, 0.04, nd * 0.7],
+      at: [nx - nw * 0.12, base + 1.6, nz + nd * 0.06],
+      rot: [-0.06, 0.5, 0.08],
+      color: 0x565238,
+      shade: wear,
+    });
+    for (const [px, pz] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ]) {
+      parts.push({
+        size: [0.06, 1.6, 0.06],
+        at: [nx + px * nw * 0.47, base + 0.8, nz + pz * nd * 0.45],
+        color: 0x3b3d3d,
+      });
+    }
+    // Air conditioning on the main roof, fuel drums by the generator, and a line of
+    // concrete barriers across the front.
+    for (let k = 0; k < 2; k++) {
+      parts.push({
+        size: [0.7, 0.34, 0.5],
+        at: [cx - w * 0.22 + k * 1.2, base + 2.3 + d * 0.5 * 0.14 * 0.62, cz - d * 0.12 - d * 0.09],
+        color: 0x8d908b,
+      });
+    }
+    for (let k = 0; k < 3; k++) {
+      parts.push({
+        size: [0.28, 0.44, 0.28],
+        at: [cx + w * 0.44, base + 0.22, cz - d * 0.3 + (k - 1) * 0.34],
+        color: k === 1 ? 0x6b3a2a : 0x3f4a55,
+      });
+    }
+    for (let k = 0; k < 4; k++) {
+      if (k === 1) continue;
+      parts.push({
+        size: [1.1, 0.36, 0.22],
+        at: [x0 + 0.9 + k * 1.3, base + 0.18, z0 + d + 0.12],
+        color: 0x9c9a92,
+        shade: wear,
+      });
+    }
     // The flag of whoever commands from here.
     parts.push({
       size: [0.07, 4.6, 0.07],
@@ -3166,6 +3319,9 @@ function squareBridgeParts(
 }
 
 export class StructureView {
+  readonly landmarks = new Map<number, Landmark>();
+  private readonly debris: Debris;
+
   readonly group = new THREE.Group();
   /** Per structure, refilled every frame by the unit view: own (or revealed) occupants. */
   readonly occ = new Uint8Array(MAX_STRUCTS);
@@ -3244,6 +3400,8 @@ export class StructureView {
   readonly ruins: (Ruin | null)[] = new Array<Ruin | null>(MAX_STRUCTS).fill(null);
   /** The health (hp plus what went in below) each ruin was last worked out for. */
   private readonly ruinTop = new Int16Array(MAX_STRUCTS).fill(-1);
+  /** A number for the lost storeys last taken from the simulation, per building. */
+  private readonly lossAt = new Float64Array(MAX_STRUCTS).fill(-1);
   /**
    * The fire in the ground floor (I5): floors alight now, 1 where the ground floor is or
    * has been on fire, and 1 where the building came down as a pancake.
@@ -3316,16 +3474,51 @@ export class StructureView {
         typeof location !== 'undefined' &&
         new URLSearchParams(location.search).get('city') === 'plain';
       const wall = plain ? masonry(look, 7) : cityFace(look, attribute('surf', 'float'));
-      const gloss = attribute('gloss', 'float');
-      this.material.colorNode = weathered(painted(tint.mul(mix(wall.tone, float(1), gloss)))).mul(
-        fog.shade(),
+      const glossIn = attribute('gloss', 'float');
+      // A small window is one flat pane (paneKind): its frame, sill, glazing bars and
+      // whatever hangs behind the glass are drawn here from where on the pane a pixel is.
+      const wuv = uv();
+      const isPane = step(1.5, wuv.x).mul(float(1).sub(sign));
+      const kind = wuv.x.floor();
+      const pu = wuv.x.fract();
+      const pv = wuv.y;
+      const is = (k: number): THREE.Node<'float'> => step(k - 0.5, kind).mul(step(kind, k + 0.5));
+      const inside = step(0.085, pu).mul(step(pu, 0.915)).mul(step(0.13, pv)).mul(step(pv, 0.93));
+      const bars = step(pu.sub(0.5).abs(), 0.035)
+        .add(step(pv.sub(0.64).abs(), 0.028))
+        .min(1);
+      const cloth = is(5)
+        .mul(step(pu, 0.42))
+        .add(is(6).mul(step(0.5, pv)))
+        .add(is(8).mul(step(0.27, pu.sub(0.5).abs())))
+        .add(is(7).mul(0.55))
+        .min(1);
+      // A blind's slats, a curtain's folds.
+      const folds = mix(pu.mul(34).sin(), pv.mul(60).sin(), is(6)).mul(0.08).add(0.92);
+      const clothTint = mix(vec3(0.5, 0.47, 0.41), vec3(0.56, 0.57, 0.56), is(6).add(is(7)).min(1));
+      // Glass shows more of the sky toward its top.
+      const pane = mix(
+        tint.add(vec3(0.03, 0.05, 0.07).mul(pv)),
+        clothTint.mul(folds),
+        cloth.mul(0.8),
       );
+      const frame = float(1).sub(inside).add(bars).min(1);
+      const drawn = mix(pane, vec3(0.5, 0.49, 0.46).mul(wall.tone), frame);
+      // From far off a window is a pixel or two: its average, so nothing shimmers.
+      const near = float(1).sub(smoothstep(150, 300, positionView.z.negate()));
+      const window = mix(mix(tint, vec3(0.5, 0.49, 0.46), 0.3), drawn, near);
+      const solid = frame.max(cloth.mul(0.8)).mul(near).mul(isPane);
+      const gloss = glossIn.mul(float(1).sub(solid));
+      const face = mix(tint.mul(mix(wall.tone, float(1), glossIn)), window, isPane);
+      this.material.colorNode = weathered(painted(face)).mul(fog.shade());
       this.material.roughnessNode = mix(wall.roughness, float(0.3), gloss);
       this.material.normalNode = wall.normal;
       if (look.night) {
         // Lamplight behind the lit windows, each a little different, dimmed by the fog
         // of war like the wall it is in.
-        const lit = step(LIT_GLOSS - 0.05, gloss).mul(step(gloss, LIT_GLOSS + 0.05));
+        const lit = step(LIT_GLOSS - 0.05, glossIn)
+          .mul(step(glossIn, LIT_GLOSS + 0.05))
+          .mul(float(1).sub(solid));
         const warm = mix(
           vec3(1.0, 0.66, 0.32),
           vec3(0.95, 0.86, 0.66),
@@ -3357,6 +3550,29 @@ export class StructureView {
       });
     }
     if (poles.length > 0) this.group.add(this.mesh(build(poles)));
+    this.debris = new Debris(
+      look.rich ? 600 : 160,
+      (x, z) => terrain.heightAt(x, z),
+      (x, y, z) => effects.dust(x, y, z, false, 0.45),
+    );
+    this.group.add(this.debris.mesh);
+    for (const [id, kind] of sites(map)) {
+      const h = map.sFloors[id] * FLOOR;
+      const landmark = new Landmark(
+        kind,
+        map.sW[id] * CELL - 1,
+        map.sH[id] * CELL - 1,
+        h,
+        !look.rich,
+      );
+      const { x, z } = this.centreOf(id);
+      const obj = this.mesh(landmark.geometry);
+      obj.position.set(x, fromFx(map.sBase[id]), z);
+      obj.updateMatrix();
+      this.group.add(obj);
+      this.landmarks.set(id, landmark);
+      this.crest[id] = landmark.roof - h;
+    }
     for (let s = 0; s < map.structCount; s++) this.show(s, 0);
     this.flush(CHUNKS * CHUNKS);
     this.ready = true;
@@ -3518,6 +3734,12 @@ export class StructureView {
     const fort = (key >> 7) & 1;
     const low = ((key >> 8) & 1) === 1;
     const level = key >> 9;
+    const landmark = this.landmarks.get(s);
+    if (landmark) {
+      landmark.damage(state, this.ruins[s], this.map.sFloors[s], holes, state === 2 && low);
+      this.shown[s] = key;
+      return;
+    }
     const sm = this.map;
     if (sm.sKind[s] === S_BASE) {
       // A base building takes the place of whatever hedge or fence stood there.
@@ -3715,7 +3937,26 @@ export class StructureView {
           const [gx, gz] = scarGrid(map, k);
           const t = mark === 3 ? brokenT(top) : 0;
           const before = mark === 3 ? this.ruins[k] : null;
-          this.ruins[k] = ruinOf(this.scar, at, gx, gz, map.sFloors[k], t, k, before);
+          const ruin = ruinOf(this.scar, at, gx, gz, map.sFloors[k], t, k, before);
+          this.ruins[k] = ruin;
+          this.lossAt[k] = -1;
+        }
+        // Which part has come down is the simulation's to say (Revolution II): the same
+        // part on every machine, and the part whose fall hit the street and the garrison.
+        const ruin = this.ruins[k];
+        if (ruin && mark === 3 && s.structLoss) {
+          let sum = 0;
+          for (let c = 0; c < SCAR_CELLS; c++) sum = sum * 7 + s.structLoss[at + c];
+          if (this.lossAt[k] !== sum) {
+            this.lossAt[k] = sum;
+            const loss = new Array<number>(ruin.gx * ruin.gz);
+            for (let iz = 0; iz < ruin.gz; iz++) {
+              for (let ix = 0; ix < ruin.gx; ix++) {
+                loss[iz * ruin.gx + ix] = s.structLoss[at + iz * SCAR_SIDE + ix];
+              }
+            }
+            this.ruins[k] = { gx: ruin.gx, gz: ruin.gz, loss, hit: ruin.hit };
+          }
         }
         const r = this.ruins[k];
         const level = hp > 0 && look === STAGE_DAMAGED && r ? r.loss.reduce((a, b) => a + b, 0) : 0;
@@ -3810,6 +4051,7 @@ export class StructureView {
     const x = c.x + (alongX ? 0 : (side * m.sW[s] * CELL) / 2);
     const z = c.z + (alongX ? (side * m.sH[s] * CELL) / 2 : 0);
     const y = fromFx(m.sBase[s]) + 0.6;
+    this.debris.burst(x, y, z, alongX ? 0 : side * 2, alongX ? side * 2 : 0, 18);
     for (let i = 0; i < 4; i++) {
       this.effects.squadHit(
         x + (Math.random() - 0.5) * 2,
@@ -3823,6 +4065,22 @@ export class StructureView {
   collapse(s: number, pancake = false): void {
     const { x, z } = this.centreOf(s);
     const y = this.terrain.heightAt(x, z);
+    if (this.map.sKind[s] === S_BUILDING) {
+      const m = this.map;
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6,
+          dx = Math.cos(a),
+          dz = Math.sin(a);
+        this.debris.burst(
+          x + dx * m.sW[s] * CELL * 0.48,
+          y + Math.max(1, m.sFloors[s] * FLOOR * 0.55),
+          z + dz * m.sH[s] * CELL * 0.48,
+          dx * (pancake ? 1 : 3),
+          dz * (pancake ? 1 : 3),
+          6,
+        );
+      }
+    }
     if (pancake) {
       // Straight down: no blast, a wall of dust driven out along the street on every side.
       const m = this.map;
@@ -4015,7 +4273,9 @@ export class StructureView {
     }
   }
 
-  update(seconds: number, dt: number): void {
+  update(seconds: number, dt: number, motionDt = dt): void {
+    this.debris.update(motionDt);
+    for (const model of this.landmarks.values()) model.update(motionDt);
     const m = this.map;
     // About 2 ms a frame for changed buildings: a wall that turns to rubble a frame or two
     // late is not seen; a dropped frame is.

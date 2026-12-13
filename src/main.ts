@@ -1,3 +1,6 @@
+import { gallery } from './client/gallery';
+import { chapters, chapterLink } from './sim/campaign';
+import { controlPanel } from './client/control';
 // The typeface ships with the game (security review, finding 9): no request to Google.
 import '@fontsource/inter/latin-300.css';
 import '@fontsource/inter/latin-400.css';
@@ -80,7 +83,7 @@ const PLAY_ICON =
 /** The haze at the horizon: what distance fades into. */
 /** Seconds of the ending (camera on the fallen headquarters) before the end screen, in ms. */
 const ENDING_MS = 2800;
-const SKY = 0xa9b6bd;
+const SKY = 0xb4c3cf;
 const NIGHT_SKY = 0x0d131d;
 
 /**
@@ -108,6 +111,11 @@ async function createRenderer(forceWebGL: boolean) {
 async function start(): Promise<void> {
   const params = new URLSearchParams(location.search);
   wireTickers();
+  if (params.has('gallery')) {
+    const { renderer, canvas } = await createRenderer(params.get('renderer') === 'webgl');
+    gallery(renderer, canvas);
+    return;
+  }
   // No battle asked for: the main menu, which leaves by loading the page again with one.
   if (wantsMenu(params)) {
     document.getElementById('loading')?.remove();
@@ -141,7 +149,7 @@ async function start(): Promise<void> {
   const shadows = params.get('shadows') !== '0';
   const lodScale = Math.min(Math.max(Number(params.get('lod') ?? 1) || 1, 0.25), 4);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.14;
   renderer.shadowMap.enabled = shadows;
   // Shadow edges a little soft, as under a hazy sun (and softer still by moonlight).
   if (quality !== 'low') renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -164,8 +172,8 @@ async function start(): Promise<void> {
   scene.background = skyColour;
   scene.fog = new THREE.Fog(
     skyColour,
-    Math.min(night ? 380 : 500, sky?.fogNear ?? 1e9),
-    Math.min(night ? 1700 : 2200, sky?.fogFar ?? 1e9),
+    Math.min(night ? 380 : 260, sky?.fogNear ?? 1e9),
+    Math.min(night ? 1700 : 2100, sky?.fogFar ?? 1e9),
   );
   // Overcast-bright sky light plus a low, warm sun: long readable shadows, muted colours.
   // With reflections on, most of the sky's light comes from the environment map instead.
@@ -178,32 +186,33 @@ async function start(): Promise<void> {
             sky.hemiGround,
             sky.hemi * (quality === 'low' ? 1.5 : 1),
           )
-        : new THREE.HemisphereLight(0xcfdbe6, 0x4d4636, quality === 'low' ? 1.25 : 0.78),
+        : // Revolution II: the shade is lit by the sky, cool and clearly readable.
+          new THREE.HemisphereLight(0xc2cfe2, 0x6a6052, quality === 'low' ? 1.7 : 1.6),
   );
   // By night the same light is the moon: high, cold and a quarter as strong.
   const sun = night
     ? new THREE.DirectionalLight(0xa9c2ee, quality === 'low' ? 1.7 : 2.0)
     : sky
       ? new THREE.DirectionalLight(sky.sun, sky.sunPower)
-      : new THREE.DirectionalLight(0xffe6c0, quality === 'low' ? 3.4 : 4.3);
+      : new THREE.DirectionalLight(0xffdcae, quality === 'low' ? 3.4 : 3.7);
   // Under cloud the moon is fainter too.
   if (night && sky) sun.intensity *= 0.6;
   const sunDir = (
-    night ? new THREE.Vector3(0.38, 0.8, -0.46) : new THREE.Vector3(-0.55, 0.62, 0.42)
+    night ? new THREE.Vector3(0.38, 0.8, -0.46) : new THREE.Vector3(-0.6, 0.5, 0.44)
   ).normalize();
   sun.castShadow = shadows;
   const shadowSize = quality === 'high' ? 4096 : quality === 'low' ? 1024 : 2048;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
-  if (quality !== 'low') sun.shadow.radius = sky ? sky.shadowRadius : night ? 3 : 1.6;
+  if (quality !== 'low') sun.shadow.radius = sky ? sky.shadowRadius : night ? 3 : 2.4;
   scene.add(sun, sun.target);
 
   // The same generator the sim worker runs: both derive the map from the seed.
   // You command the red army (team 0) and see what it sees. `?fog=0` lifts the fog,
   // `?control=all` lets you select and order every army.
   const look = makeLook(quality, shadows, night);
-  setWeather(weather, look.tex.noise);
+  setWeather(weather, look.tex.noise, look.rich && !night);
   if (look.rich && params.get('bake') !== '0') {
     // The city's materials: drawn once by the graphics card, half a second at the most.
     const baked = await Promise.race([
@@ -221,7 +230,7 @@ async function start(): Promise<void> {
       skyScene(sunDir, night, sky ? { sky: sky.sky, shine: sky.shine } : undefined),
       0.02,
     ).texture;
-    scene.environmentIntensity = night ? 0.5 : 0.45;
+    scene.environmentIntensity = night ? 0.5 : 0.75;
     pmrem.dispose();
   }
   const armies = match.armies.length;
@@ -341,15 +350,58 @@ async function start(): Promise<void> {
       showPause();
     }
   };
+  const chapter =
+    !coop && scenario === 'skirmish' && armies === 2 && params.has('chapter')
+      ? chapters.findIndex(
+          (_, k) => String(k) === params.get('chapter') && chapters[k].map === layout,
+        )
+      : -1;
+  const updateRace =
+    chapter >= 0
+      ? controlPanel(
+          chapter,
+          map,
+          structures,
+          terrain,
+          rts,
+          scene,
+          sun,
+          sunDir,
+          (x, z, q) => input.orderTo(x, z, true, q),
+          units,
+          (group) => post({ type: 'reinforce', group }),
+          setPaused,
+          () => paused,
+        )
+      : null;
+  if (updateRace) {
+    renderer.toneMappingExposure = night ? 1.42 : 1.28;
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = 95;
+      scene.fog.far = night ? 700 : 880;
+    }
+  }
+  let ended = false;
   worker.onmessage = (e: MessageEvent<Snapshot>) => {
     seenTick = e.data.tick;
     structures.applySnapshot(e.data, performance.now() / 1000);
     works.applySnapshot(e.data);
     cameras.applySnapshot(e.data, performance.now() / 1000);
     civilians.applySnapshot(e.data, performance.now() / 1000);
-    debrief?.applySnapshot(e.data);
+    if (!ended || !updateRace) debrief?.applySnapshot(e.data);
     units.applySnapshot(e.data, performance.now());
     card.applySnapshot(e.data);
+    updateRace?.record(e.data);
+    const race = e.data.race;
+    if (race && race.winner >= 0 && !ended && debrief) {
+      debrief.result =
+        race.history
+          .map(
+            ([red, blue], k) => map.townName[chapters[chapter].route[k]] + ' ' + red + '–' + blue,
+          )
+          .join('  ·  ') + '.';
+      card.onOver?.(race.winner === 0, NaN, NaN);
+    }
     routes.applySnapshot(e.data);
     rings.applySnapshot(e.data);
     production.applySnapshot(e.data);
@@ -409,7 +461,19 @@ async function start(): Promise<void> {
     // A short ending first (the audit, 4.2): the camera glides to the headquarters that
     // fell and the sting plays; the end screen comes up over it after ENDING seconds.
     card.onOver = (won, x, z) => {
+      if (ended) return;
+      ended = true;
+      if (chapter >= 0 && won) {
+        try {
+          localStorage.setItem('rev.fronts.' + chapter, '1');
+        } catch {
+          /* storage blocked */
+        }
+        if (chapter + 1 < chapters.length) debrief.next = chapterLink(chapter + 1);
+      }
       sound.ui(won ? 'win' : 'lose');
+      rts.cinema = false;
+      document.body.classList.remove('cinema');
       if (Number.isFinite(x)) rts.glideTo(x, z, 110);
       document.body.classList.add('ending');
       setTimeout(() => debrief.show(won), ENDING_MS);
@@ -505,7 +569,15 @@ async function start(): Promise<void> {
   const speed = Number(params.get('speed') ?? saved ?? 1) || 1;
   speedNow = speed;
   const controlAll = !coop && params.get('control') === 'all';
-  post({ type: 'init', match, seat, speed, net: coop ? coop.role : 'solo', free: controlAll });
+  post({
+    type: 'init',
+    chapter: chapter >= 0 ? chapter : undefined,
+    match,
+    seat,
+    speed,
+    net: coop ? coop.role : 'solo',
+    free: controlAll,
+  });
   const speedEl = document.getElementById('game-speed') as HTMLSelectElement | null;
   const setSpeed = (v: number) => {
     speedNow = v;
@@ -557,7 +629,10 @@ async function start(): Promise<void> {
   });
   // The skirmish opens on your headquarters.
   if (scenario === 'skirmish' && map.startX[myTeam] >= 0) {
-    rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
+    if (updateRace) {
+      const p = structures.townPos(updateRace.target());
+      rts.look(p.x, p.z, 175, 0.54);
+    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
@@ -620,6 +695,7 @@ async function start(): Promise<void> {
     works,
     supply,
   );
+  if (updateRace) minimap.priority = updateRace.target;
   minimap.pick = (x, z) => input.pickAt(x, z);
   // The front line (decision 138): traced four times a second from what the army knows,
   // on the minimap and, zoomed out, on the ground. ?front=0 turns it off.
@@ -1003,6 +1079,8 @@ async function start(): Promise<void> {
     const now = performance.now();
     const dtMs = now - last;
     last = now;
+    // The planning canvas has its own redraw loop. Keep the frozen 3D frame behind it.
+    if (updateRace?.planning()) return;
     const held = perfTest.running ? perfTest.frame(dtMs, workMs, now) : governor.levers;
     if (perfTest.running) apply(held);
     else if (perfTest.finished()) apply(governor.levers);
@@ -1010,6 +1088,7 @@ async function start(): Promise<void> {
     frameNo++;
     const dt = Math.min(dtMs / 1000, 0.1);
     rts.update(dt);
+    updateRace?.draw(seenTick / TICK_RATE);
     units.zoom = rts.distance;
     clutter.update(rts.distance);
     const cm = rts.camera.matrixWorld.elements;
@@ -1021,13 +1100,14 @@ async function start(): Promise<void> {
     cameras.update();
     civilians.update(now / 1000, dt);
     structures.view(rts.camera, rts.focus, rts.distance);
-    structures.update(now / 1000, dt);
+    structures.update(now / 1000, dt, paused ? 0 : dt * speedNow);
     works.update(now / 1000);
     const c2 = performance.now();
     effects.update(dt, rts.camera);
     precipitation.update(dt, rts.camera, rts.distance, night);
     const c3 = performance.now();
     terrain.update(dt);
+    terrain.treeDetail(rts.camera.position.x, rts.camera.position.y, rts.camera.position.z);
     input.update(dt);
     inspector.update(dt);
     routes.update(dt);

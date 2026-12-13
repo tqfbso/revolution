@@ -566,3 +566,9 @@ review fixes and the order-ownership refactor agreed on 2026-11-15, which stay f
 ## Later
 
 - Lockstep multiplayer (the sim is already built for it), lobbies, replays
+
+## Revolution II (from 2026-12-12)
+
+Fabio, 2026-12-12: a second version on this engine, with better demolition, graphics and
+performance first, then a campaign. Its plan is [docs/v2/PLAN.md](v2/PLAN.md), which says
+where it deviates from the order above.

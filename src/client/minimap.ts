@@ -22,12 +22,13 @@ import type { WorksView } from './works';
 
 const N = MAP_CELLS;
 const TERRAIN_RGB: Record<number, [number, number, number]> = {
-  [T_FOREST]: [44, 62, 38],
+  [T_FOREST]: [36, 52, 33],
   [T_WATER]: [44, 70, 80],
   [T_CLIFF]: [112, 106, 96],
   [T_FORD]: [96, 112, 104],
 };
-const OPEN_RGB: [number, number, number] = [104, 116, 74];
+// Revolution II: a darker sheet, so the armies and the grid stand out on it.
+const OPEN_RGB: [number, number, number] = [72, 84, 58];
 // Readability layer: brighter than the paint on the models, on purpose.
 export const TEAM_RGB = [
   [235, 70, 55],
@@ -42,6 +43,7 @@ export const TEAM_RGB = [
  * selection there. Drawn one pixel per terrain cell and scaled up by CSS.
  */
 export class Minimap {
+  priority?: () => number;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly base = new Uint8ClampedArray(N * N * 3);
   private readonly image: ImageData;
@@ -341,8 +343,20 @@ export class Minimap {
     for (let t = 0; t < this.map.townCount; t++) {
       const owner = TEAM_RGB[this.structures.townOwner[t]];
       ctx.strokeStyle = owner ? `rgb(${owner[0]},${owner[1]},${owner[2]})` : 'rgb(215,215,205)';
+      const x = this.map.townX[t] / 4096,
+        y = this.map.townY[t] / 4096;
+      const hot = this.priority?.() === t;
       ctx.beginPath();
-      ctx.arc(this.map.townX[t] / 4096, this.map.townY[t] / 4096, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, this.priority ? 8 : 5, 0, Math.PI * 2);
+      if (this.priority) {
+        ctx.fillStyle = hot ? '#ffbe40' : '#09131f';
+        ctx.fill();
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = hot ? '#16120b' : '#fff';
+        ctx.fillText(String(t + 1), x, y);
+      }
       ctx.stroke();
     }
 

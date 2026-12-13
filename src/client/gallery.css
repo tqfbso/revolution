@@ -1,0 +1,121 @@
+#gallery {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #fff6eb;
+  font:
+    14px Inter,
+    sans-serif;
+  user-select: none;
+  background: linear-gradient(#08121cbb, transparent 32%, transparent 64%, #060e18cd);
+}
+#gallery button,
+#gallery input {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#gallery header,
+#gallery footer div,
+#gallery nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#gallery header {
+  padding: 3vh 4vw;
+}
+#gallery header b {
+  letter-spacing: -0.04em;
+  font-size: 18px;
+}
+#gallery i {
+  font-style: normal;
+  color: #ff6944;
+}
+#gallery button {
+  background: #132532eb;
+  color: #fff6eb;
+  border: 1px solid #ffffff30;
+  border-radius: 4px;
+  padding: 10px 15px;
+  font: 600 13px Inter;
+  height: auto;
+}
+#gallery button:hover {
+  background: #354a57;
+}
+#gallery main {
+  margin: 2vh 5vw;
+  text-shadow: 0 2px 12px #000;
+}
+#gallery small {
+  font: 600 11px monospace;
+  color: #ff9868;
+  letter-spacing: 0.18em;
+}
+#gallery h1 {
+  font: 700 clamp(26px, 4vw, 56px)/1.15 Inter;
+  letter-spacing: -0.055em;
+  margin: 8px 0;
+}
+#gallery #stats,
+#gallery footer div:first-child {
+  color: #ccd8e0;
+  font: 13px monospace;
+}
+#gallery nav {
+  position: absolute;
+  top: 48%;
+  left: 4vw;
+  right: 4vw;
+}
+#gallery nav button {
+  font-size: 28px;
+  padding: 5px 16px;
+}
+#gallery footer {
+  position: absolute;
+  bottom: 5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 92vw);
+}
+#gallery input {
+  accent-color: #ff6840;
+  width: 100%;
+  margin: 10px 0 14px;
+}
+#gallery #play {
+  color: #10202e;
+  background: #ff744d;
+  flex: 1;
+}
+@media (max-width: 520px) {
+  #gallery button {
+    font-size: 12px;
+    padding: 10px;
+  }
+  #gallery nav {
+    left: 2vw;
+    right: 2vw;
+    top: 68%;
+  }
+  #gallery nav button {
+    font-size: 22px;
+  }
+}
+@media (max-height: 520px) {
+  #gallery main {
+    margin: 0 4vw;
+  }
+  #gallery footer {
+    bottom: 2vh;
+  }
+  #gallery h1 {
+    font-size: 20px;
+  }
+  #gallery input {
+    margin: 4px 0;
+  }
+}

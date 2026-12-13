@@ -271,6 +271,14 @@ export class Soldiers {
       this.pieceOf.set(b, g);
     this.stillMuzzle = new Float32Array(STILLS.length * 3);
     const frame = new THREE.Matrix4();
+    // A still figure is baked from the lean pieces, posed exactly as the middle ones are.
+    const lean = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([
+      [m.body1, m.body2],
+      [m.thigh1, m.thigh2],
+      [m.shin1, m.shin2],
+      [m.arm1, m.arm2],
+      [m.rifle1, m.rifle2],
+    ]);
     const cubes: THREE.BufferGeometry[] = [];
     const blocks: Batch[] = [];
     this.blocks = blocks;
@@ -306,7 +314,7 @@ export class Soldiers {
           if (piece === m.body1 && part === 0) b.getAttribute('teamMask').array.fill(0.55);
           cubes.push(b.applyMatrix4(frame));
         });
-        const g = piece.clone();
+        const g = (lean.get(piece) ?? piece).clone();
         g.deleteAttribute('aTint'); // the middle-distance batch's own, not the shape's
         return g.applyMatrix4(frame);
       });
@@ -1113,8 +1121,53 @@ function buildParts(u: Uniform, faction: number) {
     box(0.04, 0.04, 0.34, { at: [0, 0.04, 0.45], color: steel }),
     box(0.04, 0.13, 0.05, { at: [0, -0.06, 0.1], color: steel }),
   ]);
+  // The still figure (80 m and beyond): the same man again with square limbs left open at
+  // the ends, a plate for the load carrier and one box for the rifle: under half the
+  // triangles. At that size a limb is three pixels wide and no open end can be seen.
+  const open = { cap: 'none' as const };
+  const body2 = merge([
+    loft(body(5, false), { seg: 4, square: 2.5, color: u.cloth, ...cloth, ...open }),
+    box(0.27, 0.32, 0.15, { at: [0, 0.32, -0.21], color: u.pack, ...cloth }),
+    box(0.3, 0.26, 0.05, { at: [0, 0.3, 0.1], color: u.vest, ...cloth }),
+    loft(
+      [
+        { y: 0, rx: 0.052, rz: 0.055 },
+        { y: 0.085, rx: 0.07, rz: 0.082, z: 0.008 },
+        { y: 0.2, rx: 0.074, rz: 0.086 },
+      ],
+      { seg: 4, color: u.skin, at: [0, 0.52, 0], ...open },
+    ),
+    helmet(5, 0.52),
+  ]);
+  const thigh2 = loft([thighRings[0], thighRings[3]], {
+    seg: 4,
+    color: u.cloth,
+    ...cloth,
+    ...open,
+  });
+  const shin2 = loft([s1[0], s1[3], s1[5]], {
+    seg: 4,
+    square: 2.4,
+    color: u.cloth,
+    ...cloth,
+    ...open,
+  });
+  const arm2 = loft(
+    [
+      { y: 0.03, rx: 0.058, rz: 0.062 },
+      { y: -0.47, rx: 0.036, rz: 0.04, team: 0 },
+      { y: -0.55, rx: 0.038, rz: 0.044, color: u.gloves },
+    ],
+    { seg: 4, color: u.cloth, team: 0.5, ...cloth, ...open },
+  );
+  const rifle2 = box(0.05, 0.08, 0.96, { at: [0, 0.03, 0.15], color: u.weapon });
   setWear(0.045);
   return {
+    body2,
+    thigh2,
+    shin2,
+    arm2,
+    rifle2,
     torso,
     head,
     thigh,

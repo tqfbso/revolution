@@ -14,7 +14,9 @@ import {
   positionWorld,
   smoothstep,
   texture,
+  time,
   uv,
+  vec2,
   vec3,
 } from 'three/tsl';
 import { Batch } from './batch';
@@ -33,11 +35,30 @@ export { WEATHER_NAMES };
 
 let now = WEATHER_CLEAR;
 let noise: THREE.Texture | null = null;
+let clouds = false;
 
-/** Set once, before any material is built. `tex` is a tiling noise for the snow's edge. */
-export function setWeather(kind: number, tex: THREE.Texture | null): void {
+/**
+ * Set once, before any material is built. `tex` is a tiling noise for the snow's edge;
+ * `drift` puts the shadows of fair-weather clouds over the land on a clear day.
+ */
+export function setWeather(kind: number, tex: THREE.Texture | null, drift = false): void {
   now = kind;
   noise = tex;
+  clouds = drift;
+}
+
+/**
+ * Revolution II: how much of the sun gets through the clouds at a place, 0.84..1. Broad
+ * soft shadows a few hundred metres across that cross the map at walking pace, so the land
+ * is never one flat light from edge to edge. One for a place in full sun.
+ */
+function cloudShade(): F {
+  if (!clouds || !noise || now !== WEATHER_CLEAR) return float(1);
+  const at = positionWorld.xz.add(vec2(time.mul(2.6), time.mul(1.1)));
+  const big = texture(noise, at.div(1500)).r;
+  const small = texture(noise, at.div(430).add(0.31)).g;
+  const cover = smoothstep(0.56, 0.76, big.mul(0.75).add(small.mul(0.25)));
+  return float(1).sub(cover.mul(0.16));
 }
 
 /** The weather called `name` in a URL or a menu, or clear. */
@@ -68,7 +89,7 @@ export function weathered(c: V3, bare?: F): V3 {
   }
   if (now === WEATHER_RAIN) return c.mul(vec3(0.76, 0.79, 0.83));
   if (now === WEATHER_FOG) return c.mul(vec3(0.92, 0.93, 0.94));
-  return c;
+  return clouds ? c.mul(cloudShade()) : c;
 }
 
 /** How rough a surface is in this weather: wet ground shines. */

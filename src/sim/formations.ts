@@ -370,6 +370,10 @@ export function arrangeShape(
     if (id === guide) {
       pLead[id] = -1;
       pBerth[id] = BERTH_NONE;
+      // Its own place is nowhere: without this it kept whatever an earlier march, or an
+      // earlier game in the same session, had left here, and the world hash with it.
+      pA[id] = 0;
+      pB[id] = 0;
       continue;
     }
     const ga = slotA[id] - slotA[guide];
