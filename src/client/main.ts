@@ -12,6 +12,7 @@ import { setupLook } from './look';
 import { createMenView } from './men';
 import { createDebris } from './debris';
 import { createFx } from './fx';
+import { createSmokeView } from './smoke';
 import { WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
@@ -108,6 +109,8 @@ async function start(): Promise<void> {
   scene.add(debris.mesh);
   const fx = createFx();
   scene.add(fx.group);
+  const smokeView = createSmokeView();
+  scene.add(smokeView.group);
   const rubbleNx = Math.trunc((block.maxX - block.minX) / 1000);
   let damage: Damage | null = null;
   let rebuildMs = 0;
@@ -177,6 +180,7 @@ async function start(): Promise<void> {
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
     soldierView?.update(snap, prev, performance.now(), receivedAt);
+    smokeView.update(snap, performance.now());
     orders.tick(performance.now());
     view.tick(performance.now());
     debris.tick(performance.now());

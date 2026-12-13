@@ -106,6 +106,53 @@ export const CMD_MOVE = 1;
 /** Set off a charge at (x, z) on a level, a metre above the floor; `power` 1 to 20. */
 export const CMD_BLAST = 2;
 export const BLAST_MAX = 20;
+/** Stop where they are and hold. */
+export const CMD_HOLD = 3;
+/** Fire at a point (x, y, z) for SUPPRESS_TICKS whether or not they see anyone there. */
+export const CMD_SUPPRESS = 4;
+/** Run to the point firing as they go. */
+export const CMD_ASSAULT = 5;
+/** Clear the room at the point: a grenade in first, then in fast with quick reactions. */
+export const CMD_CLEAR = 6;
+/** One man (the AT gunner if he is there) plants a charge on the wall at the point and gets
+ * back; it goes off CHARGE_FUSE ticks after it is planted. */
+export const CMD_BREACH = 7;
+/** Up to the roof of the building at the point. */
+export const CMD_ROOF = 8;
+/** Run back to the point; broken men obey this one too. */
+export const CMD_FALLBACK = 9;
+/** The first man throws smoke to the point, if it is within a throw. */
+export const CMD_SMOKE = 10;
+export const CMD_LAST = CMD_SMOKE;
+
+export const ORDER_NONE = 0;
+export const ORDER_HOLD = 1;
+export const ORDER_SUPPRESS = 2;
+export const ORDER_ASSAULT = 3;
+export const ORDER_CLEAR = 4;
+export const ORDER_BREACH = 5;
+export const ORDER_FALLBACK = 6;
+
+const SUPPRESS_TICKS = 15 * TICK_HZ;
+const THROW_RANGE = 30000;
+const GRENADE_FLIGHT = 30;
+const FRAG_RADIUS = 5000;
+const FRAG_DAMAGE = 130;
+export const CHARGE_FUSE = 6 * TICK_HZ;
+const PLANT_TICKS = 2 * TICK_HZ;
+export const BREACH_POWER = 4;
+export const SMOKE_RADIUS = 5000;
+export const SMOKE_TICKS = 45 * TICK_HZ;
+const SMOKE_GROW = 3 * TICK_HZ;
+
+/** Charges, grenades and smoke in flight or burning: kind, x, y, z, ticks left, owner. */
+export const THING_FIELDS = 6;
+export const THING_FRAG = 1;
+export const THING_SMOKE_FLYING = 2;
+export const THING_CHARGE = 3;
+/** Smoke clouds: x, y, z, ticks left. */
+export const SMOKE_FIELDS = 4;
+
 export interface Command {
   type: number;
   men: number[];
@@ -114,6 +161,8 @@ export interface Command {
   level: number;
   pace: number;
   power?: number;
+  /** height of the point (mm), for suppressing a window */
+  y?: number;
   /** who sent it and its number, for measuring order delay; the simulation ignores both */
   seat?: number;
   seq?: number;
@@ -155,6 +204,16 @@ export interface World {
   suppress: Int16Array;
   /** ticks left standing up after firing: a man who shoots shows himself */
   exposed: Int16Array;
+  /** the order he is carrying out (ORDER_*), its point and its timer */
+  order: Uint8Array;
+  orderX: Int32Array;
+  orderY: Int32Array;
+  orderZ: Int32Array;
+  orderTicks: Int16Array;
+  /** where he set out from, for the man who plants a breaching charge */
+  homeNode: Int32Array;
+  things: number[];
+  smoke: number[];
   /** rounds left in the weapon; `ammo` is everything he carries, this magazine included */
   mag: Int16Array;
   /** ticks left changing magazines */
@@ -213,6 +272,14 @@ export function createWorld(seed: number): World {
     ammo: new Int16Array(MAX_MEN),
     suppress: new Int16Array(MAX_MEN),
     exposed: new Int16Array(MAX_MEN),
+    order: new Uint8Array(MAX_MEN),
+    orderX: new Int32Array(MAX_MEN),
+    orderY: new Int32Array(MAX_MEN),
+    orderZ: new Int32Array(MAX_MEN),
+    orderTicks: new Int16Array(MAX_MEN),
+    homeNode: new Int32Array(MAX_MEN).fill(-1),
+    things: [],
+    smoke: [],
     mag: new Int16Array(MAX_MEN),
     reload: new Int16Array(MAX_MEN),
     morale: new Int16Array(MAX_MEN),
@@ -264,20 +331,127 @@ function applyCommand(w: World, c: Command): void {
     detonate(w, c.x, c.level * STOREY + 1000, c.z, Math.max(1, Math.min(BLAST_MAX, c.power ?? 4)));
     return;
   }
-  if (c.type !== CMD_MOVE) return;
-  // Spread the men over a small grid around the point so they do not stack.
-  c.men.forEach((m, k) => {
-    if (m < 0 || m >= w.count || w.state[m] !== STATE_OK || w.broken[m]) return;
+  const able = (m: number) =>
+    m >= 0 &&
+    m < w.count &&
+    w.state[m] === STATE_OK &&
+    (!w.broken[m] || c.type === CMD_FALLBACK || c.type === CMD_HOLD);
+  const men = c.men.filter(able);
+  // Spread offsets go by each man's place in the order as given, dead or alive.
+  const spread = c.men.map((m) => (able(m) ? m : -1));
+  if (men.length === 0) return;
+  for (const m of men) {
     w.aid[m] = -1;
     w.aidTicks[m] = 0;
+    w.order[m] = ORDER_NONE;
+    w.orderTicks[m] = 0;
+  }
+  const y = c.y ?? c.level * STOREY + 1000;
+  switch (c.type) {
+    case CMD_MOVE:
+      sendTo(w, spread, c.x, c.z, c.level, c.pace, ORDER_NONE);
+      return;
+    case CMD_ASSAULT:
+      sendTo(w, spread, c.x, c.z, c.level, PACE_RUN, ORDER_ASSAULT);
+      return;
+    case CMD_FALLBACK:
+      for (const m of men) {
+        w.broken[m] = 0;
+        w.morale[m] = Math.max(w.morale[m], MORALE_BREAK);
+      }
+      sendTo(w, spread, c.x, c.z, c.level, PACE_RUN, ORDER_FALLBACK);
+      return;
+    case CMD_ROOF: {
+      const b = buildingAt(w, c.x, c.z);
+      if (b < 0) return;
+      sendTo(w, spread, c.x, c.z, w.block.buildings[b].floors, PACE_RUN, ORDER_NONE);
+      return;
+    }
+    case CMD_HOLD:
+      for (const m of men) {
+        w.pathLen[m] = 0;
+        w.pathAt[m] = 0;
+        w.wantPath[m] = 0;
+        w.goal[m] = -1;
+        w.order[m] = ORDER_HOLD;
+      }
+      return;
+    case CMD_SUPPRESS:
+      for (const m of men) {
+        w.order[m] = ORDER_SUPPRESS;
+        w.orderX[m] = c.x;
+        w.orderY[m] = y;
+        w.orderZ[m] = c.z;
+        w.orderTicks[m] = SUPPRESS_TICKS;
+      }
+      return;
+    case CMD_CLEAR:
+      sendTo(w, spread, c.x, c.z, c.level, PACE_RUN, ORDER_CLEAR);
+      // The first man carries the grenade: he throws it once he is close with a clear line.
+      w.orderTicks[men[0]] = 1;
+      return;
+    case CMD_SMOKE: {
+      const m = men[0];
+      if (dist3(w.x[m] - c.x, w.y[m] - y, w.z[m] - c.z) > THROW_RANGE) return;
+      w.things.push(THING_SMOKE_FLYING, c.x, c.level * STOREY + 200, c.z, GRENADE_FLIGHT, m);
+      w.exposed[m] = 20;
+      return;
+    }
+    case CMD_BREACH: {
+      let m = men[0];
+      for (const k of men) if (w.role[k] === ROLE_AT) m = k;
+      const goal = nearestWalkable(w.nav, c.x, c.z, c.level, 4);
+      if (goal < 0) return;
+      w.order[m] = ORDER_BREACH;
+      w.orderX[m] = c.x;
+      w.orderY[m] = c.level * STOREY + 1000;
+      w.orderZ[m] = c.z;
+      w.orderTicks[m] = 0;
+      w.homeNode[m] = w.node[m];
+      w.goal[m] = goal;
+      w.pace[m] = PACE_RUN;
+      w.wantPath[m] = 1;
+      return;
+    }
+  }
+}
+
+function dist3(dx: number, dy: number, dz: number): number {
+  return isqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** Send men to a point, spread over a small grid around it so they do not stack (-1: skip,
+ * but keep his place in the grid). */
+function sendTo(
+  w: World,
+  men: number[],
+  x: number,
+  z: number,
+  level: number,
+  pace: number,
+  order: number,
+): void {
+  men.forEach((m, k) => {
+    if (m < 0) return;
     const ox = ((k % 3) - 1) * 1500;
     const oz = (Math.trunc(k / 3) - 1) * 1500;
-    const goal = nearestWalkable(w.nav, c.x + ox, c.z + oz, c.level, 8);
+    const goal = nearestWalkable(w.nav, x + ox, z + oz, level, 8);
     if (goal < 0) return;
     w.goal[m] = goal;
-    w.pace[m] = c.pace;
+    w.pace[m] = pace;
     w.wantPath[m] = 1;
+    w.order[m] = order;
+    w.orderX[m] = x;
+    w.orderY[m] = level * STOREY + 1000;
+    w.orderZ[m] = z;
   });
+}
+
+/** The building whose footprint holds (x, z), or -1. */
+export function buildingAt(w: World, x: number, z: number): number {
+  for (const b of w.block.buildings)
+    if (x >= b.x0 && x < b.x1 && z >= b.z0 && z < b.z1) return b.id;
+  return -1;
 }
 
 function planPaths(w: World): void {
@@ -308,6 +482,7 @@ function move(w: World, i: number): void {
   if (pinned) speed = CRAWL;
   else if (
     (w.suppress[i] >= SUPPRESS_CROUCH || w.morale[i] < MORALE_SHAKEN) &&
+    w.order[i] !== ORDER_FALLBACK &&
     speed > SPEED[PACE_SNEAK]
   )
     speed = SPEED[PACE_SNEAK];
@@ -372,10 +547,50 @@ export function canSee(w: World, i: number, j: number, peek = false): boolean {
   const dz = w.z[j] - sz;
   const d = isqrt(dx * dx + dy * dy + dz * dz);
   if (d === 0) return true;
+  if (smokeBlocks(w, sx, sy, sz, dx, dy, dz, d)) return false;
   const ux = Math.trunc((dx * DIR_ONE) / d);
   const uy = Math.trunc((dy * DIR_ONE) / d);
   const uz = Math.trunc((dz * DIR_ONE) / d);
   return march(w.vox, sx, sy, sz, ux, uy, uz, d, 0) >= d - RAY_STEP;
+}
+
+/** Current radius of smoke cloud k: it billows out over a few seconds and thins at the end. */
+export function smokeRadius(w: World, k: number): number {
+  const left = w.smoke[k * SMOKE_FIELDS + 3];
+  const age = SMOKE_TICKS - left;
+  const grow =
+    age < SMOKE_GROW ? Math.trunc((SMOKE_RADIUS * (age + 10)) / (SMOKE_GROW + 10)) : SMOKE_RADIUS;
+  return left < SMOKE_GROW ? Math.trunc((grow * left) / SMOKE_GROW) : grow;
+}
+
+/** Does any smoke cloud lie across the segment from s, d long along (dx, dy, dz)? */
+function smokeBlocks(
+  w: World,
+  sx: number,
+  sy: number,
+  sz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  d: number,
+): boolean {
+  const n = w.smoke.length / SMOKE_FIELDS;
+  for (let k = 0; k < n; k++) {
+    const o = k * SMOKE_FIELDS;
+    const r = smokeRadius(w, k);
+    const cx = w.smoke[o] - sx;
+    const cy = w.smoke[o + 1] - sy;
+    const cz = w.smoke[o + 2] - sz;
+    // Closest approach of the segment to the centre, in mm along it.
+    let t = Math.trunc((cx * dx + cy * dy + cz * dz) / d);
+    if (t < 0) t = 0;
+    if (t > d) t = d;
+    const px = Math.trunc((dx * t) / d) - cx;
+    const py = Math.trunc((dy * t) / d) - cy;
+    const pz = Math.trunc((dz * t) / d) - cz;
+    if (px * px + py * py + pz * pz < r * r) return true;
+  }
+  return false;
 }
 
 function scan(w: World, i: number): void {
@@ -415,15 +630,19 @@ function scan(w: World, i: number): void {
 
 function fire(w: World, i: number): void {
   const t = w.target[i];
+  shoot(w, i, w.x[t], w.y[t] + Math.trunc((BODY[w.posture[t]] * 2) / 3), w.z[t]);
+}
+
+/** One round from man i toward (tx, ty, tz). */
+function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
   const wp = WEAPON[w.role[i]];
   // Rise to fire over the cover, and stay exposed for a moment after.
   if (w.posture[i] === POSTURE_CROUCH && w.pathAt[i] >= w.pathLen[i]) w.posture[i] = POSTURE_STAND;
   w.exposed[i] = 30;
-  const [sx, sy, sz] = eyeToward(w, i, w.x[t], w.z[t]);
-  const ty = w.y[t] + Math.trunc((BODY[w.posture[t]] * 2) / 3);
-  let dx = w.x[t] - sx;
+  const [sx, sy, sz] = eyeToward(w, i, tx, tz);
+  let dx = tx - sx;
   let dy = ty - sy;
-  let dz = w.z[t] - sz;
+  let dz = tz - sz;
   const dist = isqrt(dx * dx + dy * dy + dz * dz);
   if (dist === 0) return;
   let spread = wp[3];
@@ -513,6 +732,130 @@ function detonate(w: World, x: number, y: number, z: number, power: number): voi
   }
 }
 
+/** A hand grenade: wounds men it can reach within FRAG_RADIUS, walls shelter them; pins
+ * everyone within twice that. Leaves the building alone. */
+function frag(w: World, x: number, y: number, z: number): void {
+  w.blasts.push(x, y, z, FRAG_RADIUS);
+  for (let i = 0; i < w.count; i++) {
+    if (w.state[i] === STATE_DEAD) continue;
+    const dx = w.x[i] - x;
+    const dy = w.y[i] + 600 - y;
+    const dz = w.z[i] - z;
+    const d = isqrt(dx * dx + dy * dy + dz * dz);
+    if (d < FRAG_RADIUS * 2) w.suppress[i] = Math.min(SUPPRESS_MAX, w.suppress[i] + 600);
+    if (d >= FRAG_RADIUS) continue;
+    if (d > 0) {
+      const ux = Math.trunc((dx * DIR_ONE) / d);
+      const uy = Math.trunc((dy * DIR_ONE) / d);
+      const uz = Math.trunc((dz * DIR_ONE) / d);
+      if (march(w.vox, x, y, z, ux, uy, uz, d, 0) < d - RAY_STEP) continue;
+    }
+    wound(w, i, Math.trunc((FRAG_DAMAGE * (FRAG_RADIUS - d)) / FRAG_RADIUS));
+  }
+}
+
+/** Grenades in flight, planted charges and smoke clouds count down. */
+function stepThings(w: World): void {
+  const t = w.things;
+  let out = 0;
+  const done: number[] = [];
+  for (let k = 0; k < t.length; k += THING_FIELDS) {
+    t[k + 4]--;
+    if (t[k + 4] > 0) {
+      for (let f = 0; f < THING_FIELDS; f++) t[out + f] = t[k + f];
+      out += THING_FIELDS;
+    } else for (let f = 0; f < THING_FIELDS; f++) done.push(t[k + f]);
+  }
+  t.length = out;
+  for (let k = 0; k < done.length; k += THING_FIELDS) {
+    const [kind, x, y, z, , owner] = done.slice(k, k + THING_FIELDS);
+    if (kind === THING_FRAG) {
+      frag(w, x, y, z);
+      // The rest of the room-clearing team goes in hard behind it.
+      for (let i = 0; i < w.count; i++)
+        if (w.order[i] === ORDER_CLEAR && w.team[i] === w.team[owner]) w.pace[i] = PACE_RUN;
+    } else if (kind === THING_SMOKE_FLYING) w.smoke.push(x, y + 1500, z, SMOKE_TICKS);
+    else if (kind === THING_CHARGE) detonate(w, x, y, z, BREACH_POWER);
+  }
+  const s = w.smoke;
+  out = 0;
+  for (let k = 0; k < s.length; k += SMOKE_FIELDS) {
+    if (--s[k + 3] <= 0) continue;
+    for (let f = 0; f < SMOKE_FIELDS; f++) s[out + f] = s[k + f];
+    out += SMOKE_FIELDS;
+  }
+  s.length = out;
+}
+
+/** Carry out a man's order. Returns true when it keeps him from his own fire this tick. */
+function stepOrder(w: World, i: number): boolean {
+  const o = w.order[i];
+  const arrived = w.pathAt[i] >= w.pathLen[i] && !w.wantPath[i];
+  if (o === ORDER_ASSAULT || o === ORDER_FALLBACK) {
+    if (arrived) w.order[i] = ORDER_NONE;
+    return false;
+  }
+  if (o === ORDER_CLEAR) {
+    if (w.orderTicks[i] === 1) {
+      // The grenade man: close enough and a clear throw, and it goes in.
+      const tx = w.orderX[i];
+      const ty = w.orderY[i] - 700;
+      const tz = w.orderZ[i];
+      const dx = tx - w.x[i];
+      const dy = ty - (w.y[i] + EYE[w.posture[i]]);
+      const dz = tz - w.z[i];
+      const d = dist3(dx, dy, dz);
+      if (d <= 12000 && d > 0) {
+        const sy = w.y[i] + EYE[w.posture[i]];
+        const ux = Math.trunc((dx * DIR_ONE) / d);
+        const uy = Math.trunc((dy * DIR_ONE) / d);
+        const uz = Math.trunc((dz * DIR_ONE) / d);
+        if (march(w.vox, w.x[i], sy, w.z[i], ux, uy, uz, d, 0) >= d - RAY_STEP) {
+          w.things.push(THING_FRAG, tx, ty, tz, GRENADE_FLIGHT, i);
+          w.orderTicks[i] = 0;
+          w.exposed[i] = 20;
+          w.cooldown[i] = Math.max(w.cooldown[i], GRENADE_FLIGHT);
+          return true;
+        }
+      }
+    }
+    if (arrived && w.orderTicks[i] === 0) w.order[i] = ORDER_NONE;
+    return false;
+  }
+  if (o === ORDER_SUPPRESS) {
+    if (--w.orderTicks[i] <= 0) {
+      w.order[i] = ORDER_NONE;
+      return false;
+    }
+    if (w.reload[i] > 0 || w.cooldown[i] > 0 || w.mag[i] <= 0) return false;
+    if (w.suppress[i] >= SUPPRESS_PINNED) return true;
+    shoot(w, i, w.orderX[i], w.orderY[i], w.orderZ[i]);
+    return true;
+  }
+  if (o === ORDER_BREACH) {
+    if (!arrived) return true;
+    const dx = w.orderX[i] - w.x[i];
+    const dz = w.orderZ[i] - w.z[i];
+    if (w.orderTicks[i] === 0 && dx * dx + dz * dz > 3000 * 3000) {
+      w.order[i] = ORDER_NONE; // could not get to the wall
+      return false;
+    }
+    w.posture[i] = POSTURE_CROUCH;
+    if (dx !== 0 || dz !== 0) w.heading[i] = iatan2(dz, dx);
+    if (++w.orderTicks[i] < PLANT_TICKS) return true;
+    w.things.push(THING_CHARGE, w.orderX[i], w.orderY[i], w.orderZ[i], CHARGE_FUSE, i);
+    w.order[i] = ORDER_NONE;
+    w.orderTicks[i] = 0;
+    if (w.homeNode[i] >= 0) {
+      w.goal[i] = w.homeNode[i];
+      w.pace[i] = PACE_RUN;
+      w.wantPath[i] = 1;
+    }
+    return true;
+  }
+  return false;
+}
+
 function wound(w: World, i: number, dmg: number): void {
   if (dmg <= 0 || w.state[i] === STATE_DEAD) return;
   w.health[i] -= dmg;
@@ -554,7 +897,7 @@ function moraleStep(w: World, i: number): void {
   if (w.health[i] < HEALTH_WALKING && m > MORALE_SHAKEN + 100) m = MORALE_SHAKEN + 100;
   m = Math.max(0, Math.min(MORALE_MAX, m));
   w.morale[i] = m;
-  if (!w.broken[i] && m < MORALE_BREAK) {
+  if (!w.broken[i] && m < MORALE_BREAK && w.order[i] !== ORDER_FALLBACK) {
     w.broken[i] = 1;
     w.pathLen[i] = 0;
     w.pathAt[i] = 0;
@@ -714,6 +1057,7 @@ export function step(w: World, cmds: Command[] = []): void {
   w.shots.length = 0;
   w.blasts.length = 0;
   stepStructure(w.block, w.st);
+  stepThings(w);
   for (const c of cmds) applyCommand(w, c);
   settle(w);
   bleedAndCall(w);
@@ -725,7 +1069,11 @@ export function step(w: World, cmds: Command[] = []): void {
     if (w.suppress[i] > 0) w.suppress[i] = Math.max(0, w.suppress[i] - SUPPRESS_DECAY);
     if (giveAid(w, i)) continue;
     if (w.broken[i]) continue;
-    if ((w.tick + i) % 10 === 0) scan(w, i);
+    if (w.order[i] !== ORDER_NONE && stepOrder(w, i)) {
+      if (w.cooldown[i] > 0) w.cooldown[i]--;
+      continue;
+    }
+    if ((w.tick + i) % (w.order[i] === ORDER_CLEAR ? 2 : 10) === 0) scan(w, i);
     if (w.reload[i] > 0) {
       if (--w.reload[i] === 0) w.mag[i] = Math.min(w.ammo[i], WEAPON[w.role[i]][7]);
       continue;
@@ -737,7 +1085,13 @@ export function step(w: World, cmds: Command[] = []): void {
     const t = w.target[i];
     if (t < 0 || w.state[t] !== STATE_OK || w.mag[i] <= 0) continue;
     if (w.suppress[i] >= SUPPRESS_PINNED) continue;
-    if (w.pace[i] === PACE_RUN && w.pathAt[i] < w.pathLen[i]) continue;
+    if (
+      w.pace[i] === PACE_RUN &&
+      w.pathAt[i] < w.pathLen[i] &&
+      w.order[i] !== ORDER_ASSAULT &&
+      w.order[i] !== ORDER_CLEAR
+    )
+      continue;
     fire(w, i);
   }
   w.tick++;
@@ -770,6 +1124,11 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.treated, n);
   h = hashArray(h, w.aid, n);
   h = hashArray(h, w.aidTicks, n);
+  h = hashArray(h, w.order, n);
+  h = hashArray(h, w.orderTicks, n);
+  h = hashInt(h, w.things.length);
+  for (const v of w.things) h = hashInt(h, v);
+  for (const v of w.smoke) h = hashInt(h, v);
   // The damage state is large and rarely changes: rehash it only when it has.
   const st = w.st;
   if (st.hashedVersion !== st.version) {

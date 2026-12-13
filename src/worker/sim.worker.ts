@@ -5,6 +5,10 @@ import {
   createWorld,
   hashWorld,
   moraleState,
+  SMOKE_FIELDS,
+  smokeRadius,
+  THING_FIELDS,
+  TICK_HZ,
   SHOT_FIELDS,
   step,
   TICK_MS,
@@ -57,6 +61,7 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
       (w.ammo[i] <= 0 ? FLAG_DRY : 0);
     info[o + 6] = moraleState(w, i);
     info[o + 7] = Math.max(0, w.health[i]);
+    info[o + 8] = w.order[i];
     suppress[i] = w.suppress[i];
   }
   const shotCount = w.shots.length / SHOT_FIELDS;
@@ -71,6 +76,21 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     shots[s * 7 + 6] = w.shots[s * SHOT_FIELDS + 7] >= 0 ? 1 : 0;
   }
   const blasts = Float32Array.from(w.blasts, (v) => v / 1000);
+  const things = new Float32Array((w.things.length / THING_FIELDS) * 5);
+  for (let k = 0, o = 0; k < w.things.length; k += THING_FIELDS, o += 5) {
+    things[o] = w.things[k];
+    things[o + 1] = w.things[k + 1] / 1000;
+    things[o + 2] = w.things[k + 2] / 1000;
+    things[o + 3] = w.things[k + 3] / 1000;
+    things[o + 4] = w.things[k + 4] / TICK_HZ;
+  }
+  const smoke = new Float32Array(w.smoke.length);
+  for (let k = 0; k < w.smoke.length; k += SMOKE_FIELDS) {
+    smoke[k] = w.smoke[k] / 1000;
+    smoke[k + 1] = w.smoke[k + 1] / 1000;
+    smoke[k + 2] = w.smoke[k + 2] / 1000;
+    smoke[k + 3] = smokeRadius(w, k / SMOKE_FIELDS) / 1000;
+  }
   const debris = Int32Array.from(w.st.events);
   const transfer: Transferable[] = [];
   let structure: Snapshot['structure'];
@@ -98,6 +118,8 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     cmds,
     behind: frames.length,
     blasts,
+    things,
+    smoke,
     debris,
     structure,
   };
@@ -108,6 +130,8 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     suppress.buffer,
     shots.buffer,
     blasts.buffer,
+    things.buffer,
+    smoke.buffer,
     debris.buffer,
     ...transfer,
   ]);
