@@ -10,6 +10,11 @@ import { createBlock } from '../sim/block';
 import { buildBlockView } from './blockview';
 import { setupLook } from './look';
 import { createMenView } from './men';
+import { createDebris } from './debris';
+import { createFx } from './fx';
+import { WALL } from '../sim/block';
+import type { Damage } from '../sim/pieces';
+import { createMeasure } from './measure';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
@@ -18,7 +23,7 @@ async function start(): Promise<void> {
   const renderer = new THREE.WebGPURenderer({
     antialias: false,
     forceWebGL,
-    trackTimestamp: params.has('bench'),
+    trackTimestamp: params.has('bench') || params.has('measure'),
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -56,6 +61,15 @@ async function start(): Promise<void> {
 
   const menView = createMenView();
   scene.add(menView.group);
+  const debris = createDebris(block);
+  scene.add(debris.mesh);
+  const fx = createFx();
+  scene.add(fx.group);
+  const rubbleNx = Math.trunc((block.maxX - block.minX) / 1000);
+  let damage: Damage | null = null;
+  let rebuildMs = 0;
+  // ?measure: frame times while the demonstration charges bring three buildings down.
+  const measure = params.has('measure') ? createMeasure(renderer, backend) : null;
 
   let snap: Snapshot | null = null;
   let prev: Snapshot | null = null;
@@ -64,6 +78,28 @@ async function start(): Promise<void> {
     prev = snap;
     snap = next;
     receivedAt = performance.now();
+    // Destruction arrives with the tick it happened on; nothing here may be missed.
+    if (next.structure) {
+      const t0 = performance.now();
+      damage = { ...next.structure, rubbleNx };
+      view.update(damage);
+      debris.structure(damage);
+      rebuildMs = Math.max(rebuildMs, performance.now() - t0);
+    }
+    for (let k = 0; k < next.blasts.length; k += 4)
+      fx.blast(next.blasts[k], next.blasts[k + 1], next.blasts[k + 2], next.blasts[k + 3]);
+    for (let k = 0; damage && k < next.debris.length; k += 3) {
+      const [kind, part, state] = [next.debris[k], next.debris[k + 1], next.debris[k + 2]];
+      debris.part(kind, part, state, damage);
+      if (part % 3 !== 0) continue; // a puff for every third part is cloud enough
+      if (kind === 0) {
+        const p = block.panels[part];
+        fx.dust((p.ax + p.bx) / 2000, (p.y0 + 1500) / 1000, (p.az + p.bz) / 2000, 2.2);
+      } else {
+        const sl = block.slabs[part];
+        fx.dust((sl.x0 + sl.x1) / 2000, sl.y / 1000 - WALL / 1000, (sl.z0 + sl.z1) / 2000, 2.6);
+      }
+    }
   });
   (window as unknown as { __session: unknown }).__session = session; // for tools/coopcheck.mjs
   const orders = setupOrders(
@@ -92,10 +128,18 @@ async function start(): Promise<void> {
   }
 
   renderer.setAnimationLoop(() => {
+    const frameStart = performance.now();
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
     orders.tick(performance.now());
+    view.tick(performance.now());
+    debris.tick(performance.now());
+    fx.tick(performance.now());
     look.render();
+    if (measure && snap) {
+      measure.frame(snap.tick, frameStart, performance.now(), debris.stats(), rebuildMs);
+      rebuildMs = 0;
+    }
     frames++;
     const now = performance.now();
     if (now - last >= 500) {

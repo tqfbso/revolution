@@ -24,3 +24,18 @@ Fabio left the five open questions in VISION.md to their written defaults: the p
 commands the Rebels' NATO-advised platoon first, single player has a tactical pause, the
 camera goes from a high command view down to about ten metres behind a man, and missions
 are standalone battles first. Country and city names stay placeholders until he names them.
+
+## 004 Destruction is a masonry support model in the simulation, debris is cosmetic
+
+Buildings are wall panels (a bay wide, a storey high) and slab cells (a bay square). A panel
+stands on the panel below it; a slab cell stands on a wall under one of its edges, or
+cantilevers one bay from a neighbour that does. Charges damage parts by distance; a panel
+at half strength is holed (a man-sized breach that still carries load), at none it is gone.
+Whatever loses support falls in waves four ticks apart, and a falling slab can break the
+one below. Fallen mass becomes rubble on the ground, a height per 1 m cell: it is cover
+and blocks sight in the voxels, and blocks the way above 1.3 m. All of it is integer and in
+the hash. The client breaks each fallen part into chunks with Rapier, which settle on the
+floors still standing; they are only the picture, so co-op players may see chunks land
+differently but never a different fight. Rapier loads on the first collapse (1.7 MB
+gzipped), and the content security policy allows WebAssembly to compile for it
+(`wasm-unsafe-eval`, which does not allow `eval`).

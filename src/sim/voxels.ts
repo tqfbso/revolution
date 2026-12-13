@@ -1,6 +1,6 @@
 // The block as a 3D grid of 0.5 m voxels holding a material each. Sight and bullets march
 // through it, so cover, windows and walls behave exactly as the pieces are drawn.
-import { MAT_AIR, RESIST, type Piece } from './pieces';
+import { MAT_AIR, RESIST, type BoxMm, type Piece } from './pieces';
 
 export const VOX = 500; // mm
 
@@ -56,6 +56,29 @@ export function stampPiece(v: Voxels, p: Piece, mat = p.mat): void {
         const idx = (j * v.nz + k) * v.nx + i;
         if (mat === MAT_AIR || RESIST[mat] >= RESIST[v.mat[idx]]) v.mat[idx] = mat;
       }
+}
+
+/** Clear the voxels in a box (grown by a voxel) and stamp again every piece that touches it. */
+export function refreshVoxels(v: Voxels, pieces: Piece[], b: BoxMm): void {
+  const i0 = Math.max(0, Math.floor((b.x0 - v.minX) / VOX) - 1);
+  const i1 = Math.min(v.nx - 1, Math.floor((b.x1 - v.minX) / VOX) + 1);
+  const j0 = Math.max(0, Math.floor(b.y0 / VOX) - 1);
+  const j1 = Math.min(v.ny - 1, Math.floor(b.y1 / VOX) + 1);
+  const k0 = Math.max(0, Math.floor((b.z0 - v.minZ) / VOX) - 1);
+  const k1 = Math.min(v.nz - 1, Math.floor((b.z1 - v.minZ) / VOX) + 1);
+  for (let j = j0; j <= j1; j++)
+    for (let k = k0; k <= k1; k++)
+      v.mat.fill(MAT_AIR, (j * v.nz + k) * v.nx + i0, (j * v.nz + k) * v.nx + i1 + 1);
+  const x0 = v.minX + i0 * VOX;
+  const x1 = v.minX + (i1 + 1) * VOX;
+  const z0 = v.minZ + k0 * VOX;
+  const z1 = v.minZ + (k1 + 1) * VOX;
+  const y0 = j0 * VOX;
+  const y1 = (j1 + 1) * VOX;
+  for (const p of pieces) {
+    if (p.x1 < x0 || p.x0 > x1 || p.z1 < z0 || p.z0 > z1 || p.y1 < y0 || p.y0 > y1) continue;
+    stampPiece(v, p);
+  }
 }
 
 export const RAY_STEP = 250; // mm per march step: half a voxel

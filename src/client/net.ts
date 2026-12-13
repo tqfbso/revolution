@@ -8,7 +8,7 @@
 // Browsers talk directly over WebRTC, found through the free public PeerJS broker (which
 // also relays when a direct connection is blocked); nothing of ours runs on a server.
 // `?net=local` uses a BroadcastChannel between tabs of one browser instead, for tests.
-import { CMD_MOVE, type Command } from '../sim/world';
+import { BLAST_MAX, CMD_BLAST, CMD_MOVE, type Command } from '../sim/world';
 
 export interface Frame {
   tick: number;
@@ -31,6 +31,15 @@ const isInt = (v: unknown, lo: number, hi: number): v is number =>
 export function validCommand(c: unknown, allowed: (m: number) => boolean): c is Command {
   if (typeof c !== 'object' || c === null) return false;
   const k = c as Record<string, unknown>;
+  if (k.type === CMD_BLAST)
+    return (
+      Array.isArray(k.men) &&
+      k.men.length === 0 &&
+      isInt(k.x, -1e6, 1e6) &&
+      isInt(k.z, -1e6, 1e6) &&
+      isInt(k.level, 0, 8) &&
+      isInt(k.power, 1, BLAST_MAX)
+    );
   if (k.type !== CMD_MOVE) return false;
   if (
     !Array.isArray(k.men) ||

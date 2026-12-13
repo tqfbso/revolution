@@ -3,7 +3,7 @@
 // in integers, so every machine finds the same route.
 import { BAY, STOREY, type Block } from './block';
 import { MM } from './fixed';
-import type { Piece } from './pieces';
+import { KIND_RUBBLE, PART_GONE, type Damage, type Piece } from './pieces';
 
 export const CELL = MM; // 1 m
 export const LEVELS = 6; // ground plus five storeys or roofs
@@ -78,31 +78,73 @@ export function buildNav(block: Block, pieces: Piece[]): Nav {
     heap: new Int32Array(size),
     heapF: new Int32Array(size),
   };
-  // Floors: the ground everywhere, then each slab cell at its level.
-  for (let i = 0; i < nx * nz; i++) n.walk[i] = 1;
-  for (const s of block.slabs) {
-    if (s.stair || s.floor === 0 || s.floor >= LEVELS) continue;
-    for (let x = s.x0; x < s.x1; x += CELL)
-      for (let z = s.z0; z < s.z1; z += CELL) {
+  refreshNav(n, block, pieces, undefined, 0, nx - 1, 0, nz - 1);
+  return n;
+}
+
+/** Rubble lower than this is climbed over; higher blocks the cell. */
+export const RUBBLE_CLIMB = 1300;
+
+/**
+ * Recompute which cells are walkable in a rectangle of cells (inclusive), on every level,
+ * from the pieces as they now stand, then relink the stair portals. Used once for the whole
+ * map and again for the area around anything that is destroyed.
+ */
+export function refreshNav(
+  n: Nav,
+  block: Block,
+  pieces: Piece[],
+  dmg: Damage | undefined,
+  i0: number,
+  i1: number,
+  k0: number,
+  k1: number,
+): void {
+  i0 = Math.max(0, i0);
+  k0 = Math.max(0, k0);
+  i1 = Math.min(n.nx - 1, i1);
+  k1 = Math.min(n.nz - 1, k1);
+  const x0 = n.minX + i0 * CELL;
+  const z0 = n.minZ + k0 * CELL;
+  const x1 = n.minX + (i1 + 1) * CELL;
+  const z1 = n.minZ + (k1 + 1) * CELL;
+  // Floors: the ground everywhere, then each standing slab cell at its level.
+  for (let level = 0; level < LEVELS; level++)
+    for (let k = k0; k <= k1; k++)
+      for (let i = i0; i <= i1; i++) n.walk[nodeIndex(n, level, i, k)] = level === 0 ? 1 : 0;
+  block.slabs.forEach((s, idx) => {
+    if (s.stair || s.floor === 0 || s.floor >= LEVELS) return;
+    if (dmg && dmg.slab[idx] === PART_GONE) return;
+    if (s.x1 <= x0 || s.x0 >= x1 || s.z1 <= z0 || s.z0 >= z1) return;
+    for (let x = Math.max(s.x0, x0); x < Math.min(s.x1, x1); x += CELL)
+      for (let z = Math.max(s.z0, z0); z < Math.min(s.z1, z1); z += CELL) {
         const node = nodeOf(n, x, z, s.floor);
         if (node >= 0) n.walk[node] = 1;
       }
-  }
-  // Anything solid in the body band of a level blocks the cells it overlaps.
+  });
+  // Anything solid in the body band of a level blocks the cells it overlaps; rubble only
+  // where the heap is too high to climb.
   for (const p of pieces) {
+    if (p.x1 <= x0 || p.x0 >= x1 || p.z1 <= z0 || p.z0 >= z1) continue;
     for (let level = 0; level < LEVELS; level++) {
       const lo = level * STOREY + BAND_LO;
       const hi = level * STOREY + BAND_HI;
       if (p.y1 <= lo || p.y0 >= hi) continue;
-      const i0 = Math.max(0, Math.floor((p.x0 - n.minX) / CELL));
-      const i1 = Math.min(nx - 1, Math.ceil((p.x1 - n.minX) / CELL) - 1);
-      const k0 = Math.max(0, Math.floor((p.z0 - n.minZ) / CELL));
-      const k1 = Math.min(nz - 1, Math.ceil((p.z1 - n.minZ) / CELL) - 1);
-      for (let k = k0; k <= k1; k++)
-        for (let i = i0; i <= i1; i++) n.walk[nodeIndex(n, level, i, k)] = 0;
+      if (p.kind === KIND_RUBBLE && p.y1 - level * STOREY <= RUBBLE_CLIMB) continue;
+      const a0 = Math.max(i0, Math.floor((p.x0 - n.minX) / CELL));
+      const a1 = Math.min(i1, Math.ceil((p.x1 - n.minX) / CELL) - 1);
+      const b0 = Math.max(k0, Math.floor((p.z0 - n.minZ) / CELL));
+      const b1 = Math.min(k1, Math.ceil((p.z1 - n.minZ) / CELL) - 1);
+      for (let k = b0; k <= b1; k++)
+        for (let i = a0; i <= a1; i++) n.walk[nodeIndex(n, level, i, k)] = 0;
     }
   }
-  // Stair portals: from the cell before the foot of each flight to the cell past its top.
+  linkStairs(n, block);
+}
+
+/** Stair portals: from the cell before the foot of each flight to the cell past its top. */
+function linkStairs(n: Nav, block: Block): void {
+  for (let i = 0; i < n.portalFrom.length; i++) n.portalOf[n.portalFrom[i]] = -1;
   const from: number[] = [];
   const to: number[] = [];
   for (const b of block.buildings) {
@@ -120,7 +162,6 @@ export function buildNav(block: Block, pieces: Piece[]): Nav {
   n.portalFrom = Int32Array.from(from);
   n.portalTo = Int32Array.from(to);
   for (let i = from.length - 1; i >= 0; i--) n.portalOf[from[i]] = i;
-  return n;
 }
 
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];

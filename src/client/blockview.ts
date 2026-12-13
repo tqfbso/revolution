@@ -14,12 +14,7 @@ import {
   step,
 } from 'three/tsl';
 import {
-  BAY,
-  PANEL_DOOR,
-  PANEL_OPEN,
-  PANEL_SOLID,
   PANEL_WINDOW,
-  PARAPET,
   PROP_BARRIER,
   PROP_BENCH,
   PROP_BIN,
@@ -29,13 +24,24 @@ import {
   PROP_RUBBLE,
   PROP_SANDBAG,
   PROP_TREE,
-  SLAB,
-  STOREY,
-  WALL,
   type Block,
   type Panel,
 } from '../sim/block';
-import { boxMesh, type Box } from './boxes';
+import {
+  blockPieces,
+  KIND_ROOF,
+  KIND_SLAB,
+  KIND_STAIR,
+  panelPieces,
+  parapetBox,
+  PART_GONE,
+  PART_INTACT,
+  type BoxMm,
+  type Damage,
+  type Piece,
+} from '../sim/pieces';
+import { boxMesh, fillBoxes, type Box } from './boxes';
+import { createRubbleView } from './rubble';
 
 const M = 1 / 1000; // millimetres to metres
 
@@ -58,78 +64,54 @@ function material(
 
 const BUILDING_TINTS = [0xd8d0c2, 0xc9c3b6, 0xbfb6a6, 0xd2c8b8, 0xb8b2a8, 0xcfc7b4];
 
-function panelBoxes(p: Panel, tint: number, part: number, out: Box[]): void {
-  const t = WALL / 2;
-  const alongX = p.az === p.bz;
-  const a = alongX ? Math.min(p.ax, p.bx) : Math.min(p.az, p.bz);
-  const b = alongX ? Math.max(p.ax, p.bx) : Math.max(p.az, p.bz);
-  const c = alongX ? p.az : p.ax;
-  const push = (u0: number, u1: number, y0: number, y1: number) => {
-    if (u1 <= u0 || y1 <= y0) return;
-    out.push(
-      alongX
-        ? {
-            x0: u0 * M,
-            x1: u1 * M,
-            y0: y0 * M,
-            y1: y1 * M,
-            z0: (c - t) * M,
-            z1: (c + t) * M,
-            tint,
-            part,
-          }
-        : {
-            x0: (c - t) * M,
-            x1: (c + t) * M,
-            y0: y0 * M,
-            y1: y1 * M,
-            z0: u0 * M,
-            z1: u1 * M,
-            tint,
-            part,
-          },
-    );
+/** A sim piece (mm) as a render box (m). */
+function toBox(p: BoxMm, tint: number, part: number): Box {
+  return {
+    x0: p.x0 * M,
+    x1: p.x1 * M,
+    y0: p.y0 * M,
+    y1: p.y1 * M,
+    z0: p.z0 * M,
+    z1: p.z1 * M,
+    tint,
+    part,
   };
-  const y0 = p.y0;
-  const y1 = p.y1 - SLAB;
-  if (p.kind === PANEL_SOLID) {
-    push(a, b, y0, y1);
-  } else if (p.kind === PANEL_WINDOW) {
-    const pier = (b - a - 1600) / 2;
-    push(a, b, y0, y0 + 900); // sill wall
-    push(a, b, y0 + 2200, y1); // lintel
-    push(a, a + pier, y0 + 900, y0 + 2200);
-    push(b - pier, b, y0 + 900, y0 + 2200);
-  } else if (p.kind === PANEL_DOOR || p.kind === PANEL_OPEN) {
-    const pier = (b - a - 1100) / 2;
-    push(a, a + pier, y0, y0 + 2200);
-    push(b - pier, b, y0, y0 + 2200);
-    push(a, b, y0 + 2200, y1);
-  }
 }
 
-export interface BlockView {
-  group: THREE.Group;
-  /** instanced meshes by layer, so destruction can hide parts later */
-  layers: Record<string, THREE.InstancedMesh>;
-  stats: { boxes: number; props: number };
-}
+type Layers = Record<'exterior' | 'interior' | 'slabs' | 'roofs' | 'stairs' | 'frames', Box[]>;
 
-export function buildBlockView(block: Block): BlockView {
-  const group = new THREE.Group();
-  const layers: Record<string, THREE.InstancedMesh> = {};
-
-  const exterior: Box[] = [];
-  const interior: Box[] = [];
-  const slabs: Box[] = [];
-  const roofs: Box[] = [];
-  const stairs: Box[] = [];
-  const frames: Box[] = [];
-
+/** Every structural box of the block as it now stands, by render layer. */
+function collect(block: Block, dmg?: Damage): Layers {
+  const L: Layers = { exterior: [], interior: [], slabs: [], roofs: [], stairs: [], frames: [] };
+  const top = (p: Panel) => p.floor === block.buildings[p.building].floors - 1;
+  const pieces: Piece[] = [];
   block.panels.forEach((p, idx) => {
+    const state = dmg ? dmg.panel[idx] : PART_INTACT;
+    if (state === PART_GONE) return;
     const tint = p.side < 0 ? 0xe4e0d8 : BUILDING_TINTS[p.building % BUILDING_TINTS.length];
-    panelBoxes(p, tint, idx, p.side < 0 ? interior : exterior);
-    if (p.kind === PANEL_WINDOW && p.side >= 0) {
+    pieces.length = 0;
+    panelPieces(p, idx, pieces, state);
+    for (const q of pieces) (p.side < 0 ? L.interior : L.exterior).push(toBox(q, tint, idx));
+    if (p.side >= 0 && top(p)) {
+      // Parapet and its coping, which fall with the wall under them.
+      const par = parapetBox(p);
+      L.exterior.push(toBox(par, tint, idx));
+      L.frames.push(
+        toBox(
+          {
+            x0: par.x0 - 40,
+            x1: par.x1 + 40,
+            y0: par.y1,
+            y1: par.y1 + 60,
+            z0: par.z0 - 40,
+            z1: par.z1 + 40,
+          },
+          0xd0d0d0,
+          idx,
+        ),
+      );
+    }
+    if (p.kind === PANEL_WINDOW && p.side >= 0 && state === PART_INTACT) {
       // A thin dark frame inside the opening keeps windows readable from afar.
       const alongX = p.az === p.bz;
       const a = alongX ? Math.min(p.ax, p.bx) : Math.min(p.az, p.bz);
@@ -138,119 +120,62 @@ export function buildBlockView(block: Block): BlockView {
       const mid = (a + b) / 2;
       const y = p.y0;
       const fr = (u0: number, u1: number, v0: number, v1: number) =>
-        frames.push(
-          alongX
-            ? {
-                x0: u0 * M,
-                x1: u1 * M,
-                y0: v0 * M,
-                y1: v1 * M,
-                z0: (c - 40) * M,
-                z1: (c + 40) * M,
-                tint: 0xffffff,
-                part: idx,
-              }
-            : {
-                x0: (c - 40) * M,
-                x1: (c + 40) * M,
-                y0: v0 * M,
-                y1: v1 * M,
-                z0: u0 * M,
-                z1: u1 * M,
-                tint: 0xffffff,
-                part: idx,
-              },
+        L.frames.push(
+          toBox(
+            alongX
+              ? { x0: u0, x1: u1, y0: v0, y1: v1, z0: c - 40, z1: c + 40 }
+              : { x0: c - 40, x1: c + 40, y0: v0, y1: v1, z0: u0, z1: u1 },
+            0xffffff,
+            idx,
+          ),
         );
       fr(mid - 800, mid + 800, y + 880, y + 960); // sill board
       fr(mid - 30, mid + 30, y + 900, y + 2200); // mullion
     }
   });
-
-  block.slabs.forEach((s, idx) => {
-    if (s.stair) return;
-    const bld = block.buildings[s.building];
-    const top = s.floor === bld.floors;
-    (top ? roofs : slabs).push({
-      x0: s.x0 * M,
-      x1: s.x1 * M,
-      y0: (s.y - SLAB) * M + (s.floor === 0 ? SLAB * M : 0),
-      y1: s.y * M + (s.floor === 0 ? 0.12 : 0),
-      z0: s.z0 * M,
-      z1: s.z1 * M,
-      tint: top ? 0x8d8a84 : 0xb9b4aa,
-      part: idx,
-    });
-  });
-
-  for (const bld of block.buildings) {
-    // Stairs: a straight flight of 16 steps in the stair cell, one per storey.
-    const sx0 = bld.x0 + bld.stairI * BAY + 300;
-    const sz0 = bld.z0 + bld.stairJ * BAY;
-    for (let f = 0; f < bld.floors; f++) {
-      const base = f * STOREY;
-      for (let k = 0; k < 16; k++) {
-        const rise = (STOREY * (k + 1)) / 16;
-        stairs.push({
-          x0: sx0 * M,
-          x1: (sx0 + 1200) * M,
-          y0: (base + rise - 190) * M,
-          y1: (base + rise) * M,
-          z0: (sz0 + (k * BAY) / 16) * M,
-          z1: (sz0 + ((k + 1) * BAY) / 16) * M,
-          tint: 0xa8a39a,
-          part: -1,
-        });
-      }
-    }
-    // Roof parapet.
-    const y = bld.floors * STOREY;
-    const t = WALL;
-    const tint = BUILDING_TINTS[bld.id % BUILDING_TINTS.length];
-    const par = (x0: number, z0: number, x1: number, z1: number) =>
-      exterior.push({
-        x0: x0 * M,
-        x1: x1 * M,
-        y0: y * M,
-        y1: (y + PARAPET) * M,
-        z0: z0 * M,
-        z1: z1 * M,
-        tint,
-        part: -1,
-      });
-    par(bld.x0, bld.z0, bld.x1, bld.z0 + t);
-    par(bld.x0, bld.z1 - t, bld.x1, bld.z1);
-    par(bld.x0, bld.z0, bld.x0 + t, bld.z1);
-    par(bld.x1 - t, bld.z0, bld.x1, bld.z1);
-    // Coping on the parapet and a plinth at street level.
-    const cope = (x0: number, z0: number, x1: number, z1: number) =>
-      frames.push({
-        x0: x0 * M,
-        x1: x1 * M,
-        y0: (y + PARAPET) * M,
-        y1: (y + PARAPET + 60) * M,
-        z0: z0 * M,
-        z1: z1 * M,
-        tint: 0xd0d0d0,
-        part: -1,
-      });
-    cope(bld.x0 - 40, bld.z0 - 40, bld.x1 + 40, bld.z0 + t + 40);
-    cope(bld.x0 - 40, bld.z1 - t - 40, bld.x1 + 40, bld.z1 + 40);
-    cope(bld.x0 - 40, bld.z0 - 40, bld.x0 + t + 40, bld.z1 + 40);
-    cope(bld.x1 - t - 40, bld.z0 - 40, bld.x1 + 40, bld.z1 + 40);
+  // Slabs and stairs straight from the simulation's pieces.
+  for (const q of blockPieces(block, dmg ? { ...dmg, rubble: new Int16Array(0) } : undefined)) {
+    if (q.kind === KIND_SLAB) L.slabs.push(toBox(q, 0xb9b4aa, q.part));
+    else if (q.kind === KIND_ROOF) L.roofs.push(toBox(q, 0x8d8a84, q.part));
+    else if (q.kind === KIND_STAIR) L.stairs.push(toBox(q, 0xa8a39a, q.part));
   }
+  return L;
+}
 
-  const add = (name: string, boxes: Box[], mat: THREE.Material) => {
-    const mesh = boxMesh(boxes, mat);
+export interface BlockView {
+  group: THREE.Group;
+  /** instanced meshes by layer */
+  layers: Record<string, THREE.InstancedMesh>;
+  stats: { boxes: number; props: number };
+  /** redraw the structure and the rubble for a new damage state */
+  update(dmg: Damage): void;
+  /** animate rubble settling */
+  tick(now: number): void;
+}
+
+export function buildBlockView(block: Block): BlockView {
+  const group = new THREE.Group();
+  const layers: Record<string, THREE.InstancedMesh> = {};
+  const mats: Record<keyof Layers, THREE.Material> = {
+    exterior: material(0xffffff, 0.92, 0.1),
+    interior: material(0xffffff, 0.95, 0.05),
+    slabs: material(0xffffff, 0.9, 0.08),
+    roofs: material(0xffffff, 0.85, 0.18, 0.5),
+    stairs: material(0xffffff, 0.88, 0.06),
+    frames: material(0x55524c, 0.7, 0.05),
+  };
+  const built = collect(block);
+  let boxes = 0;
+  for (const name of Object.keys(mats) as (keyof Layers)[]) {
+    // Room for breaches, which take more boxes than the walls they replace.
+    const mesh = boxMesh(built[name], mats[name], Math.ceil(built[name].length * 1.5) + 64);
     mesh.name = name;
     layers[name] = mesh;
     group.add(mesh);
-  };
-  add('exterior', exterior, material(0xffffff, 0.92, 0.1));
-  add('interior', interior, material(0xffffff, 0.95, 0.05));
-  add('slabs', slabs, material(0xffffff, 0.9, 0.08));
-  add('roofs', roofs, material(0xffffff, 0.85, 0.18, 0.5));
-  add('stairs', stairs, material(0xffffff, 0.88, 0.06));
-  add('frames', frames, material(0x55524c, 0.7, 0.05));
+    boxes += built[name].length;
+  }
+  const rubble = createRubbleView(block);
+  group.add(rubble.mesh);
 
   // Ground: road, pavement, courtyard, and the earth beyond.
   const groundMats = [
@@ -284,15 +209,24 @@ export function buildBlockView(block: Block): BlockView {
   return {
     group,
     layers,
-    stats: {
-      boxes:
-        exterior.length +
-        interior.length +
-        slabs.length +
-        roofs.length +
-        stairs.length +
-        frames.length,
-      props: block.props.length,
+    stats: { boxes, props: block.props.length },
+    update(dmg) {
+      const now = collect(block, dmg);
+      for (const name of Object.keys(mats) as (keyof Layers)[]) {
+        const mesh = layers[name];
+        if (now[name].length > mesh.instanceMatrix.count) {
+          group.remove(mesh);
+          mesh.dispose();
+          const bigger = boxMesh(now[name], mats[name], now[name].length * 2);
+          bigger.name = name;
+          layers[name] = bigger;
+          group.add(bigger);
+        } else fillBoxes(mesh, now[name]);
+      }
+      rubble.update(dmg);
+    },
+    tick(now) {
+      rubble.tick(now);
     },
   };
 }
