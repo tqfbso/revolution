@@ -38,8 +38,11 @@ export interface Structure extends Damage {
   rng: Uint32Array;
   /** 1 if the part was destroyed or holed and its neighbourhood must be rechecked */
   waveIn: number; // ticks to the next collapse wave, or -1
-  /** bumps on every change, so the renderer knows to rebuild */
+  /** bumps on every change, so the renderer knows to rebuild and the hash to rehash */
   version: number;
+  /** hash of the damage state, and the version it was taken at */
+  hash: number;
+  hashedVersion: number;
   /** what happened this tick, for the renderer's debris: kind (0 panel, 1 slab), part */
   events: number[];
   /** area changed since the world last refreshed voxels and navigation, in mm; x0 > x1 if none */
@@ -66,6 +69,8 @@ export function createStructure(block: Block, rng: Uint32Array): Structure {
     rng,
     waveIn: -1,
     version: 0,
+    hash: 0,
+    hashedVersion: -1,
     events: [],
     dirty: emptyBox(),
   };
@@ -214,6 +219,7 @@ export function blast(
     hit(st.slabHp, st.slab, i, slabBox(block, i), 1);
   }
   if (st.waveIn < 0) st.waveIn = WAVE_TICKS;
+  st.version++; // hit points changed even where nothing broke
   return r;
 }
 

@@ -565,14 +565,19 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.ammo, n);
   h = hashArray(h, w.exposed, n);
   h = hashArray(h, w.suppress, n);
+  // The damage state is large and rarely changes: rehash it only when it has.
   const st = w.st;
-  h = hashInt(h, st.version);
+  if (st.hashedVersion !== st.version) {
+    let d = hashInt(FNV_OFFSET, st.version);
+    d = hashArray(d, st.panel, st.panel.length);
+    d = hashArray(d, st.slab, st.slab.length);
+    d = hashArray(d, st.panelHp, st.panelHp.length);
+    d = hashArray(d, st.slabHp, st.slabHp.length);
+    st.hash = hashArray(d, st.rubble, st.rubble.length);
+    st.hashedVersion = st.version;
+  }
   h = hashInt(h, st.waveIn);
-  h = hashArray(h, st.panel, st.panel.length);
-  h = hashArray(h, st.slab, st.slab.length);
-  h = hashArray(h, st.panelHp, st.panelHp.length);
-  h = hashArray(h, st.slabHp, st.slabHp.length);
-  return hashArray(h, st.rubble, st.rubble.length);
+  return hashInt(h, st.hash);
 }
 
 export { nodeLevel, nodeOf };
