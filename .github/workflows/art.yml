@@ -1,0 +1,39 @@
+name: Art
+
+# The art pipeline: headless Blender rebuilds every model from its script with one command.
+# Runs when the scripts change (Blender is a 430 MB download, so not on every push).
+on:
+  pull_request:
+    paths:
+      ['art/**', 'tools/art.mjs', 'tools/blockjson.ts', 'tools/compress.mjs', 'src/sim/block.ts']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  art:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Blender as a Python module needs Python 3.13: run it in the official Python image,
+      # with the few system libraries Blender links against.
+      - run: |
+          cat > blender.sh <<'SH'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libxxf86vm1 libxfixes3 > /dev/null
+          pip install -q bpy==5.3.1
+          SH
+      - run: |
+          docker run --name blender -d -v "$PWD:/w" -w /w python:3.13 sleep infinity
+          docker exec blender bash /w/blender.sh
+          printf '#!/bin/sh\nexec docker exec -w /w blender python3 "$@"\n' > blender-python
+          chmod +x blender-python
+          BLENDER_PYTHON="$PWD/blender-python" npm run art
+      - run: ls -l public/models && test -s public/models/soldier.glb && test -s public/models/building_a.glb

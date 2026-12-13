@@ -15,6 +15,9 @@ import { createFx } from './fx';
 import { WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
+import { lineUp, loadSoldier } from './soldiers';
+import { loadBuilding } from './building';
+import { PART_GONE } from '../sim/pieces';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
@@ -52,7 +55,15 @@ async function start(): Promise<void> {
   controls.enableDamping = true;
   // Left drag pans (shift or cmd + left drag turns), right click gives orders.
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: null };
-  const fixed = VIEWS.find((v) => v.name === params.get('view'));
+  // ?cam=x,y,z,lookX,lookY,lookZ places the camera anywhere (for screenshots).
+  const cam = params.get('cam')?.split(',').map(Number);
+  const fixed =
+    cam?.length === 6 && cam.every(Number.isFinite)
+      ? {
+          pos: cam.slice(0, 3) as [number, number, number],
+          look: cam.slice(3) as [number, number, number],
+        }
+      : VIEWS.find((v) => v.name === params.get('view'));
   if (fixed) {
     camera.position.set(...fixed.pos);
     controls.target.set(...fixed.look);
@@ -61,6 +72,29 @@ async function start(): Promise<void> {
 
   const menView = createMenView();
   scene.add(menView.group);
+  let soldiers: ReturnType<typeof lineUp> | null = null;
+  if (params.get('viewer') === 'soldier')
+    void loadSoldier().then((a) => {
+      soldiers = lineUp(a, new THREE.Vector3(-8, 0.02, -6));
+      scene.add(soldiers.group);
+    });
+  if (params.get('viewer') === 'building' || params.get('viewer') === 'soldier')
+    void loadBuilding('building_a.glb').then((b) => {
+      scene.add(b.object);
+      // Hide building A's grey box in the picture only; the fight is unchanged.
+      const hide: Damage = {
+        panel: new Uint8Array(block.panels.length).map((_, i) =>
+          block.panels[i].building === 0 ? PART_GONE : 0,
+        ),
+        slab: new Uint8Array(block.slabs.length).map((_, i) =>
+          block.slabs[i].building === 0 ? PART_GONE : 0,
+        ),
+        rubble: new Int16Array(rubbleNx * rubbleNx),
+        rubbleNx,
+      };
+      view.update(hide);
+    });
+  let lastFrame = performance.now();
   const debris = createDebris(block);
   scene.add(debris.mesh);
   const fx = createFx();
@@ -129,6 +163,8 @@ async function start(): Promise<void> {
 
   renderer.setAnimationLoop(() => {
     const frameStart = performance.now();
+    soldiers?.tick((frameStart - lastFrame) / 1000);
+    lastFrame = frameStart;
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
     orders.tick(performance.now());

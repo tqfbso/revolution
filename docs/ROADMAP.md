@@ -72,6 +72,11 @@ milestone and triggers the fallback written in ENGINE.md.
    exported as compressed glTF.
    - Gate: one command rebuilds both; Fabio rates the soldier readable and believable
      at command, mid and close zoom.
+   - Built: `npm run art` (art/soldier.py, art/building.py, tools/art.mjs) rebuilds the
+     soldier (1,700 triangles, 17 bones, ten animations) and building A (lod0 14,700
+     triangles, lod1 4,900, 1,076 wall fragments) and compresses them with meshopt
+     (140 KB and 960 KB). The Art workflow runs it in CI. See them with `?viewer=soldier`
+     and `?viewer=building`.
 
 ### M1b The slice
 
