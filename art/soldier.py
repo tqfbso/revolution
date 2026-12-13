@@ -223,6 +223,26 @@ def cycle(frames, stride, bend, bob, lean, arms):
     return keys
 
 
+def sneak_cycle(frames=40, stride=22):
+    """A crouched walk: knees bent through the whole step, hips low, chest forward."""
+    keys = []
+    for k in range(0, frames + 1, frames // 8):
+        ph = k / frames
+        pose = dict(HOLD)
+        for side, off in (("L", 0.0), ("R", 0.5)):
+            sn = math.sin((ph + off) * 2 * math.pi)
+            cs = math.cos((ph + off) * 2 * math.pi)
+            thigh = -45 - stride * sn
+            shin = 75 + 25 * max(0.0, cs)
+            pose["thigh." + side] = (thigh, 0, 0)
+            pose["shin." + side] = (shin, 0, 0)
+            pose["foot." + side] = (-(thigh + shin) - 4 * max(0.0, -sn), 0, 0)
+        pose["spine"] = (24, 0, 3 * math.sin(ph * 2 * math.pi))
+        pose["chest"] = (6, 0, 0)
+        keys.append((k, pose, (0, 0, -0.19 - 0.015 * abs(math.cos(ph * 2 * math.pi)))))
+    return keys
+
+
 CROUCH = {
     "thigh.L": (-70, 0, 6),
     "shin.L": (100, 0, 0),
@@ -264,6 +284,7 @@ ACTIONS = {
     ],
     "walk": cycle(32, 24, 40, 0.025, 6, HOLD),
     "run": cycle(20, 42, 75, 0.05, 16, merge(HOLD, {"upper_arm.R": (-45, 0, -10)})),
+    "sneak": sneak_cycle(),
     "crouch": [
         (0, merge(HOLD, CROUCH), CROUCH_LOC),
         (60, merge(HOLD, CROUCH, {"chest": (8, 0, 0)}), CROUCH_LOC),
