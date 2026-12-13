@@ -2,13 +2,13 @@
 // one seed. The world hash is taken every simulated minute. tests/determinism.test.ts pins
 // the values in Node; tools/crossbrowser.mjs demands the same values in Chromium, Firefox
 // and WebKit, and the per-tick hashes are folded into one value to catch any tick that differs.
-import { due, setupBattle } from '../src/sim/scenario';
+import { demoCharges, due, setupBattle } from '../src/sim/scenario';
 import { hashInt } from '../src/sim/hash';
 import { createWorld, hashWorld, step, STATE_DEAD, TICK_HZ } from '../src/sim/world';
 
 export function play(seed: number, minutes: number, squads = 1) {
   const w = createWorld(seed);
-  const script = setupBattle(w, squads);
+  const script = [...setupBattle(w, squads), ...demoCharges(w, 30 * TICK_HZ, 50 * TICK_HZ)];
   const marks: string[] = [];
   let every = 0;
   for (let t = 0; t < minutes * 60 * TICK_HZ; t++) {

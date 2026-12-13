@@ -5,17 +5,28 @@ import { iatan2, isqrt } from './fixed';
 import { FNV_OFFSET, hashArray, hashInt } from './hash';
 import {
   buildNav,
+  CELL,
   findPath,
   LEVELS,
   nearestWalkable,
   nodeCentre,
   nodeLevel,
   nodeOf,
+  refreshNav,
   type Nav,
 } from './nav';
 import { blockPieces, type Piece } from './pieces';
 import { nextInt, seedRng } from './rng';
-import { createVoxels, DIR_ONE, march, RAY_STEP, stampPiece, type Voxels } from './voxels';
+import { blast, createStructure, stepStructure, takeDirty, type Structure } from './structure';
+import {
+  createVoxels,
+  DIR_ONE,
+  march,
+  RAY_STEP,
+  refreshVoxels,
+  stampPiece,
+  type Voxels,
+} from './voxels';
 
 export const TICK_HZ = 20;
 export const TICK_MS = 1000 / TICK_HZ;
@@ -63,6 +74,9 @@ const WEAPON = [
 ];
 
 export const CMD_MOVE = 1;
+/** Set off a charge at (x, z) on a level, a metre above the floor; `power` 1 to 20. */
+export const CMD_BLAST = 2;
+export const BLAST_MAX = 20;
 export interface Command {
   type: number;
   men: number[];
@@ -70,6 +84,7 @@ export interface Command {
   z: number;
   level: number;
   pace: number;
+  power?: number;
   /** who sent it and its number, for measuring order delay; the simulation ignores both */
   seat?: number;
   seq?: number;
@@ -85,6 +100,9 @@ export interface World {
   pieces: Piece[];
   vox: Voxels;
   nav: Nav;
+  st: Structure;
+  /** charges that went off this tick: x, y, z, radius (mm) */
+  blasts: number[];
   count: number;
   team: Uint8Array;
   role: Uint8Array;
@@ -121,13 +139,16 @@ export function createWorld(seed: number): World {
   const vox = createVoxels(block.minX, block.minZ, block.maxX, block.maxZ, LEVELS * STOREY + 2000);
   for (const p of pieces) stampPiece(vox, p);
   const nav = buildNav(block, pieces);
+  const rng = new Uint32Array(1);
   const w: World = {
     tick: 0,
-    rng: new Uint32Array(1),
+    rng,
     block,
     pieces,
     vox,
     nav,
+    st: createStructure(block, rng),
+    blasts: [],
     count: 0,
     team: new Uint8Array(MAX_MEN),
     role: new Uint8Array(MAX_MEN),
@@ -187,6 +208,10 @@ export function addMan(
 }
 
 function applyCommand(w: World, c: Command): void {
+  if (c.type === CMD_BLAST) {
+    detonate(w, c.x, c.level * STOREY + 1000, c.z, Math.max(1, Math.min(BLAST_MAX, c.power ?? 4)));
+    return;
+  }
   if (c.type !== CMD_MOVE) return;
   // Spread the men over a small grid around the point so they do not stack.
   c.men.forEach((m, k) => {
@@ -418,9 +443,89 @@ function fire(w: World, i: number): void {
   );
 }
 
+/** A charge goes off: the structure takes damage, men near it are hurt and pinned. */
+function detonate(w: World, x: number, y: number, z: number, power: number): void {
+  const r = blast(w.block, w.st, x, y, z, power);
+  w.blasts.push(x, y, z, r);
+  for (let i = 0; i < w.count; i++) {
+    if (w.state[i] === STATE_DEAD) continue;
+    const dx = w.x[i] - x;
+    const dy = w.y[i] + 900 - y;
+    const dz = w.z[i] - z;
+    const d = isqrt(dx * dx + dy * dy + dz * dz);
+    if (d < r * 2) w.suppress[i] = Math.min(SUPPRESS_MAX, w.suppress[i] + 800);
+    if (d >= r) continue;
+    wound(w, i, Math.trunc((140 * (r - d)) / r));
+  }
+}
+
+function wound(w: World, i: number, dmg: number): void {
+  if (dmg <= 0 || w.state[i] === STATE_DEAD) return;
+  w.health[i] -= dmg;
+  if (w.health[i] <= 0) w.state[i] = STATE_DEAD;
+  else if (w.health[i] < 50) w.state[i] = STATE_DOWN;
+  else return;
+  w.posture[i] = POSTURE_PRONE;
+  w.pathLen[i] = 0;
+}
+
+/**
+ * After the structure changed: rebuild sight and navigation around it, drop men whose floor
+ * went from under them to the level below, and send anyone on the move to find a new way.
+ */
+function settle(w: World): void {
+  const d = takeDirty(w.st);
+  if (!d) return;
+  w.pieces = blockPieces(w.block, w.st);
+  refreshVoxels(w.vox, w.pieces, d);
+  const n = w.nav;
+  refreshNav(
+    n,
+    w.block,
+    w.pieces,
+    w.st,
+    Math.floor((d.x0 - n.minX) / CELL) - 1,
+    Math.floor((d.x1 - n.minX) / CELL) + 1,
+    Math.floor((d.z0 - n.minZ) / CELL) - 1,
+    Math.floor((d.z1 - n.minZ) / CELL) + 1,
+  );
+  for (let i = 0; i < w.count; i++) {
+    if (w.state[i] !== STATE_DEAD && w.pathAt[i] < w.pathLen[i] && w.goal[i] >= 0) {
+      if (!n.walk[w.goal[i]]) {
+        const [gx, , gz] = nodeCentre(n, w.goal[i]);
+        w.goal[i] = nearestWalkable(n, gx, gz, nodeLevel(n, w.goal[i]), 8);
+      }
+      w.pathLen[i] = 0;
+      w.pathAt[i] = 0;
+      if (w.goal[i] >= 0) w.wantPath[i] = 1;
+    }
+    if (n.walk[w.node[i]]) continue;
+    const from = nodeLevel(n, w.node[i]);
+    // His floor fell: he lands on the nearest floor below. Otherwise he was buried or walled
+    // in: out to the nearest open cell on the same level, or failing that the ground.
+    let node = -1;
+    for (let l = from - 1; l >= 0 && node < 0; l--) node = nearestWalkable(n, w.x[i], w.z[i], l, 3);
+    if (node < 0) node = nearestWalkable(n, w.x[i], w.z[i], from, 6);
+    if (node < 0) node = nearestWalkable(n, w.x[i], w.z[i], 0, 12);
+    if (node < 0) continue;
+    const to = nodeLevel(n, node);
+    const [cx, , cz] = nodeCentre(n, node);
+    w.x[i] = cx;
+    w.z[i] = cz;
+    w.node[i] = node;
+    w.y[i] = to * STOREY;
+    w.pathLen[i] = 0;
+    w.pathAt[i] = 0;
+    if (to < from) wound(w, i, 35 * (from - to) + nextInt(w.rng, 20));
+  }
+}
+
 export function step(w: World, cmds: Command[] = []): void {
   w.shots.length = 0;
+  w.blasts.length = 0;
+  stepStructure(w.block, w.st);
   for (const c of cmds) applyCommand(w, c);
+  settle(w);
   planPaths(w);
   for (let i = 0; i < w.count; i++) {
     if (w.state[i] !== STATE_OK) continue;
@@ -459,7 +564,15 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.cooldown, n);
   h = hashArray(h, w.ammo, n);
   h = hashArray(h, w.exposed, n);
-  return hashArray(h, w.suppress, n);
+  h = hashArray(h, w.suppress, n);
+  const st = w.st;
+  h = hashInt(h, st.version);
+  h = hashInt(h, st.waveIn);
+  h = hashArray(h, st.panel, st.panel.length);
+  h = hashArray(h, st.slab, st.slab.length);
+  h = hashArray(h, st.panelHp, st.panelHp.length);
+  h = hashArray(h, st.slabHp, st.slabHp.length);
+  return hashArray(h, st.rubble, st.rubble.length);
 }
 
 export { nodeLevel, nodeOf };

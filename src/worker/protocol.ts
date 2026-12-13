@@ -4,7 +4,15 @@ import type { Command } from '../sim/world';
 export type Mode = 'solo' | 'host' | 'guest' | 'watch';
 
 export type ToWorker =
-  | { type: 'start'; seed: number; squads: number; skipTicks: number; mode: Mode }
+  | {
+      type: 'start';
+      seed: number;
+      squads: number;
+      skipTicks: number;
+      mode: Mode;
+      /** play the three demonstration charges */
+      demo?: boolean;
+    }
   | { type: 'pause'; paused: boolean }
   /** solo and host: orders for the next tick */
   | { type: 'commands'; commands: Command[] }
@@ -29,6 +37,19 @@ export interface Snapshot {
   cmds: Command[];
   /** guest: frames received but not yet run */
   behind: number;
+  /** charges that went off this tick: x, y, z, radius in metres */
+  blasts: Float32Array;
+  /** structural parts that changed this tick: kind (0 panel, 1 slab), part, new state */
+  debris: Int32Array;
+  /** the whole damage state, whenever it changed since the last snapshot */
+  structure?: StructureState;
+}
+
+export interface StructureState {
+  version: number;
+  panel: Uint8Array;
+  slab: Uint8Array;
+  rubble: Int16Array;
 }
 
 export type FromWorker = Snapshot;

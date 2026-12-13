@@ -61,6 +61,10 @@ milestone and triggers the fallback written in ENGINE.md.
    - Gate: deterministic in four engines; three collapses at once stay inside the
      frame budget on Fabio's Mac; the corner of a building can fall while the rest
      stands and the men in it fight on.
+   - Done in the simulation (decision 004): breaches, slabs, collapse in waves, rubble
+     that changes cover, sight and routes, checked in four engines by the golden game.
+     Try it: `?charges=demo` (three at once), or B then right click to place a charge.
+     Frame budget measured with `?charges=demo&measure&view=ruin`.
 6. **Blender pipeline.** Headless Blender (the `bpy` package) in the container and in CI
    builds from scripts: one soldier (rigged, with CC0 animations retargeted: idle,
    walk, run, crouch, prone, fire, reload, hit, wounded, carried), one building of the

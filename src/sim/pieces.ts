@@ -30,10 +30,16 @@ export const MAT_METAL = 4; // car bodies
 export const MAT_WOOD = 5; // crates, benches
 export const MAT_SAND = 6; // sandbags
 export const MAT_PLASTIC = 7; // bins, barriers are concrete-filled: see below
-export const MAT_COUNT = 8;
+export const MAT_RUBBLE = 8; // broken masonry and concrete from collapses
+export const MAT_COUNT = 9;
 
 /** Bullet energy lost per voxel crossed (a rifle round starts with 6, a machine gun 8). */
-export const RESIST = [0, 4, 2, 6, 2, 1, 7, 1];
+export const RESIST = [0, 4, 2, 6, 2, 1, 7, 1, 5];
+
+/** State of a structural part (panel or slab). */
+export const PART_INTACT = 0;
+export const PART_HOLED = 1; // a breach blown through: a man-sized hole, still load-bearing
+export const PART_GONE = 2;
 
 export const KIND_EXTERIOR = 0;
 export const KIND_INTERIOR = 1;
@@ -42,6 +48,7 @@ export const KIND_ROOF = 3;
 export const KIND_STAIR = 4;
 export const KIND_PARAPET = 5;
 export const KIND_PROP = 6;
+export const KIND_RUBBLE = 7;
 
 export interface Piece {
   x0: number;
@@ -57,8 +64,9 @@ export interface Piece {
   building: number;
 }
 
-/** The boxes that make one wall panel, with its openings. */
-export function panelPieces(p: Panel, part: number, out: Piece[]): void {
+/** The boxes that make one wall panel, with its openings (or its breach, once holed). */
+export function panelPieces(p: Panel, part: number, out: Piece[], state = PART_INTACT): void {
+  if (state === PART_GONE) return;
   const t = WALL / 2;
   const alongX = p.az === p.bz;
   const a = alongX ? Math.min(p.ax, p.bx) : Math.min(p.az, p.bz);
@@ -76,7 +84,13 @@ export function panelPieces(p: Panel, part: number, out: Piece[]): void {
   };
   const y0 = p.y0;
   const y1 = p.y1 - SLAB;
-  if (p.kind === PANEL_SOLID) {
+  if (state === PART_HOLED) {
+    // A breach from the floor up: what was a window becomes a 1.6 m gap, anything else 1.4 m.
+    const pier = Math.trunc((b - a - (p.kind === PANEL_WINDOW ? 1600 : 1400)) / 2);
+    push(a, a + pier, y0, y0 + 2200);
+    push(b - pier, b, y0, y0 + 2200);
+    push(a, b, y0 + 2200, y1);
+  } else if (p.kind === PANEL_SOLID) {
     push(a, b, y0, y1);
   } else if (p.kind === PANEL_WINDOW) {
     const pier = Math.trunc((b - a - 1600) / 2);
@@ -102,11 +116,21 @@ export const PROP_SOLID: Record<number, [number, number, number, number]> = {
   [PROP_BENCH]: [1800, 500, 500, MAT_WOOD],
 };
 
-export function blockPieces(block: Block): Piece[] {
+/** Part states and rubble that change the block from how it was built. */
+export interface Damage {
+  panel: Uint8Array;
+  slab: Uint8Array;
+  /** rubble height (mm) on the ground per 1 m cell, from the map corner, row by row */
+  rubble: Int16Array;
+  rubbleNx: number;
+}
+
+export function blockPieces(block: Block, dmg?: Damage): Piece[] {
   const out: Piece[] = [];
-  block.panels.forEach((p, i) => panelPieces(p, i, out));
+  block.panels.forEach((p, i) => panelPieces(p, i, out, dmg ? dmg.panel[i] : PART_INTACT));
   block.slabs.forEach((s, i) => {
     if (s.stair) return;
+    if (dmg && dmg.slab[i] === PART_GONE) return;
     const roof = s.floor === block.buildings[s.building].floors;
     const y0 = s.floor === 0 ? 0 : s.y - SLAB;
     const y1 = s.floor === 0 ? 120 : s.y;
@@ -123,10 +147,16 @@ export function blockPieces(block: Block): Piece[] {
       building: s.building,
     });
   });
+  // Stair flights: flight f rests on the landing at the top, the slab cell past the stair
+  // opening on floor f + 1, and goes when that landing does.
+  const landing = new Map<string, number>();
+  block.slabs.forEach((s, i) => landing.set(`${s.building}:${s.floor}:${s.i}:${s.j}`, i));
   for (const bld of block.buildings) {
     const sx0 = bld.x0 + bld.stairI * BAY + 300;
     const sz0 = bld.z0 + bld.stairJ * BAY;
     for (let f = 0; f < bld.floors; f++) {
+      const land = landing.get(`${bld.id}:${f + 1}:${bld.stairI}:${bld.stairJ + 1}`) ?? -1;
+      if (dmg && land >= 0 && dmg.slab[land] === PART_GONE) continue;
       const base = f * STOREY;
       for (let k = 0; k < 16; k++) {
         const rise = Math.trunc((STOREY * (k + 1)) / 16);
@@ -139,30 +169,19 @@ export function blockPieces(block: Block): Piece[] {
           z1: sz0 + Math.trunc(((k + 1) * BAY) / 16),
           mat: MAT_CONCRETE,
           kind: KIND_STAIR,
-          part: -1,
+          part: land,
           building: bld.id,
         });
       }
     }
-    const y = bld.floors * STOREY;
-    const par = (x0: number, z0: number, x1: number, z1: number) =>
-      out.push({
-        x0,
-        x1,
-        y0: y,
-        y1: y + PARAPET,
-        z0,
-        z1,
-        mat: MAT_BRICK,
-        kind: KIND_PARAPET,
-        part: -1,
-        building: bld.id,
-      });
-    par(bld.x0, bld.z0, bld.x1, bld.z0 + WALL);
-    par(bld.x0, bld.z1 - WALL, bld.x1, bld.z1);
-    par(bld.x0, bld.z0, bld.x0 + WALL, bld.z1);
-    par(bld.x1 - WALL, bld.z0, bld.x1, bld.z1);
   }
+  // Roof parapets, one per top-storey wall panel, so they fall with the wall under them.
+  block.panels.forEach((p, i) => {
+    if (p.side < 0 || p.floor !== block.buildings[p.building].floors - 1) return;
+    if (dmg && dmg.panel[i] === PART_GONE) return;
+    const box = parapetBox(p);
+    out.push({ ...box, mat: MAT_BRICK, kind: KIND_PARAPET, part: i, building: p.building });
+  });
   block.props.forEach((p, i) => {
     const solid = PROP_SOLID[p.kind];
     if (!solid) return;
@@ -184,5 +203,51 @@ export function blockPieces(block: Block): Piece[] {
       building: -1,
     });
   });
+  if (dmg) {
+    // Rubble on the ground: a column per 1 m cell, as high as the heap there.
+    const n = dmg.rubbleNx;
+    for (let k = 0; k < dmg.rubble.length; k++) {
+      const h = dmg.rubble[k];
+      if (h <= 0) continue;
+      const x0 = block.minX + (k % n) * 1000;
+      const z0 = block.minZ + Math.trunc(k / n) * 1000;
+      out.push({
+        x0,
+        x1: x0 + 1000,
+        y0: 0,
+        y1: h,
+        z0,
+        z1: z0 + 1000,
+        mat: MAT_RUBBLE,
+        kind: KIND_RUBBLE,
+        part: k,
+        building: -1,
+      });
+    }
+  }
   return out;
+}
+
+export interface BoxMm {
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+}
+
+/** The parapet on top of a top-storey exterior panel. */
+export function parapetBox(p: Panel): BoxMm {
+  const t = WALL / 2;
+  const y0 = p.y1;
+  const y1 = p.y1 + PARAPET;
+  if (p.az === p.bz) {
+    const a = Math.min(p.ax, p.bx);
+    const b = Math.max(p.ax, p.bx);
+    return { x0: a, x1: b, y0, y1, z0: p.az - t, z1: p.az + t };
+  }
+  const a = Math.min(p.az, p.bz);
+  const b = Math.max(p.az, p.bz);
+  return { x0: p.ax - t, x1: p.ax + t, y0, y1, z0: a, z1: b };
 }

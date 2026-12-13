@@ -18,8 +18,20 @@ export interface Box {
 
 const unit = new THREE.BoxGeometry(1, 1, 1);
 
-export function boxMesh(boxes: Box[], material: THREE.Material): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(unit, material, Math.max(1, boxes.length));
+export function boxMesh(
+  boxes: Box[],
+  material: THREE.Material,
+  capacity = boxes.length,
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(unit, material, Math.max(1, capacity, boxes.length));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  fillBoxes(mesh, boxes);
+  return mesh;
+}
+
+/** Write the boxes into an instanced mesh that has room for them. */
+export function fillBoxes(mesh: THREE.InstancedMesh, boxes: Box[]): void {
   const m = new THREE.Matrix4();
   const c = new THREE.Color();
   boxes.forEach((b, i) => {
@@ -29,8 +41,7 @@ export function boxMesh(boxes: Box[], material: THREE.Material): THREE.Instanced
     mesh.setColorAt(i, c.setHex(b.tint));
   });
   mesh.count = boxes.length;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
-  return mesh;
 }

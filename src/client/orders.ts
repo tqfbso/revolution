@@ -1,9 +1,14 @@
 // Giving orders with the mouse: right click on the ground, a floor or a roof sends the
 // player's squad there (double right click: run; alt + right click: sneak). Left drag pans,
 // shift or cmd + left drag turns the camera, the wheel zooms.
+// B arms a charge: the next right click sets it off where you click (a breaching charge;
+// with shift, a demolition charge). Esc disarms.
 import * as THREE from 'three/webgpu';
 import { STOREY } from '../sim/block';
-import { CMD_MOVE, PACE_RUN, PACE_SNEAK, PACE_WALK, type Command } from '../sim/world';
+import { CMD_BLAST, CMD_MOVE, PACE_RUN, PACE_SNEAK, PACE_WALK, type Command } from '../sim/world';
+
+export const BREACH_POWER = 4;
+export const DEMOLITION_POWER = 20;
 
 export interface Orders {
   marker: THREE.Object3D;
@@ -32,6 +37,22 @@ export function setupOrders(
   marker.visible = false;
   let shownAt = 0;
   let lastRight = 0;
+  let armed = false;
+  const hint = document.createElement('div');
+  hint.id = 'hint';
+  hint.textContent = 'B: place a charge';
+  document.body.appendChild(hint);
+  const arm = (on: boolean) => {
+    armed = on;
+    hint.textContent = on
+      ? 'Charge armed: right click to set it off (shift: demolition). Esc to cancel.'
+      : 'B: place a charge';
+    hint.classList.toggle('armed', on);
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'b' || e.key === 'B') arm(!armed);
+    else if (e.key === 'Escape') arm(false);
+  });
 
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
   dom.addEventListener('pointerdown', (e) => {
@@ -49,6 +70,19 @@ export function setupOrders(
     }
     const level = Math.max(0, Math.min(5, Math.floor((p.y * 1000 + 600) / STOREY)));
     const now = performance.now();
+    if (armed) {
+      send({
+        type: CMD_BLAST,
+        men: [],
+        x: Math.round(p.x * 1000),
+        z: Math.round(p.z * 1000),
+        level,
+        pace: 0,
+        power: e.shiftKey ? DEMOLITION_POWER : BREACH_POWER,
+      });
+      arm(false);
+      return;
+    }
     const pace = e.altKey ? PACE_SNEAK : now - lastRight < 350 ? PACE_RUN : PACE_WALK;
     lastRight = now;
     send({

@@ -1,6 +1,6 @@
 // The simulation runs here, at a fixed tick, away from the renderer.
 import { TURN } from '../sim/fixed';
-import { due, setupBattle, type Scripted } from '../sim/scenario';
+import { demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
 import {
   createWorld,
   hashWorld,
@@ -19,6 +19,7 @@ const frames: { tick: number; cmds: Command[] }[] = [];
 let mode: Mode = 'solo';
 let paused = false;
 let next = 0;
+let sentVersion = 0;
 
 function send(w: World, stepMs: number, cmds: Command[]): void {
   const n = w.count;
@@ -43,6 +44,20 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     for (let k = 0; k < 6; k++) shots[s * 7 + k] = w.shots[s * SHOT_FIELDS + 1 + k] / 1000;
     shots[s * 7 + 6] = w.shots[s * SHOT_FIELDS + 7] >= 0 ? 1 : 0;
   }
+  const blasts = Float32Array.from(w.blasts, (v) => v / 1000);
+  const debris = Int32Array.from(w.st.events);
+  const transfer: Transferable[] = [];
+  let structure: Snapshot['structure'];
+  if (w.st.version !== sentVersion) {
+    sentVersion = w.st.version;
+    structure = {
+      version: w.st.version,
+      panel: w.st.panel.slice(),
+      slab: w.st.slab.slice(),
+      rubble: w.st.rubble.slice(),
+    };
+    transfer.push(structure.panel.buffer, structure.slab.buffer, structure.rubble.buffer);
+  }
   const msg: Snapshot = {
     type: 'snapshot',
     tick: w.tick,
@@ -56,6 +71,9 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     stepMs,
     cmds,
     behind: frames.length,
+    blasts,
+    debris,
+    structure,
   };
   (self as unknown as Worker).postMessage(msg, [
     pos.buffer,
@@ -63,6 +81,9 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     info.buffer,
     suppress.buffer,
     shots.buffer,
+    blasts.buffer,
+    debris.buffer,
+    ...transfer,
   ]);
 }
 
@@ -107,6 +128,7 @@ onmessage = (e: MessageEvent<ToWorker>) => {
     mode = m.mode;
     world = createWorld(m.seed);
     script = setupBattle(world, m.squads, mode === 'watch');
+    if (m.demo) script.push(...demoCharges(world, m.skipTicks + 60, 10)); // three at once
     // Fast-forward for screenshots and testing: ?skip=seconds.
     while (world.tick < m.skipTicks) step(world, due(script, world.tick));
     next = performance.now();

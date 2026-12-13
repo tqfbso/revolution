@@ -4,6 +4,7 @@ import { PANEL_WINDOW, SIDE_E, SIDE_N, SIDE_S, SIDE_W } from './block';
 import { mm } from './fixed';
 import {
   addMan,
+  CMD_BLAST,
   CMD_MOVE,
   PACE_RUN,
   PACE_SNEAK,
@@ -139,6 +140,29 @@ export function setupBattle(w: World, squads: number, scriptAttackers = true): S
   }
   script.sort((a, b) => a.at - b.at);
   return script;
+}
+
+/**
+ * Three demolitions, `gap` ticks apart from tick `at`: the south-east corner of C, a breach
+ * in A's west wall, and the north-west corner of F. The golden game plays them so every
+ * engine checks destruction; ?charges=demo plays them in the browser.
+ */
+export function demoCharges(w: World, at: number, gap: number): Scripted[] {
+  const [, , c, , , f] = w.block.buildings;
+  const blast = (x: number, z: number, level: number, power: number): Command => ({
+    type: CMD_BLAST,
+    men: [],
+    x,
+    z,
+    level,
+    pace: 0,
+    power,
+  });
+  return [
+    { at, cmd: blast(c.x1 - 500, c.z0 + 500, 0, 20) },
+    { at: at + gap, cmd: blast(mm(-30.6), mm(-24), 0, 3) },
+    { at: at + gap * 2, cmd: blast(f.x0 + 500, f.z0 - 500, 0, 20) },
+  ];
 }
 
 /** Commands due at this tick. */

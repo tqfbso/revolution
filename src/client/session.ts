@@ -85,6 +85,7 @@ export function startSession(params: URLSearchParams, onSnapshot: (s: Snapshot) 
       seed,
       squads,
       skipTicks: Number(params.get('skip') ?? 0) * 20,
+      demo: params.get('charges') === 'demo',
       mode: m,
     });
 

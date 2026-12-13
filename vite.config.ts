@@ -30,7 +30,7 @@ function buildId(): string {
 // code. WebRTC between players is not something this policy governs.
 const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'", // wasm only (the physics engine for debris), never eval
   "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
