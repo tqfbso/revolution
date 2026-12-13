@@ -7,12 +7,17 @@ import { runBench, VIEWS } from './bench';
 import { createBlock } from '../sim/block';
 import { buildBlockView } from './blockview';
 import { setupLook } from './look';
+import { createMenView } from './men';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
 
 async function start(): Promise<void> {
-  const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL });
+  const renderer = new THREE.WebGPURenderer({
+    antialias: false,
+    forceWebGL,
+    trackTimestamp: params.has('bench'),
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
@@ -45,33 +50,32 @@ async function start(): Promise<void> {
   }
   controls.update();
 
-  // Placeholder men from the simulation: one capsule each.
-  const capsule = new THREE.CapsuleGeometry(0.25, 1.2, 4, 8);
-  capsule.translate(0, 0.85, 0);
-  const men = new THREE.InstancedMesh(
-    capsule,
-    new THREE.MeshStandardNodeMaterial({ color: 0x4d5a3f, roughness: 0.8 }),
-    256,
-  );
-  men.count = 0;
-  men.castShadow = true;
-  men.frustumCulled = false;
-  scene.add(men);
+  const menView = createMenView();
+  scene.add(menView.group);
 
   let snap: Snapshot | null = null;
+  let prev: Snapshot | null = null;
+  let receivedAt = 0;
   const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), {
     type: 'module',
   });
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
+    prev = snap;
     snap = e.data;
+    receivedAt = performance.now();
   };
-  worker.postMessage({ type: 'start', seed: 7 });
-
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const p = new THREE.Vector3();
-  const one = new THREE.Vector3(1, 1, 1);
+  worker.onerror = (e) => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<pre id="error">Simulation failed: ${e.message}</pre>`,
+    );
+  };
+  worker.postMessage({
+    type: 'start',
+    seed: 7,
+    squads: Number(params.get('squads') ?? 1),
+    skipTicks: Number(params.get('skip') ?? 0) * 20,
+  });
 
   const show = createOverlay();
   let frames = 0;
@@ -91,15 +95,7 @@ async function start(): Promise<void> {
 
   renderer.setAnimationLoop(() => {
     controls.update();
-    if (snap) {
-      men.count = snap.count;
-      for (let i = 0; i < snap.count; i++) {
-        p.set(snap.pos[i * 3], snap.pos[i * 3 + 1], snap.pos[i * 3 + 2]);
-        q.setFromAxisAngle(up, -snap.heading[i]);
-        men.setMatrixAt(i, m.compose(p, q, one));
-      }
-      men.instanceMatrix.needsUpdate = true;
-    }
+    menView.update(snap, prev, performance.now(), receivedAt);
     look.render();
     frames++;
     const now = performance.now();

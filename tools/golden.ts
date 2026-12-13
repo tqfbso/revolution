@@ -1,19 +1,29 @@
-// The golden game: the same scripted minutes played from the same seed. The world hash is
-// taken every simulated minute. tests/determinism.test.ts pins these values in Node;
-// tools/crossbrowser.mjs demands the same values in Chromium, Firefox and WebKit.
-import { createWorld, hashWorld, step, TICK_HZ } from '../src/sim/world';
+// The golden game: two squads (twenty men) in the slice block, ten scripted minutes from
+// one seed. The world hash is taken every simulated minute. tests/determinism.test.ts pins
+// the values in Node; tools/crossbrowser.mjs demands the same values in Chromium, Firefox
+// and WebKit, and the per-tick hashes are folded into one value to catch any tick that differs.
+import { due, setupBattle } from '../src/sim/scenario';
+import { hashInt } from '../src/sim/hash';
+import { createWorld, hashWorld, step, STATE_DEAD, TICK_HZ } from '../src/sim/world';
 
-export function play(seed: number, minutes: number): string[] {
+export function play(seed: number, minutes: number, squads = 1) {
   const w = createWorld(seed);
+  const script = setupBattle(w, squads);
   const marks: string[] = [];
+  let every = 0;
   for (let t = 0; t < minutes * 60 * TICK_HZ; t++) {
-    step(w);
+    step(w, due(script, w.tick));
+    every = hashInt(every, hashWorld(w));
     if (w.tick % (60 * TICK_HZ) === 0) marks.push(hashWorld(w).toString(16).padStart(8, '0'));
   }
-  return marks;
+  let dead = 0;
+  for (let i = 0; i < w.count; i++) if (w.state[i] === STATE_DEAD) dead++;
+  return { marks, every: every.toString(16).padStart(8, '0'), fired: w.fired, hits: w.hits, dead };
 }
 
 /** What tools/crossbrowser.mjs compares between JavaScript engines. */
 export function crossCheck(): string[] {
-  return [...play(7, 3), ...play(1234, 2)];
+  const a = play(7, 10, 1);
+  const b = play(99, 3, 2);
+  return [...a.marks, a.every, ...b.marks, b.every];
 }

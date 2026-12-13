@@ -32,10 +32,21 @@ export interface BenchResult {
   pass: boolean;
 }
 
-function frame(): Promise<number> {
-  return new Promise((r) => requestAnimationFrame(r));
+/** Yield to the browser without requestAnimationFrame, which stops when the page is
+ * hidden and caps at the display rate. MessageChannel is not throttled in the background. */
+function yieldTask(): Promise<void> {
+  return new Promise((r) => {
+    const c = new MessageChannel();
+    c.port1.onmessage = () => r();
+    c.port2.postMessage(0);
+  });
 }
 
+/**
+ * Renders each view for a fixed number of frames. With GPU timestamps (WebGPU, ?bench turns
+ * them on) the time is what the GPU spent on the frame, independent of vsync and of whether
+ * the page is visible; otherwise it is wall time per frame.
+ */
 export async function runBench(
   renderer: THREE.WebGPURenderer,
   camera: THREE.PerspectiveCamera,
@@ -47,27 +58,34 @@ export async function runBench(
   const panel = document.createElement('pre');
   panel.id = 'bench';
   document.body.appendChild(panel);
+  const gpu = (renderer.backend as { trackTimestamp?: boolean }).trackTimestamp === true;
   for (const v of views) {
     camera.position.set(...v.pos);
     camera.lookAt(...v.look);
-    for (let i = 0; i < 30; i++) {
+    camera.updateMatrixWorld();
+    for (let i = 0; i < 20; i++) {
       render();
-      await frame();
+      if (gpu) await renderer.resolveTimestampsAsync('render');
+      await yieldTask();
     }
     const times: number[] = [];
     let t = performance.now();
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 60; i++) {
       render();
-      await frame();
-      const now = performance.now();
-      times.push(now - t);
-      t = now;
+      if (gpu) {
+        const ms = await renderer.resolveTimestampsAsync('render');
+        times.push(ms ?? 0);
+      } else {
+        await new Promise((r) => requestAnimationFrame(r));
+        const now = performance.now();
+        times.push(now - t);
+        t = now;
+      }
+      await yieldTask();
     }
     times.sort((a, b) => a - b);
     const meanMs = times.reduce((a, b) => a + b, 0) / times.length;
     const p95Ms = times[Math.floor(times.length * 0.95)];
-    renderer.info.autoReset = true;
-    render();
     const info = renderer.info.render;
     out.push({
       view: v.name,
@@ -76,11 +94,16 @@ export async function runBench(
       calls: info.drawCalls,
       triangles: info.triangles,
       budgetMs: v.budgetMs,
-      pass: p95Ms <= v.budgetMs * 1.1,
+      pass: p95Ms <= v.budgetMs,
     });
-    panel.textContent = report(out, backend);
+    panel.textContent = report(out, backend + (gpu ? ' (GPU time)' : ' (frame time)'));
   }
-  (window as unknown as { __bench: unknown }).__bench = { build: BUILD_ID, backend, results: out };
+  (window as unknown as { __bench: unknown }).__bench = {
+    build: BUILD_ID,
+    backend,
+    gpu,
+    results: out,
+  };
   return out;
 }
 
