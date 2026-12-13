@@ -12,10 +12,14 @@ export interface BenchView {
   budgetMs: number;
 }
 
+// Fixed views of the slice block. The budget is a 60 fps frame on Fabio's Mac.
 export const VIEWS: BenchView[] = [
-  { name: 'command', pos: [60, 70, 60], look: [0, 0, 0], budgetMs: 16.6 },
-  { name: 'mid', pos: [25, 18, 25], look: [0, 2, 0], budgetMs: 16.6 },
-  { name: 'close', pos: [6, 3, 8], look: [0, 1.5, 0], budgetMs: 16.6 },
+  { name: 'command', pos: [-70, 80, -85], look: [0, 0, 0], budgetMs: 16.6 },
+  { name: 'street', pos: [-42, 2.2, -58], look: [-38, 4, 0], budgetMs: 16.6 },
+  { name: 'mid', pos: [-35, 22, -45], look: [-10, 4, -15], budgetMs: 16.6 },
+  { name: 'yard', pos: [12, 8, 13], look: [-12, 3, -12], budgetMs: 16.6 },
+  { name: 'close', pos: [-41, 1.7, -40], look: [-30, 2, -28], budgetMs: 16.6 },
+  { name: 'room', pos: [-27, 1.7, -22], look: [-20, 1.6, -27], budgetMs: 16.6 },
 ];
 
 export interface BenchResult {
@@ -34,9 +38,9 @@ function frame(): Promise<number> {
 
 export async function runBench(
   renderer: THREE.WebGPURenderer,
-  scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   backend: string,
+  render: () => void,
   views: BenchView[] = VIEWS,
 ): Promise<BenchResult[]> {
   const out: BenchResult[] = [];
@@ -47,13 +51,13 @@ export async function runBench(
     camera.position.set(...v.pos);
     camera.lookAt(...v.look);
     for (let i = 0; i < 30; i++) {
-      renderer.render(scene, camera);
+      render();
       await frame();
     }
     const times: number[] = [];
     let t = performance.now();
     for (let i = 0; i < 120; i++) {
-      renderer.render(scene, camera);
+      render();
       await frame();
       const now = performance.now();
       times.push(now - t);
@@ -62,6 +66,8 @@ export async function runBench(
     times.sort((a, b) => a - b);
     const meanMs = times.reduce((a, b) => a + b, 0) / times.length;
     const p95Ms = times[Math.floor(times.length * 0.95)];
+    renderer.info.autoReset = true;
+    render();
     const info = renderer.info.render;
     out.push({
       view: v.name,

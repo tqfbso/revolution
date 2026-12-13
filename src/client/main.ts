@@ -1,49 +1,61 @@
 // Revolution II client: renderer, camera and the link to the simulation worker.
 import * as THREE from 'three/webgpu';
+import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createOverlay } from './overlay';
 import type { FromWorker, Snapshot } from '../worker/protocol';
-import { runBench } from './bench';
+import { runBench, VIEWS } from './bench';
+import { createBlock } from '../sim/block';
+import { buildBlockView } from './blockview';
+import { setupLook } from './look';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
 
 async function start(): Promise<void> {
-  const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
   await renderer.init();
-  const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
-    ? 'WebGPU'
-    : 'WebGL2';
+  const isGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+  const backend = isGPU ? 'WebGPU' : 'WebGL2';
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9aa7b0);
-  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 2000);
-  camera.position.set(30, 25, 30);
-  camera.lookAt(0, 0, 0);
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.3, 3000);
+  camera.position.set(-70, 55, -80);
 
-  scene.add(new THREE.HemisphereLight(0xdfe6ea, 0x5a5348, 1.2));
-  const sun = new THREE.DirectionalLight(0xfff1dd, 2.5);
-  sun.position.set(20, 40, 10);
-  scene.add(sun);
+  const look = setupLook(renderer, scene, camera, {
+    tier: isGPU ? 'high' : 'low',
+    post: params.get('post') !== '0',
+  });
+  const block = createBlock();
+  const view = buildBlockView(block);
+  scene.add(view.group);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(60, 60),
-    new THREE.MeshStandardMaterial({ color: 0x6b6a63, roughness: 0.95 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
+  const controls = new MapControls(camera, renderer.domElement);
+  controls.target.set(0, 0, 0);
+  controls.maxPolarAngle = Math.PI * 0.47;
+  controls.minDistance = 4;
+  controls.maxDistance = 260;
+  controls.enableDamping = true;
+  const fixed = VIEWS.find((v) => v.name === params.get('view'));
+  if (fixed) {
+    camera.position.set(...fixed.pos);
+    controls.target.set(...fixed.look);
+  }
+  controls.update();
 
-  // Placeholder walkers: one capsule per simulated man.
+  // Placeholder men from the simulation: one capsule each.
   const capsule = new THREE.CapsuleGeometry(0.25, 1.2, 4, 8);
   capsule.translate(0, 0.85, 0);
   const men = new THREE.InstancedMesh(
     capsule,
-    new THREE.MeshStandardMaterial({ color: 0x4d5a3f }),
+    new THREE.MeshStandardNodeMaterial({ color: 0x4d5a3f, roughness: 0.8 }),
     256,
   );
   men.count = 0;
+  men.castShadow = true;
+  men.frustumCulled = false;
   scene.add(men);
 
   let snap: Snapshot | null = null;
@@ -64,8 +76,6 @@ async function start(): Promise<void> {
   const show = createOverlay();
   let frames = 0;
   let last = performance.now();
-  let fps = 0;
-  let frameMs = 0;
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -74,11 +84,13 @@ async function start(): Promise<void> {
   });
 
   if (params.has('bench')) {
-    await runBench(renderer, scene, camera, backend);
+    controls.enabled = false;
+    await runBench(renderer, camera, backend, look.render);
     return;
   }
 
   renderer.setAnimationLoop(() => {
+    controls.update();
     if (snap) {
       men.count = snap.count;
       for (let i = 0; i < snap.count; i++) {
@@ -88,22 +100,21 @@ async function start(): Promise<void> {
       }
       men.instanceMatrix.needsUpdate = true;
     }
-    renderer.render(scene, camera);
+    look.render();
     frames++;
     const now = performance.now();
     if (now - last >= 500) {
-      fps = (frames * 1000) / (now - last);
-      frameMs = (now - last) / frames;
-      frames = 0;
-      last = now;
+      const fps = (frames * 1000) / (now - last);
       show({
         backend,
         fps,
-        frameMs,
+        frameMs: (now - last) / frames,
         tick: snap?.tick ?? 0,
         hash: snap?.hash ?? 0,
         simMs: snap?.stepMs ?? 0,
       });
+      frames = 0;
+      last = now;
     }
   });
 }
