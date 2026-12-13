@@ -6,6 +6,12 @@ import { createWorld, STATE_DEAD, STATE_DOWN, step, TICK_HZ } from '../src/sim/w
 
 const squads = Number(process.argv[2] ?? 5);
 const minutes = Number(process.argv[3] ?? 10);
+// One unmeasured game first, so the timings are of compiled code, not of the JIT warming up.
+{
+  const warm = createWorld(7);
+  const ws = setupBattle(warm, squads);
+  for (let t = 0; t < 2 * 60 * TICK_HZ; t++) step(warm, due(ws, warm.tick));
+}
 const t0 = performance.now();
 const w = createWorld(7);
 const script = setupBattle(w, squads);

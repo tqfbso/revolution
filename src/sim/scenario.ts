@@ -85,8 +85,14 @@ export interface Scenario {
   script: Scripted[];
 }
 
-/** Place `squads` squads a side and script ten minutes of their orders. */
-export function setupBattle(w: World, squads: number): Scripted[] {
+/** The attackers of squad `s` (a player's squad in co-op): ten men from id s * 20. */
+export function squadMen(s: number): number[] {
+  return Array.from({ length: 10 }, (_, k) => s * 20 + k);
+}
+
+/** Place `squads` squads a side and script ten minutes of their orders. Without
+ * `scriptAttackers` the attackers wait for a player's orders. */
+export function setupBattle(w: World, squads: number, scriptAttackers = true): Scripted[] {
   const script: Scripted[] = [];
   const minute = 60 * TICK_HZ;
   for (let s = 0; s < squads; s++) {
@@ -103,7 +109,7 @@ export function setupBattle(w: World, squads: number): Scripted[] {
           0,
         ),
       );
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < (scriptAttackers ? 6 : 0); step++) {
       const [x, z, level, pace] = ATTACK[(s + step) % ATTACK.length];
       const team = step % 2 === 0 ? men : step % 4 === 1 ? men.slice(0, 5) : men.slice(5);
       script.push({

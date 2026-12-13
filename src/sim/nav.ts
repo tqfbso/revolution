@@ -138,7 +138,8 @@ function heuristic(n: Nav, a: number, b: number): number {
   const dx = Math.abs(ax - bx);
   const dz = Math.abs(az - bz);
   const dl = Math.abs(Math.trunc(a / plane) - Math.trunc(b / plane));
-  return 10 * (dx + dz) - 6 * Math.min(dx, dz) + dl * 30;
+  // weighted by 5/4: a slightly longer route found with far fewer nodes searched
+  return Math.trunc(((10 * (dx + dz) - 6 * Math.min(dx, dz) + dl * 30) * 5) / 4);
 }
 
 /**

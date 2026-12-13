@@ -21,7 +21,7 @@ export const TICK_HZ = 20;
 export const TICK_MS = 1000 / TICK_HZ;
 export const MAX_MEN = 128;
 export const PATH_MAX = 400;
-const PATHS_PER_TICK = 2; // A* searches a tick: keeps the worst tick well inside budget
+const PATHS_PER_TICK = 1; // A* searches a tick: keeps the worst tick well inside budget
 
 export const ROLE_RIFLE = 0;
 export const ROLE_MG = 1;
@@ -70,6 +70,9 @@ export interface Command {
   z: number;
   level: number;
   pace: number;
+  /** who sent it and its number, for measuring order delay; the simulation ignores both */
+  seat?: number;
+  seq?: number;
 }
 
 /** Shot events: shooter, start xyz, end xyz, man hit (-1 none). */

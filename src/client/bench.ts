@@ -94,7 +94,8 @@ export async function runBench(
       calls: info.drawCalls,
       triangles: info.triangles,
       budgetMs: v.budgetMs,
-      pass: p95Ms <= v.budgetMs,
+      // GPU timestamps arrive in batches, so only their mean is meaningful.
+      pass: (gpu ? meanMs : p95Ms) <= v.budgetMs,
     });
     panel.textContent = report(out, backend + (gpu ? ' (GPU time)' : ' (frame time)'));
   }
