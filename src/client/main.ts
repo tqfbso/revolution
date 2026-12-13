@@ -16,6 +16,7 @@ import { WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
 import { lineUp, loadSoldier } from './soldiers';
+import { createSoldierView, type SoldierView } from './soldierview';
 import { loadBuilding } from './building';
 import { PART_GONE } from '../sim/pieces';
 
@@ -73,6 +74,14 @@ async function start(): Promise<void> {
   const menView = createMenView();
   scene.add(menView.group);
   let soldiers: ReturnType<typeof lineUp> | null = null;
+  // The men in the fight as the Blender soldier; ?men=box keeps the capsules.
+  let soldierView: SoldierView | null = null;
+  if (params.get('men') !== 'box' && !params.has('viewer'))
+    void loadSoldier().then((a) => {
+      soldierView = createSoldierView(a);
+      scene.add(soldierView.group);
+      menView.hideBodies();
+    });
   if (params.get('viewer') === 'soldier')
     void loadSoldier().then((a) => {
       soldiers = lineUp(a, new THREE.Vector3(-8, 0.02, -6));
@@ -167,6 +176,7 @@ async function start(): Promise<void> {
     lastFrame = frameStart;
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
+    soldierView?.update(snap, prev, performance.now(), receivedAt);
     orders.tick(performance.now());
     view.tick(performance.now());
     debris.tick(performance.now());

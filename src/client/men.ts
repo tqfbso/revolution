@@ -2,7 +2,7 @@
 // posture, coloured by side, interpolated between simulation ticks. Shots are drawn as
 // short-lived tracers so the fire is readable.
 import * as THREE from 'three/webgpu';
-import type { Snapshot } from '../worker/protocol';
+import { INFO, type Snapshot } from '../worker/protocol';
 import { TICK_MS } from '../sim/world';
 
 const TEAM_COLOURS = [0x6f6a4c, 0x4a4f55];
@@ -10,6 +10,8 @@ const DEAD = 0x3a3631;
 
 export interface MenView {
   group: THREE.Group;
+  /** stop drawing the capsules once the soldiers take over (tracers stay) */
+  hideBodies(): void;
   update(snap: Snapshot | null, prev: Snapshot | null, now: number, receivedAt: number): void;
 }
 
@@ -62,6 +64,10 @@ export function createMenView(): MenView {
 
   return {
     group,
+    hideBodies() {
+      men.visible = false;
+      nose.visible = false;
+    },
     update(snap, prev, now, receivedAt) {
       if (!snap) return;
       const a = prev && prev.count === snap.count ? Math.min(1, (now - receivedAt) / TICK_MS) : 1;
@@ -78,9 +84,9 @@ export function createMenView(): MenView {
             prev.pos[i * 3 + 2] + (z - prev.pos[i * 3 + 2]) * a,
           );
         } else p.set(x, y, z);
-        const team = snap.info[i * 4];
-        const state = snap.info[i * 4 + 1];
-        const posture = snap.info[i * 4 + 2];
+        const team = snap.info[i * INFO];
+        const state = snap.info[i * INFO + 1];
+        const posture = snap.info[i * INFO + 2];
         const yaw = -snap.heading[i];
         if (posture === 2 || state !== 0) {
           // lying along the facing

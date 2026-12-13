@@ -10,7 +10,7 @@ import {
   type Command,
   type World,
 } from '../sim/world';
-import type { Mode, Snapshot, ToWorker } from './protocol';
+import { FLAG_FIRED, FLAG_HIT, INFO, type Mode, type Snapshot, type ToWorker } from './protocol';
 
 let world: World | null = null;
 let script: Scripted[] = [];
@@ -25,20 +25,27 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
   const n = w.count;
   const pos = new Float32Array(n * 3);
   const heading = new Float32Array(n);
-  const info = new Uint8Array(n * 4);
+  const info = new Uint8Array(n * INFO);
   const suppress = new Uint16Array(n);
   for (let i = 0; i < n; i++) {
     pos[i * 3] = w.x[i] / 1000;
     pos[i * 3 + 1] = w.y[i] / 1000;
     pos[i * 3 + 2] = w.z[i] / 1000;
     heading[i] = (w.heading[i] / TURN) * Math.PI * 2;
-    info[i * 4] = w.team[i];
-    info[i * 4 + 1] = w.state[i];
-    info[i * 4 + 2] = w.posture[i];
-    info[i * 4 + 3] = w.role[i];
+    const o = i * INFO;
+    info[o] = w.team[i];
+    info[o + 1] = w.state[i];
+    info[o + 2] = w.posture[i];
+    info[o + 3] = w.role[i];
+    info[o + 4] = w.pathAt[i] < w.pathLen[i] ? 1 + w.pace[i] : 0;
     suppress[i] = w.suppress[i];
   }
   const shotCount = w.shots.length / SHOT_FIELDS;
+  for (let s = 0; s < shotCount; s++) {
+    info[w.shots[s * SHOT_FIELDS] * INFO + 5] |= FLAG_FIRED;
+    const hit = w.shots[s * SHOT_FIELDS + 7];
+    if (hit >= 0) info[hit * INFO + 5] |= FLAG_HIT;
+  }
   const shots = new Float32Array(shotCount * 7);
   for (let s = 0; s < shotCount; s++) {
     for (let k = 0; k < 6; k++) shots[s * 7 + k] = w.shots[s * SHOT_FIELDS + 1 + k] / 1000;
