@@ -2,7 +2,9 @@
 import * as THREE from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createOverlay } from './overlay';
-import type { FromWorker, Snapshot } from '../worker/protocol';
+import type { Snapshot } from '../worker/protocol';
+import { startSession } from './session';
+import { setupOrders } from './orders';
 import { runBench, VIEWS } from './bench';
 import { createBlock } from '../sim/block';
 import { buildBlockView } from './blockview';
@@ -43,6 +45,8 @@ async function start(): Promise<void> {
   controls.minDistance = 4;
   controls.maxDistance = 260;
   controls.enableDamping = true;
+  // Left drag pans (shift or cmd + left drag turns), right click gives orders.
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: null };
   const fixed = VIEWS.find((v) => v.name === params.get('view'));
   if (fixed) {
     camera.position.set(...fixed.pos);
@@ -56,26 +60,20 @@ async function start(): Promise<void> {
   let snap: Snapshot | null = null;
   let prev: Snapshot | null = null;
   let receivedAt = 0;
-  const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), {
-    type: 'module',
-  });
-  worker.onmessage = (e: MessageEvent<FromWorker>) => {
+  const session = startSession(params, (next) => {
     prev = snap;
-    snap = e.data;
+    snap = next;
     receivedAt = performance.now();
-  };
-  worker.onerror = (e) => {
-    document.body.insertAdjacentHTML(
-      'beforeend',
-      `<pre id="error">Simulation failed: ${e.message}</pre>`,
-    );
-  };
-  worker.postMessage({
-    type: 'start',
-    seed: 7,
-    squads: Number(params.get('squads') ?? 1),
-    skipTicks: Number(params.get('skip') ?? 0) * 20,
   });
+  (window as unknown as { __session: unknown }).__session = session; // for tools/coopcheck.mjs
+  const orders = setupOrders(
+    renderer.domElement,
+    camera,
+    [view.group],
+    () => session.myMen,
+    (c) => session.order(c),
+  );
+  scene.add(orders.marker);
 
   const show = createOverlay();
   let frames = 0;
@@ -96,6 +94,7 @@ async function start(): Promise<void> {
   renderer.setAnimationLoop(() => {
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
+    orders.tick(performance.now());
     look.render();
     frames++;
     const now = performance.now();
@@ -108,6 +107,7 @@ async function start(): Promise<void> {
         tick: snap?.tick ?? 0,
         hash: snap?.hash ?? 0,
         simMs: snap?.stepMs ?? 0,
+        net: session.status(),
       });
       frames = 0;
       last = now;

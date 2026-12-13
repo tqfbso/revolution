@@ -10,15 +10,17 @@ import {
   type Command,
   type World,
 } from '../sim/world';
-import type { Snapshot, ToWorker } from './protocol';
+import type { Mode, Snapshot, ToWorker } from './protocol';
 
 let world: World | null = null;
 let script: Scripted[] = [];
 let pending: Command[] = [];
+const frames: { tick: number; cmds: Command[] }[] = [];
+let mode: Mode = 'solo';
 let paused = false;
 let next = 0;
 
-function send(w: World, stepMs: number): void {
+function send(w: World, stepMs: number, cmds: Command[]): void {
   const n = w.count;
   const pos = new Float32Array(n * 3);
   const heading = new Float32Array(n);
@@ -52,6 +54,8 @@ function send(w: World, stepMs: number): void {
     suppress,
     shots,
     stepMs,
+    cmds,
+    behind: frames.length,
   };
   (self as unknown as Worker).postMessage(msg, [
     pos.buffer,
@@ -62,15 +66,35 @@ function send(w: World, stepMs: number): void {
   ]);
 }
 
+function runTick(w: World, cmds: Command[]): void {
+  const t0 = performance.now();
+  step(w, [...due(script, w.tick), ...cmds]);
+  send(w, performance.now() - t0, cmds);
+}
+
 function loop(): void {
   if (!world) return;
   const now = performance.now();
+  if (mode === 'guest') {
+    // Run the host's frames as they come; catch up quickly if several are waiting.
+    let ran = 0;
+    while (
+      frames.length > 0 &&
+      frames[0].tick === world.tick &&
+      (ran === 0 || frames.length > 2) &&
+      ran < 20
+    ) {
+      runTick(world, frames.shift()!.cmds);
+      ran++;
+    }
+    while (frames.length > 0 && frames[0].tick < world.tick) frames.shift();
+    setTimeout(loop, ran > 0 ? TICK_MS * 0.8 : 4);
+    return;
+  }
   if (!paused && now >= next) {
-    const t0 = performance.now();
-    step(world, [...due(script, world.tick), ...pending]);
+    const cmds = pending;
     pending = [];
-    const t1 = performance.now();
-    send(world, t1 - t0);
+    runTick(world, cmds);
     next += TICK_MS;
     if (now - next > 500) next = now; // fell far behind (tab hidden): do not spiral
   }
@@ -80,12 +104,14 @@ function loop(): void {
 onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === 'start') {
+    mode = m.mode;
     world = createWorld(m.seed);
-    script = setupBattle(world, m.squads);
+    script = setupBattle(world, m.squads, mode === 'watch');
     // Fast-forward for screenshots and testing: ?skip=seconds.
     while (world.tick < m.skipTicks) step(world, due(script, world.tick));
     next = performance.now();
     loop();
   } else if (m.type === 'pause') paused = m.paused;
   else if (m.type === 'commands') pending.push(...m.commands);
+  else if (m.type === 'frames') frames.push(...m.frames);
 };

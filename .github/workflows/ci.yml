@@ -47,3 +47,21 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: node tools/crossbrowser.mjs
+
+  # Two browsers in lockstep co-op (host and guest tabs) order their squads about for a
+  # minute and must agree on every hash they compare.
+  coop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: |
+          npx vite preview --port 4173 --host 127.0.0.1 &
+          sleep 5
+          node tools/coopcheck.mjs 60

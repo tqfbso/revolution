@@ -70,6 +70,9 @@ export interface Command {
   z: number;
   level: number;
   pace: number;
+  /** who sent it and its number, for measuring order delay; the simulation ignores both */
+  seat?: number;
+  seq?: number;
 }
 
 /** Shot events: shooter, start xyz, end xyz, man hit (-1 none). */

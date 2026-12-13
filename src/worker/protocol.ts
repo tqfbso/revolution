@@ -1,10 +1,15 @@
 // Messages between the main thread and the simulation worker.
 import type { Command } from '../sim/world';
 
+export type Mode = 'solo' | 'host' | 'guest' | 'watch';
+
 export type ToWorker =
-  | { type: 'start'; seed: number; squads: number; skipTicks: number }
+  | { type: 'start'; seed: number; squads: number; skipTicks: number; mode: Mode }
   | { type: 'pause'; paused: boolean }
-  | { type: 'commands'; commands: Command[] };
+  /** solo and host: orders for the next tick */
+  | { type: 'commands'; commands: Command[] }
+  /** guest: the host's frames, to run in order */
+  | { type: 'frames'; frames: { tick: number; cmds: Command[] }[] };
 
 export interface Snapshot {
   type: 'snapshot';
@@ -20,6 +25,10 @@ export interface Snapshot {
   /** shots this tick: sx, sy, sz, ex, ey, ez in metres, then hit (1/0) */
   shots: Float32Array;
   stepMs: number;
+  /** host: the player orders that went into this tick, for the guests */
+  cmds: Command[];
+  /** guest: frames received but not yet run */
+  behind: number;
 }
 
 export type FromWorker = Snapshot;
