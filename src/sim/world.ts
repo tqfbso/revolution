@@ -1,52 +1,438 @@
-// The simulation world. Spike 1 holds only a handful of walkers so the whole pipeline
-// (worker, hash, cross-engine check, deploy) is proven before the real game lands on it.
+// The simulation world: the block (structure, voxels, navigation) and the men in it.
+// Integers only. Advanced by step() at a fixed 20 Hz from commands, hashed every tick.
+import { createBlock, STOREY, type Block } from './block';
+import { iatan2, isqrt } from './fixed';
 import { FNV_OFFSET, hashArray, hashInt } from './hash';
-import { isin, icos, mm, TURN } from './fixed';
+import {
+  buildNav,
+  findPath,
+  LEVELS,
+  nearestWalkable,
+  nodeCentre,
+  nodeLevel,
+  nodeOf,
+  type Nav,
+} from './nav';
+import { blockPieces, type Piece } from './pieces';
 import { nextInt, seedRng } from './rng';
+import { createVoxels, DIR_ONE, march, RAY_STEP, stampPiece, type Voxels } from './voxels';
 
 export const TICK_HZ = 20;
 export const TICK_MS = 1000 / TICK_HZ;
+export const MAX_MEN = 128;
+export const PATH_MAX = 400;
+const PATHS_PER_TICK = 2; // A* searches a tick: keeps the worst tick well inside budget
+
+export const ROLE_RIFLE = 0;
+export const ROLE_MG = 1;
+export const ROLE_MARKSMAN = 2;
+export const ROLE_AT = 3;
+export const ROLE_LEADER = 4;
+export const ROLE_MEDIC = 5;
+
+export const STATE_OK = 0;
+export const STATE_DOWN = 1;
+export const STATE_DEAD = 2;
+
+export const POSTURE_STAND = 0;
+export const POSTURE_CROUCH = 1;
+export const POSTURE_PRONE = 2;
+export const EYE = [1600, 1050, 300];
+export const BODY = [1800, 1250, 400];
+
+export const PACE_WALK = 0;
+export const PACE_RUN = 1;
+export const PACE_SNEAK = 2;
+const SPEED = [70, 175, 45]; // mm per tick
+const CRAWL = 15;
+
+export const SUPPRESS_CROUCH = 300;
+export const SUPPRESS_PINNED = 600;
+const SUPPRESS_MAX = 1000;
+const SUPPRESS_DECAY = 6;
+
+// Weapons by role: range, energy, cooldown ticks, spread per mille, damage min, damage span,
+// suppression of a near miss, magazine rounds.
+const WEAPON = [
+  [200000, 6, 14, 16, 40, 60, 70],
+  [200000, 8, 3, 28, 40, 60, 120],
+  [260000, 7, 30, 5, 60, 40, 80],
+  [200000, 6, 14, 18, 40, 60, 70],
+  [200000, 6, 16, 18, 40, 60, 70],
+  [200000, 6, 20, 20, 40, 60, 70],
+];
+
+export const CMD_MOVE = 1;
+export interface Command {
+  type: number;
+  men: number[];
+  x: number;
+  z: number;
+  level: number;
+  pace: number;
+}
+
+/** Shot events: shooter, start xyz, end xyz, man hit (-1 none). */
+export const SHOT_FIELDS = 8;
 
 export interface World {
   tick: number;
   rng: Uint32Array;
+  block: Block;
+  pieces: Piece[];
+  vox: Voxels;
+  nav: Nav;
   count: number;
-  x: Int32Array; // mm
-  y: Int32Array; // mm, up
-  z: Int32Array; // mm
-  heading: Int32Array; // 1/65536 turn
+  team: Uint8Array;
+  role: Uint8Array;
+  state: Uint8Array;
+  health: Int16Array;
+  posture: Uint8Array;
+  pace: Uint8Array;
+  x: Int32Array;
+  y: Int32Array;
+  z: Int32Array;
+  heading: Int32Array;
+  node: Int32Array;
+  goal: Int32Array;
+  wantPath: Uint8Array;
+  path: Int32Array;
+  pathLen: Int32Array;
+  pathAt: Int32Array;
+  target: Int16Array;
+  cooldown: Int16Array;
+  ammo: Int16Array;
+  suppress: Int16Array;
+  /** ticks left standing up after firing: a man who shoots shows himself */
+  exposed: Int16Array;
+  pathCursor: number;
+  shots: number[];
+  /** counters for tests and the debrief */
+  fired: number;
+  hits: number;
 }
 
-export function createWorld(seed: number, count = 20): World {
+export function createWorld(seed: number): World {
+  const block = createBlock(1);
+  const pieces = blockPieces(block);
+  const vox = createVoxels(block.minX, block.minZ, block.maxX, block.maxZ, LEVELS * STOREY + 2000);
+  for (const p of pieces) stampPiece(vox, p);
+  const nav = buildNav(block, pieces);
   const w: World = {
     tick: 0,
     rng: new Uint32Array(1),
-    count,
-    x: new Int32Array(count),
-    y: new Int32Array(count),
-    z: new Int32Array(count),
-    heading: new Int32Array(count),
+    block,
+    pieces,
+    vox,
+    nav,
+    count: 0,
+    team: new Uint8Array(MAX_MEN),
+    role: new Uint8Array(MAX_MEN),
+    state: new Uint8Array(MAX_MEN),
+    health: new Int16Array(MAX_MEN),
+    posture: new Uint8Array(MAX_MEN),
+    pace: new Uint8Array(MAX_MEN),
+    x: new Int32Array(MAX_MEN),
+    y: new Int32Array(MAX_MEN),
+    z: new Int32Array(MAX_MEN),
+    heading: new Int32Array(MAX_MEN),
+    node: new Int32Array(MAX_MEN),
+    goal: new Int32Array(MAX_MEN).fill(-1),
+    wantPath: new Uint8Array(MAX_MEN),
+    path: new Int32Array(MAX_MEN * PATH_MAX),
+    pathLen: new Int32Array(MAX_MEN),
+    pathAt: new Int32Array(MAX_MEN),
+    target: new Int16Array(MAX_MEN).fill(-1),
+    cooldown: new Int16Array(MAX_MEN),
+    ammo: new Int16Array(MAX_MEN),
+    suppress: new Int16Array(MAX_MEN),
+    exposed: new Int16Array(MAX_MEN),
+    pathCursor: 0,
+    shots: [],
+    fired: 0,
+    hits: 0,
   };
   seedRng(w.rng, seed);
-  for (let i = 0; i < count; i++) {
-    w.x[i] = nextInt(w.rng, mm(40)) - mm(20);
-    w.z[i] = nextInt(w.rng, mm(40)) - mm(20);
-    w.heading[i] = nextInt(w.rng, TURN);
-  }
   return w;
 }
 
-const SPEED = mm(1.4) / TICK_HZ; // walking pace per tick
+/** Add a man standing on the nearest walkable cell to (x, z) on a level. Returns his id. */
+export function addMan(
+  w: World,
+  team: number,
+  role: number,
+  x: number,
+  z: number,
+  level: number,
+): number {
+  const i = w.count++;
+  const node = nearestWalkable(w.nav, x, z, level, 10);
+  if (node < 0) throw new Error(`no room for a man at ${x},${z} level ${level}`);
+  const [cx, cy, cz] = nodeCentre(w.nav, node);
+  w.team[i] = team;
+  w.role[i] = role;
+  w.state[i] = STATE_OK;
+  w.health[i] = 100;
+  w.posture[i] = POSTURE_CROUCH;
+  w.x[i] = cx;
+  w.y[i] = cy;
+  w.z[i] = cz;
+  w.node[i] = node;
+  w.heading[i] = team === 0 ? 0 : 32768;
+  w.ammo[i] = role === ROLE_MG ? 600 : 210;
+  return i;
+}
 
-export function step(w: World): void {
+function applyCommand(w: World, c: Command): void {
+  if (c.type !== CMD_MOVE) return;
+  // Spread the men over a small grid around the point so they do not stack.
+  c.men.forEach((m, k) => {
+    if (m < 0 || m >= w.count || w.state[m] !== STATE_OK) return;
+    const ox = ((k % 3) - 1) * 1500;
+    const oz = (Math.trunc(k / 3) - 1) * 1500;
+    const goal = nearestWalkable(w.nav, c.x + ox, c.z + oz, c.level, 8);
+    if (goal < 0) return;
+    w.goal[m] = goal;
+    w.pace[m] = c.pace;
+    w.wantPath[m] = 1;
+  });
+}
+
+function planPaths(w: World): void {
+  let done = 0;
+  for (let n = 0; n < w.count && done < PATHS_PER_TICK; n++) {
+    const i = (w.pathCursor + n) % w.count;
+    if (!w.wantPath[i]) continue;
+    w.wantPath[i] = 0;
+    done++;
+    const out = w.path.subarray(i * PATH_MAX, (i + 1) * PATH_MAX);
+    const len = findPath(w.nav, w.node[i], w.goal[i], out);
+    w.pathLen[i] = len < 0 ? 0 : len;
+    w.pathAt[i] = 0;
+  }
+  if (w.count > 0) w.pathCursor = (w.pathCursor + 1) % w.count;
+}
+
+function move(w: World, i: number): void {
+  if (w.pathAt[i] >= w.pathLen[i]) {
+    if (w.exposed[i] > 0) w.exposed[i]--;
+    else if (w.posture[i] === POSTURE_STAND) w.posture[i] = POSTURE_CROUCH;
+    if (w.suppress[i] >= SUPPRESS_PINNED) w.posture[i] = POSTURE_PRONE;
+    else if (w.posture[i] === POSTURE_PRONE) w.posture[i] = POSTURE_CROUCH;
+    return;
+  }
+  const pinned = w.suppress[i] >= SUPPRESS_PINNED;
+  let speed = SPEED[w.pace[i]];
+  if (pinned) speed = CRAWL;
+  else if (w.suppress[i] >= SUPPRESS_CROUCH && speed > SPEED[PACE_SNEAK]) speed = SPEED[PACE_SNEAK];
+  w.posture[i] = pinned
+    ? POSTURE_PRONE
+    : w.pace[i] === PACE_SNEAK || speed === SPEED[PACE_SNEAK]
+      ? POSTURE_CROUCH
+      : POSTURE_STAND;
+  let left = speed;
+  while (left > 0 && w.pathAt[i] < w.pathLen[i]) {
+    const next = w.path[i * PATH_MAX + w.pathAt[i]];
+    const [tx, ty, tz] = nodeCentre(w.nav, next);
+    const dx = tx - w.x[i];
+    const dy = ty - w.y[i];
+    const dz = tz - w.z[i];
+    const d = isqrt(dx * dx + dy * dy + dz * dz);
+    if (dx !== 0 || dz !== 0) w.heading[i] = iatan2(dz, dx);
+    if (d <= left) {
+      w.x[i] = tx;
+      w.y[i] = ty;
+      w.z[i] = tz;
+      w.node[i] = next;
+      w.pathAt[i]++;
+      left -= d;
+    } else {
+      w.x[i] += Math.trunc((dx * left) / d);
+      w.y[i] += Math.trunc((dy * left) / d);
+      w.z[i] += Math.trunc((dz * left) / d);
+      left = 0;
+    }
+  }
+}
+
+/** A man looks and shoots from a little ahead of his feet toward his target: leaning into
+ * a window or round a corner. Returns the eye point [x, y, z]. */
+const LEAN = 600;
+function eyeToward(
+  w: World,
+  i: number,
+  tx: number,
+  tz: number,
+  peek = false,
+): [number, number, number] {
+  const dx = tx - w.x[i];
+  const dz = tz - w.z[i];
+  const h = isqrt(dx * dx + dz * dz);
+  const lean = h > LEAN * 2 ? LEAN : 0;
+  return [
+    w.x[i] + (h > 0 ? Math.trunc((dx * lean) / h) : 0),
+    w.y[i] + EYE[peek && w.posture[i] === POSTURE_CROUCH ? POSTURE_STAND : w.posture[i]],
+    w.z[i] + (h > 0 ? Math.trunc((dz * lean) / h) : 0),
+  ];
+}
+
+/** Can man i see man j? Eye to chest through the voxels. */
+export function canSee(w: World, i: number, j: number, peek = false): boolean {
+  const [sx, sy, sz] = eyeToward(w, i, w.x[j], w.z[j], peek);
+  const ty = w.y[j] + Math.trunc((BODY[w.posture[j]] * 2) / 3);
+  const dx = w.x[j] - sx;
+  const dy = ty - sy;
+  const dz = w.z[j] - sz;
+  const d = isqrt(dx * dx + dy * dy + dz * dz);
+  if (d === 0) return true;
+  const ux = Math.trunc((dx * DIR_ONE) / d);
+  const uy = Math.trunc((dy * DIR_ONE) / d);
+  const uz = Math.trunc((dz * DIR_ONE) / d);
+  return march(w.vox, sx, sy, sz, ux, uy, uz, d, 0) >= d - RAY_STEP;
+}
+
+function scan(w: World, i: number): void {
+  const range = WEAPON[w.role[i]][0];
+  const r2 = range * range;
+  let tried = 0;
+  let lastD = -1;
+  let lastJ = -1;
+  w.target[i] = -1;
+  // Try the nearest enemies first, at most four sight lines a scan.
+  while (tried < 4) {
+    let best = -1;
+    let bestD = 0;
+    for (let j = 0; j < w.count; j++) {
+      if (w.team[j] === w.team[i] || w.state[j] === STATE_DEAD) continue;
+      const dx = w.x[j] - w.x[i];
+      const dy = w.y[j] - w.y[i];
+      const dz = w.z[j] - w.z[i];
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d > r2) continue;
+      if (d < lastD || (d === lastD && j <= lastJ)) continue;
+      if (best < 0 || d < bestD) {
+        best = j;
+        bestD = d;
+      }
+    }
+    if (best < 0) return;
+    tried++;
+    if (canSee(w, i, best, true)) {
+      w.target[i] = best;
+      return;
+    }
+    lastD = bestD;
+    lastJ = best;
+  }
+}
+
+function fire(w: World, i: number): void {
+  const t = w.target[i];
+  const wp = WEAPON[w.role[i]];
+  // Rise to fire over the cover, and stay exposed for a moment after.
+  if (w.posture[i] === POSTURE_CROUCH && w.pathAt[i] >= w.pathLen[i]) w.posture[i] = POSTURE_STAND;
+  w.exposed[i] = 30;
+  const [sx, sy, sz] = eyeToward(w, i, w.x[t], w.z[t]);
+  const ty = w.y[t] + Math.trunc((BODY[w.posture[t]] * 2) / 3);
+  let dx = w.x[t] - sx;
+  let dy = ty - sy;
+  let dz = w.z[t] - sz;
+  const dist = isqrt(dx * dx + dy * dy + dz * dz);
+  if (dist === 0) return;
+  let spread = wp[3];
+  spread = Math.trunc((spread * (1000 + w.suppress[i])) / 1000);
+  if (w.pathAt[i] < w.pathLen[i]) spread *= 2;
+  if (w.posture[i] === POSTURE_PRONE) spread = Math.trunc(spread / 2);
+  const off = (r: number) => Math.trunc((dist * spread * (r - 1000)) / 1000000);
+  dx += off(nextInt(w.rng, 2001));
+  dy += off(nextInt(w.rng, 2001));
+  dz += off(nextInt(w.rng, 2001));
+  const len = isqrt(dx * dx + dy * dy + dz * dz);
+  const ux = Math.trunc((dx * DIR_ONE) / len);
+  const uy = Math.trunc((dy * DIR_ONE) / len);
+  const uz = Math.trunc((dz * DIR_ONE) / len);
+  const stop = march(w.vox, sx, sy, sz, ux, uy, uz, wp[0], wp[1]);
+  // The first man the round passes through is hit; anyone it passes close to is suppressed.
+  let hit = -1;
+  let hitT = stop;
+  for (let j = 0; j < w.count; j++) {
+    if (j === i || w.state[j] === STATE_DEAD) continue;
+    const body = BODY[w.posture[j]];
+    const wx = w.x[j] - sx;
+    const wy = w.y[j] + (body >> 1) - sy;
+    const wz = w.z[j] - sz;
+    const tAlong = Math.trunc((wx * ux + wy * uy + wz * uz) / DIR_ONE);
+    if (tAlong <= 0 || tAlong >= hitT) continue;
+    const cx = Math.trunc((ux * tAlong) / DIR_ONE) - wx;
+    const cy = Math.trunc((uy * tAlong) / DIR_ONE) + sy - w.y[j];
+    const cz = Math.trunc((uz * tAlong) / DIR_ONE) - wz;
+    const h2 = cx * cx + cz * cz;
+    if (h2 < 300 * 300 && cy >= 0 && cy <= body) {
+      hit = j;
+      hitT = tAlong;
+    }
+  }
+  for (let j = 0; j < w.count; j++) {
+    if (j === i || j === hit || w.state[j] === STATE_DEAD) continue;
+    const wx = w.x[j] - sx;
+    const wy = w.y[j] + 800 - sy;
+    const wz = w.z[j] - sz;
+    const tAlong = Math.trunc((wx * ux + wy * uy + wz * uz) / DIR_ONE);
+    if (tAlong <= 0 || tAlong > hitT + 1500) continue;
+    const cx = Math.trunc((ux * tAlong) / DIR_ONE) - wx;
+    const cy = Math.trunc((uy * tAlong) / DIR_ONE) - wy;
+    const cz = Math.trunc((uz * tAlong) / DIR_ONE) - wz;
+    if (cx * cx + cy * cy + cz * cz < 1500 * 1500)
+      w.suppress[j] = Math.min(SUPPRESS_MAX, w.suppress[j] + wp[6]);
+  }
+  if (hit >= 0) {
+    w.hits++;
+    w.health[hit] -= wp[4] + nextInt(w.rng, wp[5]);
+    w.suppress[hit] = SUPPRESS_MAX;
+    if (w.health[hit] <= 0) {
+      w.state[hit] = STATE_DEAD;
+      w.posture[hit] = POSTURE_PRONE;
+      w.pathLen[hit] = 0;
+    } else if (w.health[hit] < 50) {
+      w.state[hit] = STATE_DOWN;
+      w.posture[hit] = POSTURE_PRONE;
+      w.pathLen[hit] = 0;
+    }
+  }
+  w.fired++;
+  w.ammo[i]--;
+  w.cooldown[i] = wp[2] + nextInt(w.rng, 1 + (wp[2] >> 1));
+  w.heading[i] = iatan2(dz, dx);
+  w.shots.push(
+    i,
+    sx,
+    sy,
+    sz,
+    sx + Math.trunc((ux * hitT) / DIR_ONE),
+    sy + Math.trunc((uy * hitT) / DIR_ONE),
+    sz + Math.trunc((uz * hitT) / DIR_ONE),
+    hit,
+  );
+}
+
+export function step(w: World, cmds: Command[] = []): void {
+  w.shots.length = 0;
+  for (const c of cmds) applyCommand(w, c);
+  planPaths(w);
   for (let i = 0; i < w.count; i++) {
-    if (nextInt(w.rng, 40) === 0)
-      w.heading[i] = (w.heading[i] + nextInt(w.rng, 16384) - 8192 + TURN) % TURN;
-    w.x[i] += Math.trunc((icos(w.heading[i]) * SPEED) / 16384);
-    w.z[i] += Math.trunc((isin(w.heading[i]) * SPEED) / 16384);
-    // keep inside a 40 m square by turning back
-    if (w.x[i] > mm(20) || w.x[i] < -mm(20) || w.z[i] > mm(20) || w.z[i] < -mm(20))
-      w.heading[i] = (w.heading[i] + TURN / 2) % TURN;
+    if (w.state[i] !== STATE_OK) continue;
+    move(w, i);
+    if (w.suppress[i] > 0) w.suppress[i] = Math.max(0, w.suppress[i] - SUPPRESS_DECAY);
+    if ((w.tick + i) % 10 === 0) scan(w, i);
+    if (w.cooldown[i] > 0) {
+      w.cooldown[i]--;
+      continue;
+    }
+    const t = w.target[i];
+    if (t < 0 || w.state[t] === STATE_DEAD || w.ammo[i] <= 0) continue;
+    if (w.suppress[i] >= SUPPRESS_PINNED) continue;
+    if (w.pace[i] === PACE_RUN && w.pathAt[i] < w.pathLen[i]) continue;
+    fire(w, i);
   }
   w.tick++;
 }
@@ -54,8 +440,23 @@ export function step(w: World): void {
 export function hashWorld(w: World): number {
   let h = hashInt(FNV_OFFSET, w.tick);
   h = hashInt(h, w.rng[0]);
-  h = hashArray(h, w.x, w.count);
-  h = hashArray(h, w.y, w.count);
-  h = hashArray(h, w.z, w.count);
-  return hashArray(h, w.heading, w.count);
+  h = hashInt(h, w.count);
+  const n = w.count;
+  h = hashArray(h, w.state, n);
+  h = hashArray(h, w.health, n);
+  h = hashArray(h, w.posture, n);
+  h = hashArray(h, w.x, n);
+  h = hashArray(h, w.y, n);
+  h = hashArray(h, w.z, n);
+  h = hashArray(h, w.heading, n);
+  h = hashArray(h, w.node, n);
+  h = hashArray(h, w.pathAt, n);
+  h = hashArray(h, w.pathLen, n);
+  h = hashArray(h, w.target, n);
+  h = hashArray(h, w.cooldown, n);
+  h = hashArray(h, w.ammo, n);
+  h = hashArray(h, w.exposed, n);
+  return hashArray(h, w.suppress, n);
 }
+
+export { nodeLevel, nodeOf };

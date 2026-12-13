@@ -30,6 +30,8 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
+      # The M1 simulation budget: 100 men, mean tick under 2 ms, worst under 8 ms.
+      - run: npx vite-node tools/simbench.ts 5 10
       - run: npm run build
 
   # The simulation must give the same game in every JavaScript engine (lockstep co-op

@@ -16,6 +16,7 @@ await page.waitForTimeout(Number(wait));
 console.log(
   await page.evaluate(
     () =>
+      document.getElementById('error')?.textContent ??
       document.getElementById('bench')?.textContent ??
       document.getElementById('overlay')?.textContent ??
       document.body.innerText.slice(0, 300),
