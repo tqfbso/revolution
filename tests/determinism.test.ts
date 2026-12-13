@@ -15,20 +15,20 @@ describe('determinism', () => {
     expect(play(7, 10)).toMatchInlineSnapshot(`
       {
         "dead": 6,
-        "every": "bc1579eb",
+        "every": "4ad6191d",
         "fired": 11,
         "hits": 7,
         "marks": [
-          "0298a12d",
-          "82354cda",
-          "19d1766e",
-          "0bf34a4a",
-          "3b1bb9ea",
-          "5a0676d5",
-          "a8515174",
-          "b01cfed4",
-          "79ef4079",
-          "4466f58d",
+          "5c1b77bd",
+          "0786eaaa",
+          "417b0ffe",
+          "b7bc885a",
+          "2b6481fa",
+          "42276ab5",
+          "6e078524",
+          "85c9c184",
+          "30d51d99",
+          "8d671c6d",
         ],
       }
     `);

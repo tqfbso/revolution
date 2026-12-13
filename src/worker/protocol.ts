@@ -28,7 +28,7 @@ export interface Snapshot {
   pos: Float32Array;
   heading: Float32Array; // radians
   /** INFO bytes per man: team, state, posture, role, motion (0 still, 1 + pace), flags,
-   * morale state (steady, shaken, pinned, broken), health */
+   * morale state (steady, shaken, pinned, broken), health, order (ORDER_*) */
   info: Uint8Array;
   suppress: Uint16Array;
   /** shots this tick: sx, sy, sz, ex, ey, ez in metres, then hit (1/0) */
@@ -40,6 +40,10 @@ export interface Snapshot {
   behind: number;
   /** charges that went off this tick: x, y, z, radius in metres */
   blasts: Float32Array;
+  /** grenades in flight and planted charges: kind, x, y, z (m), seconds left */
+  things: Float32Array;
+  /** smoke clouds: x, y, z, radius (m) */
+  smoke: Float32Array;
   /** structural parts that changed this tick: kind (0 panel, 1 slab), part, new state */
   debris: Int32Array;
   /** the whole damage state, whenever it changed since the last snapshot */
@@ -56,7 +60,7 @@ export interface StructureState {
 export type FromWorker = Snapshot;
 
 /** Bytes per man in Snapshot.info. */
-export const INFO = 8;
+export const INFO = 9;
 /** Snapshot.info flags: fired this tick, was hit this tick, changing magazines, giving first
  * aid, (down men) bleeding stopped, out of ammunition. */
 export const FLAG_FIRED = 1;

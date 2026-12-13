@@ -87,6 +87,10 @@ milestone and triggers the fallback written in ENGINE.md.
   squad defending the block.
 - Orders: move, move fast, sneak, hold, suppress an area or a window, assault, stack and
   clear a room, breach a wall, go to the roof, fall back, use smoke.
+  - Built: 1, 2, 3 pick fireteam A, B or the squad; right click moves (double: fast, alt:
+    sneak); H hold, F suppress, A assault, C clear room (grenade first), B breach (the AT
+    gunner plants a charge and gets back), R roof, G fall back, S smoke. Combat model
+    (decision 006): wounds that bleed, buddy aid and the medic, morale, magazines.
 - Combat model: suppression, morale (steady, shaken, pinned, broken), wounds (walking,
   down, dead) with buddy aid and the medic, ammunition per man.
 - AI squad: defends in depth, suppresses before moving, falls back room by room,
