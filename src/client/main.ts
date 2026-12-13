@@ -13,7 +13,11 @@ const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
 
 async function start(): Promise<void> {
-  const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL });
+  const renderer = new THREE.WebGPURenderer({
+    antialias: false,
+    forceWebGL,
+    trackTimestamp: params.has('bench'),
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
