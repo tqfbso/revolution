@@ -66,6 +66,13 @@ export interface LookOptions {
 
 export type Grade = ReturnType<typeof makeGrade>;
 
+/** The scene is drawn at about this many pixels before TAAU brings it to full size. */
+const SCENE_PIXELS = 2_200_000;
+function sceneScale(renderer: THREE.WebGPURenderer): number {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  return THREE.MathUtils.clamp(Math.sqrt(SCENE_PIXELS / (size.x * size.y)), 0.5, 0.85);
+}
+
 // Morning, high thin cloud: the sun from the south-west, warm but not golden.
 const SUN_DIR = new THREE.Vector3(-0.62, 0.55, 0.42).normalize();
 const HAZE = new THREE.Color(0xaeb3b1);
@@ -218,9 +225,7 @@ export function setupLook(
   // High tier: the scene at a fraction of the drawing buffer, reconstructed to full size by
   // TAAU. Low tier: full size with TRAA.
   const upscale = opts.tier === 'high';
-  let scale = upscale
-    ? THREE.MathUtils.clamp(opts.scale ?? (renderer.getPixelRatio() >= 2 ? 0.6 : 0.85), 0.25, 1)
-    : 1;
+  let scale = upscale ? THREE.MathUtils.clamp(opts.scale ?? sceneScale(renderer), 0.25, 1) : 1;
 
   // Pre-pass for normals, depth and motion; AO from it; the beauty pass reads the AO for its
   // indirect light only.

@@ -32,6 +32,8 @@ import { setupCameraKeys } from './camkeys';
 import { createCutaway, XRAY_LAYER } from './cutaway';
 
 const params = new URLSearchParams(location.search);
+/** the most pixels the drawing buffer may have (a 13-inch MacBook Air screen is 4.3 million) */
+const MAX_PIXELS = 5_000_000;
 const forceWebGL = params.get('renderer') === 'webgl2';
 
 async function start(): Promise<void> {
@@ -43,7 +45,16 @@ async function start(): Promise<void> {
     // until it is checked on the Mac: under WebGL2 it loses the sun's shadows.
     reversedDepthBuffer: params.get('depth') === 'reversed',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
+  // The drawing buffer is held to a pixel budget: a full-screen window on a 5K display at
+  // the display's own density is 14 million pixels, three times a laptop screen, and the
+  // full-size passes (TAAU, sharpen, grade) cost the GPU per pixel whatever the render scale.
+  // The browser stretches the canvas to the window; the interface stays sharp. ?dpr= overrides.
+  const pixelRatio = () => {
+    if (params.has('dpr')) return Math.min(window.devicePixelRatio, Number(params.get('dpr')));
+    const budget = Math.sqrt(MAX_PIXELS / (window.innerWidth * window.innerHeight));
+    return Math.max(1, Math.min(window.devicePixelRatio, 2, budget));
+  };
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
   await renderer.init();
@@ -229,6 +240,7 @@ async function start(): Promise<void> {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
