@@ -153,9 +153,15 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
     back at where they came from; suppressed men fire less; a hit wounds more often than
     it kills; men in the open under fire get down. 100 men over ten minutes: 601 rounds
     and 67 hits before, 2,784 rounds and 99 hits after.
-  - Next: cover seeking on contact, a defence that watches its approaches, and slower,
-    less one-sided room clearing (the scripted assault is still decided inside a minute
-    once the attackers are in the building).
+  - Built (step 2): fire discipline, no man fires with a mate near his line of fire (a
+    quarter of all hits in an assault were on the shooter's own side; now about one in
+    forty); the wounded bleed half as fast, so the fight's casualties are not still dying
+    after it. A man in the open under fire, or walking into it, runs to the nearest cover he
+    can reach within 6 m, low cover he can fire over first. The defending commander learns
+    where incoming fire comes from and turns the fireteam not in contact to the windows on
+    a threatened side.
+  - Next: slower, less one-sided room clearing (the scripted assault is still decided
+    inside a minute once the attackers are in the building).
 - Sound: rifle and machine gun reports with distance (crack and thump, echo off the
   buildings), impacts, suppression cracks overhead, grenades and charges, callouts by the
   men (contact, reloading, man down), and a quiet city ambience. Mixed so the fight reads

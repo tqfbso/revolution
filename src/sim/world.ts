@@ -6,6 +6,7 @@ import { FNV_OFFSET, hashArray, hashInt } from './hash';
 import {
   buildNav,
   CELL,
+  clearWalk,
   findPath,
   LEVELS,
   nearestWalkable,
@@ -88,6 +89,18 @@ const CALLOUT_RANGE = 20000;
 /** a man fires back at rounds coming in for this long, with this chance per mille a tick */
 const RETURN_FIRE_TICKS = 4 * TICK_HZ;
 const RETURN_FIRE_CHANCE = 150;
+/** a mate this close to the line of fire stops a man firing; he waits this long to look again */
+const MATE_CLEAR = 900;
+const MATE_WAIT = 5;
+/** Cover: a man in the open with fire coming in, or an enemy in his sights, looks for
+ * something solid between him and the threat within COVER_REACH of where he stands, and
+ * runs to it. He looks again no sooner than COVER_EVERY. Cover is a solid voxel within
+ * COVER_NEAR of him on the line to the threat: low cover hides him crouched and lets him fire
+ * standing (a car, a low wall, rubble); full cover hides him altogether (a corner). */
+const COVER_RINGS = [2000, 4000, 6000];
+const COVER_EVERY = 6 * TICK_HZ;
+const COVER_NEAR = 3000;
+const COVER_THREAT = 2 * TICK_HZ;
 /** ticks for the aim to settle on a new target */
 const AIM_SETTLE = 60;
 
@@ -96,7 +109,7 @@ const AIM_SETTLE = 60;
 // medic patches him up enough to fight again.
 export const HEALTH_WALKING = 70;
 export const HEALTH_DOWN = 50;
-const BLEED_TICKS = 20;
+const BLEED_TICKS = 40; // a man down loses a point of health every two seconds until treated
 const AID_REACH = 1500;
 const BUDDY_TICKS = 100;
 const MEDIC_TICKS = 220;
@@ -227,6 +240,8 @@ export interface World {
   threatY: Int32Array;
   threatZ: Int32Array;
   threatAt: Int32Array;
+  /** last tick he looked for cover */
+  coverAt: Int32Array;
   cooldown: Int16Array;
   ammo: Int16Array;
   suppress: Int16Array;
@@ -303,6 +318,7 @@ export function createWorld(seed: number): World {
     threatY: new Int32Array(MAX_MEN),
     threatZ: new Int32Array(MAX_MEN),
     threatAt: new Int32Array(MAX_MEN).fill(-100000),
+    coverAt: new Int32Array(MAX_MEN).fill(-100000),
     cooldown: new Int16Array(MAX_MEN),
     ammo: new Int16Array(MAX_MEN),
     suppress: new Int16Array(MAX_MEN),
@@ -720,14 +736,131 @@ function scan(w: World, i: number, elapsed: number): void {
   w.spotFor[i] = 0;
 }
 
+/** Is there something solid within COVER_NEAR of (x, h, z) on the line toward (tx, ty, tz)? */
+function shielded(
+  w: World,
+  x: number,
+  h: number,
+  z: number,
+  tx: number,
+  ty: number,
+  tz: number,
+): boolean {
+  const dx = tx - x;
+  const dy = ty - h;
+  const dz = tz - z;
+  const d = isqrt(dx * dx + dy * dy + dz * dz);
+  if (d <= COVER_NEAR) return false;
+  const ux = Math.trunc((dx * DIR_ONE) / d);
+  const uy = Math.trunc((dy * DIR_ONE) / d);
+  const uz = Math.trunc((dz * DIR_ONE) / d);
+  return march(w.vox, x, h, z, ux, uy, uz, COVER_NEAR, 0) < COVER_NEAR;
+}
+
+/** 0 none, 1 full (hidden even standing), 2 low (hidden crouched, can fire standing). */
+function coverAt(w: World, x: number, y: number, z: number, tx: number, ty: number, tz: number) {
+  if (!shielded(w, x, y + 700, z, tx, ty, tz)) return 0;
+  return shielded(w, x, y + EYE[POSTURE_STAND], z, tx, ty, tz) ? 1 : 2;
+}
+
+/** A man in the open under threat moves to the nearest cover he can walk straight to,
+ * preferring low cover he can fire over. Returns true if he is moving to it. */
+function takeCover(w: World, i: number): boolean {
+  if (w.tick - w.coverAt[i] < COVER_EVERY) return false;
+  const t = w.target[i];
+  const fresh = w.tick - w.threatAt[i] < COVER_THREAT;
+  const moving = w.pathAt[i] < w.pathLen[i];
+  if (!fresh && (t < 0 || moving)) return false;
+  if (buildingAt(w, w.x[i], w.z[i]) >= 0) return false;
+  w.coverAt[i] = w.tick;
+  const tx = fresh ? w.threatX[i] : w.x[t];
+  const ty = fresh ? w.threatY[i] : w.y[t] + EYE[POSTURE_STAND];
+  const tz = fresh ? w.threatZ[i] : w.z[t];
+  if (coverAt(w, w.x[i], w.y[i], w.z[i], tx, ty, tz) === 2) return false;
+  const level = nodeLevel(w.nav, w.node[i]);
+  // Bearings from the threat, so the first tried are the ones off to his sides.
+  const ax = w.x[i] - tx;
+  const az = w.z[i] - tz;
+  let full = -1;
+  for (const r of COVER_RINGS)
+    for (let k = 0; k < 8; k++) {
+      // k: 0 left, 1 right, 2 back-left, 3 back-right, 4 back, 5 fwd-left, 6 fwd-right, 7 fwd
+      const [fa, fs] = [
+        [0, 1],
+        [0, -1],
+        [-1, 1],
+        [-1, -1],
+        [-1, 0],
+        [1, 1],
+        [1, -1],
+        [1, 0],
+      ][k];
+      // forward (toward the threat) is -a; side is a rotated a quarter turn
+      let dx = -fa * ax + fs * -az;
+      let dz = -fa * az + fs * ax;
+      const dl = isqrt(dx * dx + dz * dz) || 1;
+      dx = Math.trunc((dx * r) / dl);
+      dz = Math.trunc((dz * r) / dl);
+      const x = w.x[i] + dx;
+      const z = w.z[i] + dz;
+      if (buildingAt(w, x, z) >= 0) continue;
+      const node = nodeOf(w.nav, x, z, level);
+      if (node < 0 || !w.nav.walk[node] || !clearWalk(w.nav, w.node[i], node)) continue;
+      const c = coverAt(w, x, w.y[i], z, tx, ty, tz);
+      if (c === 2) {
+        sendTo(w, [i], x, z, level, PACE_RUN, ORDER_NONE);
+        return true;
+      }
+      if (c === 1 && full < 0) full = node;
+    }
+  if (full < 0) return false;
+  const [x, , z] = nodeCentre(w.nav, full);
+  sendTo(w, [i], x, z, level, PACE_RUN, ORDER_NONE);
+  return true;
+}
+
 function fire(w: World, i: number): void {
   const t = w.target[i];
   shoot(w, i, w.x[t], w.y[t] + Math.trunc((BODY[w.posture[t]] * 2) / 3), w.z[t]);
 }
 
+/** Fire discipline: no man fires with a mate (standing, crouched, lying or down) within
+ * MATE_CLEAR of his line of fire short of the target. */
+function mateInLine(w: World, i: number, tx: number, ty: number, tz: number): boolean {
+  const sx = w.x[i];
+  const sy = w.y[i] + EYE[w.posture[i]];
+  const sz = w.z[i];
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dz = tz - sz;
+  const len2 = dx * dx + dy * dy + dz * dz;
+  if (len2 === 0) return false;
+  for (let j = 0; j < w.count; j++) {
+    if (j === i || w.team[j] !== w.team[i] || w.state[j] === STATE_DEAD) continue;
+    const lying = w.state[j] !== STATE_OK || w.posture[j] === POSTURE_PRONE;
+    const body = lying ? BODY[POSTURE_PRONE] : BODY[w.posture[j]];
+    const mx = w.x[j] - sx;
+    const mz = w.z[j] - sz;
+    // the nearest point of the line to him, as a share of its length (in 1/1024)
+    const along = Math.trunc(
+      ((mx * dx + (w.y[j] + (body >> 1) - sy) * dy + mz * dz) * 1024) / len2,
+    );
+    if (along <= 0 || along >= 1024) continue;
+    const px = Math.trunc((dx * along) / 1024) - mx;
+    const pz = Math.trunc((dz * along) / 1024) - mz;
+    const py = sy + Math.trunc((dy * along) / 1024) - w.y[j];
+    if (px * px + pz * pz < MATE_CLEAR * MATE_CLEAR && py > -300 && py < body + 600) return true;
+  }
+  return false;
+}
+
 /** One round from man i toward (tx, ty, tz). */
 function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
   const wp = WEAPON[w.role[i]];
+  if (mateInLine(w, i, tx, ty, tz)) {
+    w.cooldown[i] = MATE_WAIT;
+    return;
+  }
   // Rise to fire over the cover, and stay exposed for a moment after.
   if (w.posture[i] === POSTURE_CROUCH && w.pathAt[i] >= w.pathLen[i]) w.posture[i] = POSTURE_STAND;
   w.exposed[i] = 30;
@@ -1179,6 +1312,13 @@ export function step(w: World, cmds: Command[] = []): void {
     }
     const every = w.order[i] === ORDER_CLEAR ? 2 : 10;
     if ((w.tick + i) % every === 0) scan(w, i, every);
+    if (
+      (w.tick + i) % 10 === 5 &&
+      w.order[i] === ORDER_NONE &&
+      !w.wantPath[i] &&
+      (w.pathAt[i] >= w.pathLen[i] || w.pace[i] !== PACE_RUN)
+    )
+      takeCover(w, i);
     if (w.target[i] >= 0 && w.aimFor[i] < AIM_SETTLE) w.aimFor[i]++;
     if (w.reload[i] > 0) {
       if (--w.reload[i] === 0) w.mag[i] = Math.min(w.ammo[i], WEAPON[w.role[i]][7]);
@@ -1237,6 +1377,7 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.spotFor, n);
   h = hashArray(h, w.aimFor, n);
   h = hashArray(h, w.threatAt, n);
+  h = hashArray(h, w.coverAt, n);
   h = hashArray(h, w.cooldown, n);
   h = hashArray(h, w.ammo, n);
   h = hashArray(h, w.exposed, n);
