@@ -154,6 +154,13 @@ men inside buildings. Two tools in the box fit the rule:
   the floor where the fight is. `ClippingGroup` applies planes to a subtree.
   [webgpu_clipping](https://threejs.org/examples/#webgpu_clipping).
 
+Built in M1 (src/client/cutaway.ts), pulled forward after Fabio's playtest: both as a
+`maskNode` on masked copies of the building materials, swapped in only for the buildings
+that are cut or stand in a line of sight (a material that can discard loses the early
+depth test), with full shadows kept. A per-building cut height rather than a
+`ClippingGroup`, so the grey boxes, which share one material across buildings, cut too.
+Silhouettes for our men behind walls read the opaque pre-pass depth.
+
 ### 8. Atmosphere and grade
 
 When: M5 (time of day, weather). Tier: H and L.
@@ -241,14 +248,14 @@ When: experiment in M5. Tier: H.
 
 ## Roadmap at a glance
 
-| When      | Adopt                                                                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M1 polish | `SunLight` cascades, TAAU, Inspector behind `?inspect`, `compileAsync`, reversed depth, culling on for soldiers                                                                          |
-| M2        | Light probe grid per building with ranged re-bake on collapse; compute smoke and dust with soft particles and OIT; occlusion dither and floor clipping; instanced skinning for a platoon |
-| M3        | Blast effects (compute particles, short volumetric dust), lasting scorch decals and facade damage texture                                                                                |
-| Before M5 | Spike: `BatchedMesh` for building parts, render bundles, meshlet pipeline on the M1 block                                                                                                |
-| M5        | Height fog, LUT per time of day, light rain with wetness, clustered lights at night, SSGI and VXGI experiments on H                                                                      |
-| M7        | Low tier pass: FSR1 or plain resolution scale, fewer particles, no volumes                                                                                                               |
+| When      | Adopt                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1 polish | `SunLight` cascades, TAAU, Inspector behind `?inspect`, `compileAsync`, reversed depth, culling on for soldiers                                                                                   |
+| M2        | Light probe grid per building with ranged re-bake on collapse; compute smoke and dust with soft particles and OIT; instanced skinning for a platoon (occlusion dither and floor cut: built in M1) |
+| M3        | Blast effects (compute particles, short volumetric dust), lasting scorch decals and facade damage texture                                                                                         |
+| Before M5 | Spike: `BatchedMesh` for building parts, render bundles, meshlet pipeline on the M1 block                                                                                                         |
+| M5        | Height fog, LUT per time of day, light rain with wetness, clustered lights at night, SSGI and VXGI experiments on H                                                                               |
+| M7        | Low tier pass: FSR1 or plain resolution scale, fewer particles, no volumes                                                                                                                        |
 
 Each line is a pull request with before and after screenshots at fixed `?view`s and
 `?bench` numbers. A feature that misses the 16.6 ms budget on the Mac is switched to a

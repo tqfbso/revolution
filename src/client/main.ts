@@ -26,6 +26,7 @@ import { createSoldierView, type SoldierView } from './soldierview';
 import { loadBuilding, type BuildingArt } from './building';
 import { loadCars } from './cars';
 import { setupCameraKeys } from './camkeys';
+import { createCutaway, XRAY_LAYER } from './cutaway';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
@@ -55,6 +56,11 @@ async function start(): Promise<void> {
   const block = createBlock();
   const view = buildBlockView(block);
   scene.add(view.group);
+  // Seeing into the buildings: the cut over your men, see-through walls, silhouettes.
+  const cutaway = createCutaway(block, look.depth);
+  camera.layers.enable(XRAY_LAYER);
+  for (const name of ['exterior', 'interior', 'slabs', 'roofs', 'stairs', 'frames'])
+    cutaway.apply(view.layers[name].material as THREE.NodeMaterial);
 
   const controls = new MapControls(camera, renderer.domElement);
   controls.target.set(-40, 0, -44);
@@ -88,7 +94,7 @@ async function start(): Promise<void> {
   let soldierView: SoldierView | null = null;
   if (params.get('men') !== 'box' && !params.has('viewer'))
     void loadSoldier().then((a) => {
-      soldierView = createSoldierView(a);
+      soldierView = createSoldierView(a, (root, team) => cutaway.man(root, team === 0));
       scene.add(soldierView.group);
       menView.hideBodies();
     });
@@ -104,6 +110,7 @@ async function start(): Promise<void> {
     for (const bld of block.buildings)
       void loadBuilding(`building_${bld.id}.glb`).then((art) => {
         if (damage) art.update(damage);
+        cutaway.prepare(art.object, block.buildings.indexOf(bld));
         view.group.add(art.object); // in the view's group so orders can pick it
         view.cover(bld.id);
         arts.push(art);
@@ -175,6 +182,7 @@ async function start(): Promise<void> {
       if (!snap || id >= snap.count || snap.info[id * INFO + 1] === STATE_DEAD) return null;
       return new THREE.Vector3(snap.pos[id * 3], snap.pos[id * 3 + 1], snap.pos[id * 3 + 2]);
     },
+    (p) => cutaway.hidden(p),
   );
   scene.add(orders.marker);
   const marks = createMarks();
@@ -200,10 +208,12 @@ async function start(): Promise<void> {
 
   renderer.setAnimationLoop(() => {
     const frameStart = performance.now();
-    soldiers?.tick((frameStart - lastFrame) / 1000);
-    cameraKeys((frameStart - lastFrame) / 1000);
+    const dt = (frameStart - lastFrame) / 1000;
+    soldiers?.tick(dt);
+    cameraKeys(dt);
     lastFrame = frameStart;
     controls.update();
+    cutaway.update(snap, session.myMen, orders.selected(), camera, Math.min(dt, 0.1));
     menView.update(snap, prev, performance.now(), receivedAt);
     soldierView?.update(snap, prev, performance.now(), receivedAt);
     smokeView.update(snap, performance.now());

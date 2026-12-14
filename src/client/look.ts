@@ -20,6 +20,8 @@ import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 export interface Look {
   sun: THREE.DirectionalLight;
   pipeline: THREE.RenderPipeline | null;
+  /** the opaque pre-pass depth, when there is a pipeline (for the cutaway silhouettes) */
+  depth: ReturnType<ReturnType<typeof pass>['getTextureNode']> | null;
   render(): void;
 }
 
@@ -101,13 +103,15 @@ export function setupLook(
   scene.fog = new THREE.Fog(0xb9bdbb, 120, 600);
 
   if (!opts.post) {
-    return { sun, pipeline: null, render: () => renderer.render(scene, camera) };
+    return { sun, pipeline: null, depth: null, render: () => renderer.render(scene, camera) };
   }
 
   // Pre-pass for normals, depth and motion; AO from it; the beauty pass reads the AO for its
   // indirect light only; TRAA resolves the result.
   const prePass = pass(scene, camera);
   prePass.transparent = false;
+  // The cutaway silhouettes read this depth, so they are not in it.
+  prePass.setLayers(new THREE.Layers());
   prePass.setMRT(mrt({ output: directionToColor(normalView), velocity }));
   const preColor = prePass.getTextureNode('output');
   const preDepth = prePass.getTextureNode('depth');
@@ -126,5 +130,5 @@ export function setupLook(
 
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputNode = traa(scenePass.getTextureNode(), preDepth, preVelocity, camera);
-  return { sun, pipeline, render: () => pipeline.render() };
+  return { sun, pipeline, depth: preDepth, render: () => pipeline.render() };
 }
