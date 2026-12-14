@@ -31,6 +31,14 @@ export interface Snapshot {
    * morale state (steady, shaken, pinned, broken), health, order (ORDER_*) */
   info: Uint8Array;
   suppress: Uint16Array;
+  /** rounds each man carries */
+  ammo: Uint16Array;
+  /** the enemy each man has in his sights, -1 none */
+  target: Int16Array;
+  /** where each man is going (x, y, z in m; NaN when he is not moving), and the point he is
+   * ordered to fire at (NaN when none) */
+  dest: Float32Array;
+  aim: Float32Array;
   /** shots this tick: sx, sy, sz, ex, ey, ez in metres, then hit (1/0) */
   shots: Float32Array;
   stepMs: number;

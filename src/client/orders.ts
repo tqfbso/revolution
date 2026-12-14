@@ -42,6 +42,9 @@ export interface Orders {
   marker: THREE.Object3D;
   /** which of the player's men are selected: 0 fireteam A, 1 fireteam B, 2 the squad */
   team(): number;
+  setTeam(t: number): void;
+  /** ids of the selected men */
+  selected(): number[];
   tick(now: number): void;
 }
 
@@ -148,6 +151,11 @@ export function setupOrders(
   return {
     marker,
     team: () => team,
+    setTeam(t) {
+      team = team === t ? 2 : t;
+      show();
+    },
+    selected,
     tick(now) {
       if (marker.visible && now - shownAt > 1500) marker.visible = false;
     },
