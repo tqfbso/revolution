@@ -1,7 +1,7 @@
 // Revolution II client: renderer, camera and the link to the simulation worker.
 import * as THREE from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
-import { createOverlay } from './overlay';
+import { BUILD_ID, createOverlay } from './overlay';
 import { createFrameGraph } from './graph';
 import { createGovernor } from './governor';
 import { INFO, type Snapshot } from '../worker/protocol';
@@ -294,6 +294,25 @@ async function start(): Promise<void> {
   });
 }
 
+// When start fails, say where: the build, the browser and the top of the stack, so a report
+// from a playtest is enough to find it. Offer the WebGL2 renderer as the way round.
 start().catch((err) => {
-  document.body.textContent = `Could not start the renderer: ${String(err)}`;
+  const stack =
+    err instanceof Error && err.stack ? err.stack.split('\n').slice(0, 8).join('\n') : '';
+  const box = document.createElement('pre');
+  box.style.cssText =
+    'white-space:pre-wrap;font:13px/1.4 ui-monospace,monospace;padding:16px;margin:0';
+  box.textContent =
+    `Could not start the renderer: ${String(err)}\n\n` +
+    `build ${BUILD_ID} · ${navigator.userAgent}\n${stack}`;
+  document.body.replaceChildren(box);
+  if (new URLSearchParams(location.search).get('renderer') !== 'webgl2') {
+    const a = document.createElement('a');
+    const url = new URL(location.href);
+    url.searchParams.set('renderer', 'webgl2');
+    a.href = url.toString();
+    a.textContent = 'Try the WebGL2 renderer';
+    a.style.cssText = 'display:block;padding:0 16px;font:15px system-ui';
+    document.body.append(a);
+  }
 });

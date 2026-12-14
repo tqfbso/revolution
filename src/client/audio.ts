@@ -7,14 +7,28 @@
 // earshot: that is how you know a fight has started across the block.
 //
 // The sounds are built here in code (noise, filters and envelopes), so they cost nothing to
-// load. Recorded or generated samples can replace any of them: list a name in SAMPLES with a
-// file in public/audio/ and it is used instead, with the built one as the fallback.
+// load. Recorded or generated takes replace them as they load: each name in SAMPLES has a file
+// in public/audio/ (made by tools/sfx.py from the raw ElevenLabs takes in
+// assets/audio/elevenlabs/), and the built sound stays as the fallback.
 import * as THREE from 'three/webgpu';
 import { INFO, FLAG_RELOAD, SHOT_STRIDE, type Snapshot } from '../worker/protocol';
 import { ROLE_MG, ROLE_MARKSMAN, ROLE_AT } from '../sim/world';
 
 /** Sounds with a file in public/audio/<name>.mp3 that replaces the built one. */
-const SAMPLES: string[] = [];
+const SAMPLES: Name[] = [
+  'rifle',
+  'mg',
+  'marksman',
+  'distant',
+  'crack',
+  'impact',
+  'grenade',
+  'collapse',
+  'reload',
+  'ambience',
+];
+/** beyond this a shot is heard as the far report rather than the weapon's own */
+const DISTANT = 70;
 
 export type Name =
   | 'rifle'
@@ -27,7 +41,9 @@ export type Name =
   | 'charge'
   | 'collapse'
   | 'reload'
-  | 'wind';
+  | 'wind'
+  | 'distant'
+  | 'ambience';
 
 const SPEED_OF_SOUND = 343;
 /** voices at once; the farthest new sound is dropped beyond this */
@@ -46,6 +62,8 @@ export interface Audio {
   readonly played: number;
   readonly state: string;
   readonly tick: number;
+  /** recorded takes loaded */
+  readonly samples: number;
 }
 
 export function createAudio(): Audio {
@@ -53,6 +71,7 @@ export function createAudio(): Audio {
   let master: GainNode;
   let reverb: ConvolverNode;
   const bank = new Map<Name, AudioBuffer[]>();
+  const loaded = new Set<Name>();
   let voices = 0;
   let played = 0;
   let lastTick = -1;
@@ -84,8 +103,11 @@ export function createAudio(): Audio {
     wet.gain.value = 0.55;
     reverb.connect(wet).connect(master);
     build(ctx, bank);
-    void loadSamples(ctx, bank);
-    ambience(ctx, bank.get('wind')![0], master);
+    const bed = ambience(ctx, bank.get('wind')![0], master);
+    void loadSamples(ctx, bank, loaded).then(() => {
+      const a = bank.get('ambience');
+      if (a && ctx) bed.swap(ctx, a[0]);
+    });
   };
   window.addEventListener('pointerdown', start);
   window.addEventListener('keydown', (e) => {
@@ -164,6 +186,9 @@ export function createAudio(): Audio {
     get state() {
       return ctx?.state ?? 'off';
     },
+    get samples() {
+      return loaded.size;
+    },
     get tick() {
       return lastTick;
     },
@@ -207,7 +232,12 @@ export function createAudio(): Audio {
           sh[k + 7],
         ];
         const role = snap.info[who * INFO + 3];
-        if (role === ROLE_MG) play('mg', sx, sy, sz, 1.2);
+        const far =
+          loaded.has('distant') &&
+          Math.hypot(sx - listener.x, sy - listener.y, sz - listener.z) > DISTANT;
+        if (far)
+          play('distant', sx, sy, sz, role === ROLE_MARKSMAN ? 2.5 : role === ROLE_MG ? 2 : 1.6);
+        else if (role === ROLE_MG) play('mg', sx, sy, sz, 1.2);
         else if (role === ROLE_MARKSMAN) play('marksman', sx, sy, sz, 1.5);
         else if (role === ROLE_AT) play('rifle', sx, sy, sz, 1, 0.92);
         else play('rifle', sx, sy, sz);
@@ -227,6 +257,7 @@ export function createAudio(): Audio {
         ];
         // A grenade has a 5 m radius; charges that bring down walls are bigger.
         if (Math.abs(r - 5) < 0.01) play('grenade', x, y, z, 3);
+        else if (loaded.has('grenade')) play('grenade', x, y, z, 4.5, 0.75);
         else play('charge', x, y, z, 4.5);
       }
       // Walls and floors coming down: one rumble per tick that has any.
@@ -591,14 +622,19 @@ export function build(ctx: BaseAudioContext, bank: Map<Name, AudioBuffer[]>): vo
   bank.set('wind', [wind(ctx)]);
 }
 
-async function loadSamples(ctx: AudioContext, bank: Map<Name, AudioBuffer[]>): Promise<void> {
+async function loadSamples(
+  ctx: AudioContext,
+  bank: Map<Name, AudioBuffer[]>,
+  loaded: Set<Name>,
+): Promise<void> {
   await Promise.all(
     SAMPLES.map(async (name) => {
       try {
         const res = await fetch(`${import.meta.env.BASE_URL}audio/${name}.mp3`);
         if (!res.ok) return;
         const buf = await ctx.decodeAudioData(await res.arrayBuffer());
-        bank.set(name as Name, [buf]);
+        bank.set(name, [buf]);
+        loaded.add(name);
       } catch {
         // keep the built one
       }
@@ -606,13 +642,24 @@ async function loadSamples(ctx: AudioContext, bank: Map<Name, AudioBuffer[]>): P
   );
 }
 
-/** The bed under everything: wind, looping, quiet. */
-function ambience(ctx: AudioContext, buf: AudioBuffer, out: AudioNode): void {
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = true;
-  const g = ctx.createGain();
-  g.gain.value = 0.12;
-  src.connect(g).connect(out);
-  src.start();
+/** The bed under everything: the built wind at once, the recorded city when it has loaded. */
+function ambience(ctx: AudioContext, buf: AudioBuffer, out: AudioNode) {
+  const start = (b: AudioBuffer, level: number, fadeIn: number) => {
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.loop = true;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.gain.setTargetAtTime(level, ctx.currentTime, fadeIn);
+    src.connect(g).connect(out);
+    src.start();
+    return g;
+  };
+  let bed = start(buf, 0.12, 0.01);
+  return {
+    swap(c: AudioContext, next: AudioBuffer) {
+      bed.gain.setTargetAtTime(0, c.currentTime, 1);
+      bed = start(next, 0.35, 1);
+    },
+  };
 }
