@@ -165,8 +165,11 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
     distance (sound at 343 m/s), with a short street echo; rounds passing close crack
     overhead; men changing magazines nearby are heard; wind under it all. All built in code
     (src/client/audio.ts), no files to load; M mutes.
-  - Next: the first ElevenLabs batch (10 sounds, about 83 credits, one take each) replaces
-    the built ones once the files can be fetched; then callouts by the men.
+  - Built (step 2): the ElevenLabs takes (10 sounds, about 83 credits, one take each, raw in
+    assets/audio/elevenlabs/) replace the built ones as they load, trimmed and levelled by
+    tools/sfx.py: rifle, machine gun, marksman, a far report for shots past 70 m, crack,
+    impact, grenade (and charges, pitched down), collapse, reload, and a looping city bed.
+  - Next: callouts by the men (contact, reloading, man down, grenade).
 
 - Fireteam behaviours without orders: bounding overwatch, peeling back, covering a
   moving team, returning fire, finding the nearest cover with a line to the threat.
