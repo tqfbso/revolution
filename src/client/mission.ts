@@ -20,6 +20,7 @@ import {
   NEWS_RETAKEN,
   NEWS_TAKEN,
   NEWS_WAVE,
+  NEWS_WITHDRAW,
   NEWS_WON,
   PHASE_ASSAULT,
   PHASE_HOLD,
@@ -197,12 +198,14 @@ function createFull(block: Block, myTeam: number): Mission {
         if (kind === NEWS_TAKEN) say(`${name(b)} is ours`, 'good');
         else if (kind === NEWS_RETAKEN) say(`The enemy has taken ${name(b)} back`, 'bad');
         else if (kind === NEWS_RESERVE)
-          say(`Enemy reserve moving out of E to take back ${name(b)}`, 'bad');
+          say(`Enemy reserve moving out of B to take back ${name(b)}`, 'bad');
         else if (kind === NEWS_COUNTER)
           say(
             'Both buildings taken. Counter-attack expected from the south and east: hold them',
             'bad',
           );
+        else if (kind === NEWS_WITHDRAW)
+          say(`The last of the enemy are pulling out of ${name(b)}`, 'good');
         else if (kind === NEWS_WAVE) say(`More enemy coming at ${name(b)}`, 'bad');
         else if (kind === NEWS_WON) say('The counter-attack is beaten', 'good');
         else if (kind === NEWS_LOST) say('Mission failed', 'bad');

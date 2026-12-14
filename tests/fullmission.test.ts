@@ -5,6 +5,7 @@ import {
   NEWS_COUNTER,
   NEWS_RESERVE,
   NEWS_TAKEN,
+  NEWS_WITHDRAW,
   PHASE_ASSAULT,
   PHASE_HOLD,
   PHASE_LOST,
@@ -18,6 +19,7 @@ import {
 import {
   buildingAt,
   CMD_MOVE,
+  ORDER_FALLBACK,
   createWorld,
   PACE_RUN,
   STATE_DEAD,
@@ -67,18 +69,34 @@ const into = (w: World, men: number[], building: number): Command => {
 };
 
 describe('the mission: take two buildings, then hold them', () => {
-  it('places a platoon of three squads against three enemy squads in A, C and E', () => {
+  it('places a platoon of three squads against three enemy squads in A, C and B', () => {
     const w = createWorld(7);
     const m = setupMission(w);
     expect(w.count).toBe(60);
     for (let s = 0; s < 3; s++) for (const i of missionSquadMen(s)) expect(w.team[i]).toBe(0);
     expect(enemiesIn(w, 0).length).toBe(10);
     expect(enemiesIn(w, 2).length).toBe(10);
-    expect(enemiesIn(w, 4).length).toBe(10);
+    expect(enemiesIn(w, 1).length).toBe(10);
     expect(m.phase).toBe(PHASE_ASSAULT);
     const info = missionInfo(w, m);
     expect(info[0]).toBe(PHASE_ASSAULT);
     expect(info[2]).toBe(22 * 60);
+  });
+
+  it('a garrison down to its last two pulls out once your men are inside', () => {
+    const w = createWorld(7);
+    const m = setupMission(w);
+    const garrison = enemiesIn(w, 0);
+    const last = garrison.slice(0, 2);
+    kill(w, garrison.slice(2));
+    const news = run(w, m, 120, [into(w, missionSquadMen(1), 0)], () =>
+      kinds(m.news).includes(NEWS_WITHDRAW),
+    );
+    expect(kinds(news)).toContain(NEWS_WITHDRAW);
+    // the garrison's squad is no longer the defenders' to command, and its men run
+    expect(m.ai.squads.some((s) => s.building === 0)).toBe(false);
+    run(w, m, 1);
+    for (const i of last) if (w.state[i] === STATE_OK) expect(w.order[i]).toBe(ORDER_FALLBACK);
   });
 
   it('a building is taken, the reserve comes out, both taken starts the hold and the waves', () => {
