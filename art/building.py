@@ -45,6 +45,8 @@ MATERIALS = [
     ("sign_blue", (0.05, 0.11, 0.25), 0.5),
     ("sign_green", (0.06, 0.17, 0.09), 0.5),
     ("cloth", (0.45, 0.42, 0.38), 0.95),
+    ("paper", (0.62, 0.6, 0.55), 0.9),
+    ("card", (0.36, 0.26, 0.16), 0.9),
 ]
 
 # What each building's facade carries, the clutter that makes a street lived in: roller
@@ -344,6 +346,100 @@ def plain_panel(M, p, top):
         put(M, p, a, b, p["y1"], p["y1"] + PARAPET, -h, h, "brick")
 
 
+def furnish(M, bld, cells, panels, rng):
+    """Furniture against the solid walls of each room, never under a window or across a
+    door, so the openings where men fight stay clear and nothing stands where they walk
+    through the middle of a room. Each piece falls with the floor cell it stands on."""
+    bay = 3000
+    sx = bld["x0"] + bld["stairI"] * bay
+    sz = bld["z0"] + bld["stairJ"] * bay
+    for c in cells:
+        if c["floor"] >= bld["floors"]:
+            continue
+        if sx <= c["x0"] < sx + bay and sz - bay <= c["z0"] <= sz + bay:
+            continue  # the stair and its landings
+        y = 120 if c["floor"] == 0 else c["y"] + 15
+        M.tag = tag(-(c["index"] + 1))
+        edges = []
+        for p in panels:
+            if p["floor"] != c["floor"] or p["kind"] != 0:
+                continue
+            along_x = p["az"] == p["bz"]
+            a = min(p["ax"], p["bx"]) if along_x else min(p["az"], p["bz"])
+            b = max(p["ax"], p["bx"]) if along_x else max(p["az"], p["bz"])
+            lo, hi = (c["x0"], c["x1"]) if along_x else (c["z0"], c["z1"])
+            if b <= lo or a >= hi:
+                continue
+            line = p["az"] if along_x else p["ax"]
+            edge_lo, edge_hi = (c["z0"], c["z1"]) if along_x else (c["x0"], c["x1"])
+            half = 150
+            if abs(line - edge_lo) <= half:
+                edges.append((along_x, max(a, lo), min(b, hi), line + half, 1))
+            elif abs(line - edge_hi) <= half:
+                edges.append((along_x, max(a, lo), min(b, hi), line - half, -1))
+        rng.shuffle(edges)
+        for along_x, a, b, face, into in edges[:2]:
+            if b - a < 1600 or rng.random() < 0.25:
+                continue
+            kind = rng.choice(("wardrobe", "sideboard", "shelves", "sofa", "bed", "counter", "desk"))
+            width = {"wardrobe": 1000, "sideboard": 1400, "shelves": 900, "sofa": 2000, "bed": 2000, "counter": 2400, "desk": 1200}[kind]
+            width = min(width, b - a - 200)
+            u0 = rng.randint(a + 100, b - 100 - width)
+            u1 = u0 + width
+
+            def piece(du0, du1, h0, h1, d0, d1, mat):
+                w0, w1 = sorted((face + into * d0, face + into * d1))
+                if along_x:
+                    M.box(u0 + du0, y + h0, w0, u0 + du1, y + h1, w1, mat)
+                else:
+                    M.box(w0, y + h0, u0 + du0, w1, y + h1, u0 + du1, mat)
+
+            w = u1 - u0
+            if kind == "wardrobe":
+                piece(0, w, 0, 1900, 10, 580, "wood")
+                piece(w // 2 - 5, w // 2 + 5, 100, 1850, 580, 590, "frame")
+            elif kind == "sideboard":
+                piece(0, w, 0, 820, 10, 460, "wood")
+                piece(80, 380, 820, 1100, 100, 300, rng.choice(("paint", "frame", "cloth")))  # a set
+            elif kind == "shelves":
+                piece(0, w, 0, 1800, 10, 300, "wood")
+                for k in range(4):
+                    z = 250 + k * 420
+                    x = 40
+                    while x < w - 80:
+                        bw = rng.randint(25, 60)
+                        piece(x, x + bw, z, z + rng.randint(200, 300), 40, 260, rng.choice(("sign_red", "sign_blue", "sign_green", "paint", "card")))
+                        x += bw + rng.randint(0, 15)
+            elif kind == "sofa":
+                piece(0, w, 0, 420, 10, 850, "cloth")
+                piece(0, w, 420, 800, 10, 220, "cloth")
+                piece(0, 180, 420, 620, 10, 850, "cloth")
+                piece(w - 180, w, 420, 620, 10, 850, "cloth")
+            elif kind == "bed":
+                piece(0, w, 0, 300, 10, 950, "wood")
+                piece(30, w - 30, 300, 480, 30, 930, "paint")
+                piece(w - 500, w - 60, 480, 580, 120, 820, "cloth")
+                piece(30, w - 600, 480, 520, 40, 940, rng.choice(("sign_red", "sign_blue", "cloth")))
+            elif kind == "counter":
+                piece(0, w, 0, 880, 10, 600, "paint")
+                piece(0, w, 880, 920, 10, 620, "concrete")
+                piece(300, 800, 920, 1060, 150, 450, "metal")  # a cooker
+                piece(0, w, 1450, 2150, 10, 330, "paint")  # wall cupboards
+            else:
+                piece(0, w, 720, 760, 10, 650, "wood")
+                for du in (30, w - 80):
+                    piece(du, du + 50, 0, 720, 40, 90, "wood")
+                    piece(du, du + 50, 0, 720, 560, 610, "wood")
+                piece(w // 2 - 200, w // 2 + 200, 0, 450, 700, 1100, "wood")  # chair pushed out
+        if rng.random() < 0.5:
+            # papers, a fallen picture, broken plaster on the floor
+            for _ in range(rng.randint(2, 6)):
+                x = rng.randint(c["x0"] + 500, c["x1"] - 700)
+                z = rng.randint(c["z0"] + 500, c["z1"] - 700)
+                w = rng.randint(150, 350)
+                M.box(x, y, z, x + w, y + 8, z + rng.randint(150, 300), rng.choice(("paper", "plaster", "card")))
+
+
 def stairs(M, bld, slab_at):
     """Flight f rests on the landing past the stair opening on floor f + 1 and falls with it,
     as in src/sim/pieces.ts."""
@@ -453,6 +549,7 @@ def build(out_path, block_path, building=0, with_fragments=False):
             # screed: a lighter floor surface on every storey
             lod0.box(s["x0"] + 20, y1, s["z0"] + 20, s["x1"] - 20, y1 + 15, s["z1"] - 20, "render")
     stairs(lod0, bld, slab_at)
+    furnish(lod0, bld, slabs, panels, random.Random(building * 104729 + 5))
     roof(lod0, bld, rng, slab_at)
     lod0.finish("lod0_mesh", mats, groups["lod0"])
     lod1.finish("lod1_mesh", mats, groups["lod1"])

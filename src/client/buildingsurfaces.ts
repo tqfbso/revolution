@@ -225,11 +225,15 @@ export function buildingSurface(src: THREE.Material): THREE.Material {
     case 'paint':
     case 'wood':
     case 'cloth':
+    case 'paper':
+    case 'card':
     case 'sign_red':
     case 'sign_blue':
     case 'sign_green': {
       const wear = smoothstep(0.72, 0.9, fbm(vec2(u, v).mul(3)).add(0.5));
-      const rust = rgb(std.name === 'wood' || std.name === 'cloth' ? 0x2e2a24 : 0x5a3a26);
+      const rust = rgb(
+        std.name === 'wood' || std.name === 'cloth' || std.name === 'card' ? 0x2e2a24 : 0x5a3a26,
+      );
       const amount = std.name === 'metal' ? 0.3 : std.name === 'frame' ? 0.2 : 0.12;
       col = mix(base, rust, wear.mul(amount))
         .mul(outside)

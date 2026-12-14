@@ -36,4 +36,4 @@ jobs:
           printf '#!/bin/sh\nexec docker exec -w /w blender python3 "$@"\n' > blender-python
           chmod +x blender-python
           BLENDER_PYTHON="$PWD/blender-python" npm run art
-      - run: ls -l public/models && test -s public/models/soldier.glb && test -s public/models/building_5.glb && test -s public/models/car.glb
+      - run: ls -l public/models && test -s public/models/soldier.glb && test -s public/models/building_5.glb && test -s public/models/car.glb && test -s public/models/props.glb
