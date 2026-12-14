@@ -64,6 +64,7 @@ milestone and triggers the fallback written in ENGINE.md.
    - Done in the simulation (decision 004): breaches, slabs, collapse in waves, rubble
      that changes cover, sight and routes, checked in four engines by the golden game.
      Try it: `?charges=demo` (three at once), or B then right click to place a charge.
+     Frame budget on Fabio's Mac with three collapses: passed (14 December 2026).
      Frame budget measured with `?charges=demo&measure&view=ruin`.
 6. **Blender pipeline.** Headless Blender (the `bpy` package) in the container and in CI
    builds from scripts: one soldier (rigged, with CC0 animations retargeted: idle,
