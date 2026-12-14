@@ -82,6 +82,11 @@ milestone and triggers the fallback written in ENGINE.md.
 
 - One detailed city block (four to six buildings with interiors and roofs, a street, a
   courtyard, a few cars) in final art for the slice.
+  - Built: all six buildings come from `npm run art` (art/building.py), each with its own
+    facade, on the simulation's own walls and floors. Every vertex names the wall panel or
+    floor cell it belongs to, so the game drops exactly what the fight destroys and shows a
+    breached wall with its hole; one draw per material per building. Parked cars are a
+    Blender hatchback (art/car.py) instanced per car. `?art=box` shows the grey boxes.
 - Two squads: the player's rifle squad (two fireteams: team leader, rifleman, machine
   gunner, AT gunner, marksman or rifleman, medic with the squad leader) against an AI
   squad defending the block.

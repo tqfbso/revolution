@@ -81,13 +81,13 @@ function toBox(p: BoxMm, tint: number, part: number): Box {
 type Layers = Record<'exterior' | 'interior' | 'slabs' | 'roofs' | 'stairs' | 'frames', Box[]>;
 
 /** Every structural box of the block as it now stands, by render layer. */
-function collect(block: Block, dmg?: Damage): Layers {
+function collect(block: Block, dmg?: Damage, covered = new Set<number>()): Layers {
   const L: Layers = { exterior: [], interior: [], slabs: [], roofs: [], stairs: [], frames: [] };
   const top = (p: Panel) => p.floor === block.buildings[p.building].floors - 1;
   const pieces: Piece[] = [];
   block.panels.forEach((p, idx) => {
     const state = dmg ? dmg.panel[idx] : PART_INTACT;
-    if (state === PART_GONE) return;
+    if (state === PART_GONE || covered.has(p.building)) return;
     const tint = p.side < 0 ? 0xe4e0d8 : BUILDING_TINTS[p.building % BUILDING_TINTS.length];
     pieces.length = 0;
     panelPieces(p, idx, pieces, state);
@@ -135,6 +135,7 @@ function collect(block: Block, dmg?: Damage): Layers {
   });
   // Slabs and stairs straight from the simulation's pieces.
   for (const q of blockPieces(block, dmg ? { ...dmg, rubble: new Int16Array(0) } : undefined)) {
+    if (covered.has(q.building)) continue;
     if (q.kind === KIND_SLAB) L.slabs.push(toBox(q, 0xb9b4aa, q.part));
     else if (q.kind === KIND_ROOF) L.roofs.push(toBox(q, 0x8d8a84, q.part));
     else if (q.kind === KIND_STAIR) L.stairs.push(toBox(q, 0xa8a39a, q.part));
@@ -149,6 +150,8 @@ export interface BlockView {
   stats: { boxes: number; props: number };
   /** redraw the structure and the rubble for a new damage state */
   update(dmg: Damage): void;
+  /** stop drawing a building's structure: its detailed art (building.ts) has taken over */
+  cover(building: number): void;
   /** animate rubble settling */
   tick(now: number): void;
 }
@@ -206,23 +209,33 @@ export function buildBlockView(block: Block): BlockView {
   const props = buildProps(block);
   group.add(props);
 
+  const covered = new Set<number>();
+  let last: Damage | undefined;
+  const redraw = (dmg: Damage | undefined) => {
+    const now = collect(block, dmg, covered);
+    for (const name of Object.keys(mats) as (keyof Layers)[]) {
+      const mesh = layers[name];
+      if (now[name].length > mesh.instanceMatrix.count) {
+        group.remove(mesh);
+        mesh.dispose();
+        const bigger = boxMesh(now[name], mats[name], now[name].length * 2);
+        bigger.name = name;
+        layers[name] = bigger;
+        group.add(bigger);
+      } else fillBoxes(mesh, now[name]);
+    }
+  };
   return {
     group,
     layers,
     stats: { boxes, props: block.props.length },
+    cover(building) {
+      covered.add(building);
+      redraw(last);
+    },
     update(dmg) {
-      const now = collect(block, dmg);
-      for (const name of Object.keys(mats) as (keyof Layers)[]) {
-        const mesh = layers[name];
-        if (now[name].length > mesh.instanceMatrix.count) {
-          group.remove(mesh);
-          mesh.dispose();
-          const bigger = boxMesh(now[name], mats[name], now[name].length * 2);
-          bigger.name = name;
-          layers[name] = bigger;
-          group.add(bigger);
-        } else fillBoxes(mesh, now[name]);
-      }
+      last = dmg;
+      redraw(dmg);
       rubble.update(dmg);
     },
     tick(now) {
@@ -301,6 +314,7 @@ function buildProps(block: Block): THREE.Group {
     if (list.length === 0) continue;
     for (const part of parts) {
       const mesh = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+      mesh.name = `prop-${kind}`;
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       list.forEach((p, i) => {
