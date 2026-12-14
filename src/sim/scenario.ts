@@ -28,7 +28,7 @@ import {
 } from './world';
 
 // A squad of ten: two fireteams of leader, rifleman, MG, AT, marksman, and a medic in one.
-const SQUAD = [
+export const SQUAD = [
   ROLE_LEADER,
   ROLE_RIFLE,
   ROLE_MG,

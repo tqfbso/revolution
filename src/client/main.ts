@@ -88,6 +88,13 @@ async function start(): Promise<void> {
 
   const controls = new MapControls(camera, renderer.domElement);
   controls.target.set(-40, 0, -44);
+  // The mission's platoon forms up in the south-west corner: open behind it, looking north-east.
+  const fullMission =
+    !params.has('battle') && !['host', 'join', 'watch'].some((k) => params.has(k));
+  if (fullMission) {
+    camera.position.set(-64, 30, 72);
+    controls.target.set(-46, 0, 46);
+  }
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.minDistance = 4;
   controls.maxDistance = 260;
@@ -231,7 +238,7 @@ async function start(): Promise<void> {
   const mission = createMission(block, 0);
   let debriefed = false;
   if (session.mode === 'solo' && wantsBriefing(params))
-    void showStart().then(() => session.begin());
+    void showStart(!params.has('battle')).then(() => session.begin());
   (window as unknown as { __session: unknown }).__session = session; // for tools/coopcheck.mjs
   const orders = setupOrders(
     renderer.domElement,

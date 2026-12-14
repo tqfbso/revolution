@@ -1,4 +1,6 @@
-// Giving orders. 1, 2 and 3 pick fireteam A, fireteam B or the whole squad. Right click on
+// Giving orders. With one squad, 1, 2 and 3 pick fireteam A, fireteam B or the whole squad;
+// with a platoon, 1, 2 and 3 pick a squad (again: its fireteam A, then B, then the squad
+// again) and 4 the whole platoon. Right click on
 // the ground, a floor or a roof moves them there (double right click: move fast; alt +
 // right click: sneak). A key arms an order and the next right click gives its point:
 // F suppress, T assault, C clear the room, B breach the wall, R up to the roof, G fall back,
@@ -37,10 +39,13 @@ const MODES: Record<string, { cmd: number; name: string; colour: number }> = {
 };
 const DEMOLITION = { cmd: CMD_BLAST, name: 'Demolition charge', colour: 0xc8a070 };
 const TEAMS = ['Fireteam A', 'Fireteam B', 'Squad'];
+/** the selection code for the whole platoon */
+export const PLATOON = 99;
 
 export interface Orders {
   marker: THREE.Object3D;
-  /** which of the player's men are selected: 0 fireteam A, 1 fireteam B, 2 the squad */
+  /** which of the player's men are selected: squad * 3 + (0 fireteam A, 1 fireteam B,
+   * 2 the squad), PLATOON for all of them, -1 men picked with the mouse */
   team(): number;
   setTeam(t: number): void;
   /** ids of the selected men */
@@ -77,23 +82,39 @@ export function setupOrders(
   let lastRight = 0;
   let mode: { cmd: number; name: string; colour: number } | null = null;
   let team = 2;
+  let squad = 0;
+  let platoon = true;
+  const squads = () => Math.max(1, Math.ceil(men().length / 10));
   // Men picked with the mouse (a click, a double click for his fireteam, or a box); null
   // means the fireteam or squad chosen with 1, 2, 3 or a card.
   let picked: number[] | null = null;
-  const ofTeam = (t: number) => {
-    const all = men();
+  const ofTeam = (t: number, sq = squad) => {
+    const all = men().slice(sq * 10, sq * 10 + 10);
     return t === 0 ? all.slice(0, 5) : t === 1 ? all.slice(5) : all;
   };
-  const selected = () => (picked ? picked.filter((i) => men().includes(i)) : ofTeam(team));
+  const selected = () =>
+    picked ? picked.filter((i) => men().includes(i)) : platoon ? men() : ofTeam(team);
   const label = () =>
-    picked ? (picked.length === 1 ? '1 man' : `${picked.length} men`) : TEAMS[team];
+    picked
+      ? picked.length === 1
+        ? '1 man'
+        : `${picked.length} men`
+      : platoon
+        ? squads() > 1
+          ? 'Platoon'
+          : 'Squad'
+        : squads() > 1
+          ? `${['1st', '2nd', '3rd'][squad] ?? `${squad + 1}th`} squad${team < 2 ? `, ${TEAMS[team].toLowerCase()}` : ''}`
+          : TEAMS[team];
+  const keysHint = () =>
+    squads() > 1 ? '1 2 3 squads, again for fireteams, 4 platoon' : '1 A, 2 B, 3 squad';
   const hint = document.createElement('div');
   hint.id = 'hint';
   document.body.appendChild(hint);
   const show = () => {
     hint.innerHTML = mode
       ? `<b>${label()}: ${mode.name}</b>. Right click the point. Esc to cancel.`
-      : `<b>${label()}</b> (1 A, 2 B, 3 squad; left click or drag a box picks men) · right click move (double: fast, alt: sneak) · ` +
+      : `<b>${label()}</b> (${keysHint()}; left click or drag a box picks men) · right click move (double: fast, alt: sneak) · ` +
         'H hold · F suppress · T assault · C clear room · B breach · R roof · G fall back · X smoke · WASD pans, Q E turn · Z floors';
     hint.classList.toggle('armed', mode !== null);
   };
@@ -102,8 +123,19 @@ export function setupOrders(
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
-    if (k === '1' || k === '2' || k === '3') {
-      team = Number(k) - 1;
+    const n = Number(k);
+    if (squads() > 1 && (k === '4' || k === '`')) {
+      platoon = true;
+      picked = null;
+    } else if (squads() > 1 && n >= 1 && n <= squads()) {
+      if (!platoon && picked === null && squad === n - 1)
+        team = team === 2 ? 0 : team === 0 ? 1 : 2;
+      else team = 2;
+      squad = n - 1;
+      platoon = false;
+      picked = null;
+    } else if (squads() === 1 && (k === '1' || k === '2' || k === '3')) {
+      team = n - 1;
       picked = null;
     } else if (k === 'escape') mode = null;
     else if (k === 'h') {
@@ -227,10 +259,13 @@ export function setupOrders(
     if (best < 0) return;
     const now = performance.now();
     if (lastPick.id === best && now - lastPick.at < 400) {
-      const t = men().indexOf(best) < 5 ? 0 : 1;
-      if (e.shiftKey) pick(ofTeam(t), true);
+      const at = men().indexOf(best);
+      const t = at % 10 < 5 ? 0 : 1;
+      if (e.shiftKey) pick(ofTeam(t, Math.trunc(at / 10)), true);
       else {
         team = t;
+        squad = Math.trunc(at / 10);
+        platoon = false;
         picked = null;
         show();
       }
@@ -240,9 +275,16 @@ export function setupOrders(
 
   return {
     marker,
-    team: () => (picked ? -1 : team),
-    setTeam(t) {
-      team = picked === null && team === t ? 2 : t;
+    team: () => (picked ? -1 : platoon ? PLATOON : squad * 3 + team),
+    setTeam(code) {
+      if (code === PLATOON) platoon = true;
+      else {
+        const sq = Math.trunc(code / 3);
+        const t = code % 3;
+        team = picked === null && !platoon && squad === sq && team === t ? 2 : t;
+        squad = sq;
+        platoon = false;
+      }
       picked = null;
       show();
     },

@@ -35,13 +35,16 @@ export function startSession(params: URLSearchParams, onSnapshot: (s: Snapshot) 
         ? 'watch'
         : 'solo';
   const local = params.get('net') === 'local';
+  // Solo plays the full mission (sim/mission.ts) with a platoon of three squads; ?battle
+  // keeps the one-squad fight. Watch and co-op play the squad battle.
+  const mission = mode === 'solo' && !params.has('battle');
   const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), {
     type: 'module',
   });
   const s: Session = {
     mode,
     seat: 0,
-    myMen: squadMen(0),
+    myMen: mission ? [0, 1, 2].flatMap((k) => squadMen(k)) : squadMen(0),
     order: () => {},
     begin: () => worker.postMessage({ type: 'pause', paused: false }),
     status: () => '',
@@ -97,6 +100,7 @@ export function startSession(params: URLSearchParams, onSnapshot: (s: Snapshot) 
       skipTicks: Number(params.get('skip') ?? 0) * 20,
       demo: params.get('charges') === 'demo',
       mode: m,
+      mission,
       paused: m === 'solo' && wantsBriefing(params),
     });
 
