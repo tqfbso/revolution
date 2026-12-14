@@ -38,6 +38,7 @@ export function showStart(): Promise<void> {
       <li><b>Right click</b> moves your men (double click: fast, alt: sneak)</li>
       <li><b>F</b> suppress, <b>T</b> assault, <b>C</b> clear a room, <b>B</b> breach a wall,
       <b>R</b> roof, <b>G</b> fall back, <b>X</b> smoke, <b>H</b> hold</li>
+      <li><b>M</b> turns the sound off and on</li>
     </ul>
     <p class="tip">Fire and manoeuvre: one team suppresses the windows while the other
     moves. Breach a wall rather than walk through the door they are watching.</p>

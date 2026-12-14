@@ -28,6 +28,7 @@ import {
   FLAG_RELOAD,
   FLAG_TREATED,
   INFO,
+  SHOT_STRIDE,
   type Mode,
   type Snapshot,
   type ToWorker,
@@ -93,10 +94,12 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     const hit = w.shots[s * SHOT_FIELDS + 7];
     if (hit >= 0) info[hit * INFO + 5] |= FLAG_HIT;
   }
-  const shots = new Float32Array(shotCount * 7);
+  const shots = new Float32Array(shotCount * SHOT_STRIDE);
   for (let s = 0; s < shotCount; s++) {
-    for (let k = 0; k < 6; k++) shots[s * 7 + k] = w.shots[s * SHOT_FIELDS + 1 + k] / 1000;
-    shots[s * 7 + 6] = w.shots[s * SHOT_FIELDS + 7] >= 0 ? 1 : 0;
+    const o = s * SHOT_STRIDE;
+    for (let k = 0; k < 6; k++) shots[o + k] = w.shots[s * SHOT_FIELDS + 1 + k] / 1000;
+    shots[o + 6] = w.shots[s * SHOT_FIELDS + 7] >= 0 ? 1 : 0;
+    shots[o + 7] = w.shots[s * SHOT_FIELDS];
   }
   const blasts = Float32Array.from(w.blasts, (v) => v / 1000);
   const things = new Float32Array((w.things.length / THING_FIELDS) * 5);

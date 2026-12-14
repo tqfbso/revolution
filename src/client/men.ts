@@ -2,7 +2,7 @@
 // posture, coloured by side, interpolated between simulation ticks. Shots are drawn as
 // short-lived tracers so the fire is readable.
 import * as THREE from 'three/webgpu';
-import { INFO, type Snapshot } from '../worker/protocol';
+import { INFO, SHOT_STRIDE, type Snapshot } from '../worker/protocol';
 import { TICK_MS } from '../sim/world';
 
 const TEAM_COLOURS = [0x6f6a4c, 0x4a4f55];
@@ -123,7 +123,7 @@ export function createMenView(): MenView {
 
       if (snap.tick !== lastTick) {
         lastTick = snap.tick;
-        for (let k = 0; k < snap.shots.length; k += 7) {
+        for (let k = 0; k < snap.shots.length; k += SHOT_STRIDE) {
           const t = nextTracer;
           nextTracer = (nextTracer + 1) % MAX_TRACERS;
           for (let j = 0; j < 6; j++) tracerPos[t * 6 + j] = snap.shots[k + j];

@@ -41,7 +41,7 @@ export interface Snapshot {
    * ordered to fire at (NaN when none) */
   dest: Float32Array;
   aim: Float32Array;
-  /** shots this tick: sx, sy, sz, ex, ey, ez in metres, then hit (1/0) */
+  /** shots this tick, SHOT_STRIDE each: sx, sy, sz, ex, ey, ez in metres, hit (1/0), shooter */
   shots: Float32Array;
   stepMs: number;
   /** host: the player orders that went into this tick, for the guests */
@@ -68,6 +68,9 @@ export interface StructureState {
 }
 
 export type FromWorker = Snapshot;
+
+/** Floats per shot in Snapshot.shots. */
+export const SHOT_STRIDE = 8;
 
 /** Bytes per man in Snapshot.info. */
 export const INFO = 9;
