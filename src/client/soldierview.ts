@@ -25,7 +25,10 @@ const ENEMY: Record<string, number[]> = {
 };
 
 const FIRE_HOLD_MS = 700;
-const FADE = 0.22;
+const FADE = 0.15;
+// Ground speed (m/s) of each moving clip at its own pace, from art/soldier.py: stride and
+// cycle length. The clip plays at the man's real speed over this, so his feet stay put.
+const CLIP_SPEED: Record<string, number> = { walk: 1.4, run: 3.5, sneak: 0.9 };
 
 interface Man {
   root: THREE.Object3D;
@@ -35,6 +38,9 @@ interface Man {
   yaw: number;
   firedAt: number;
   team: number;
+  /** last drawn position and smoothed ground speed (m/s) */
+  last: THREE.Vector3;
+  speed: number;
 }
 
 export interface SoldierView {
@@ -85,7 +91,17 @@ export function createSoldierView(
       hit.clampWhenFinished = false;
     }
     group.add(root);
-    const man: Man = { root, mixer, actions, current: '', yaw: 0, firedAt: -1e9, team };
+    const man: Man = {
+      root,
+      mixer,
+      actions,
+      current: '',
+      yaw: 0,
+      firedAt: -1e9,
+      team,
+      last: new THREE.Vector3(),
+      speed: 0,
+    };
     return man;
   };
 
@@ -102,6 +118,9 @@ export function createSoldierView(
   };
 
   const p = new THREE.Vector3();
+  /** the clip's rate for the man's real speed, within limits that still look like the gait */
+  const pace = (m: Man, clip: string) =>
+    Math.min(1.5, Math.max(0.55, m.speed / (CLIP_SPEED[clip] ?? 1)));
 
   return {
     group,
@@ -132,6 +151,11 @@ export function createSoldierView(
             prev.pos[i * 3 + 2] + (z - prev.pos[i * 3 + 2]) * a,
           );
         else p.set(x, y, z);
+        if (dt > 0) {
+          const v = Math.hypot(p.x - m.last.x, p.z - m.last.z) / dt;
+          m.speed += (Math.min(v, 8) - m.speed) * Math.min(1, dt * 12);
+        }
+        m.last.copy(p);
         m.root.position.copy(p);
 
         // glTF +z is his front; the simulation's heading runs from +x toward +z.
@@ -150,9 +174,9 @@ export function createSoldierView(
         } else if (posture === 2) play(m, 'prone', 1);
         else if (flags & FLAG_AID) play(m, 'crouch', 1.6);
         else if (flags & FLAG_RELOAD && motion === 0) play(m, 'reload', 1);
-        else if (motion === 2) play(m, 'run', 1);
-        else if (motion === 3 || (motion > 0 && posture === 1)) play(m, 'sneak', 1);
-        else if (motion === 1) play(m, 'walk', 1);
+        else if (motion === 2) play(m, 'run', pace(m, 'run'));
+        else if (motion === 3 || (motion > 0 && posture === 1)) play(m, 'sneak', pace(m, 'sneak'));
+        else if (motion === 1) play(m, 'walk', pace(m, 'walk'));
         else if (now - m.firedAt < FIRE_HOLD_MS && posture === 0) play(m, 'fire', 1);
         else if (posture === 1) play(m, 'crouch', 1);
         else play(m, 'idle', 1);

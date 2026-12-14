@@ -134,6 +134,23 @@ hold. Screenshots and a short recording come with it.
 
 ## M2 The squad fights like a squad
 
+Fabio accepted M1 on 14 December 2026 and asked for three things first (they lead M2):
+
+- Motion design: men respond to an order at once and move like men, not like a lagging
+  game piece. Straight routes, feet that match the ground speed, quick blends and turns,
+  then root motion, starts and stops, and turning on the spot.
+  - Built (step 1): the whole squad's routes are planned in the tick the order arrives
+    (an A\* work budget per tick instead of one man a tick), routes are pulled straight
+    between corners, and each walk, run or sneak plays at the man's real speed.
+- Firefights with pace: spotting takes time, the first contact is an exchange of fire
+  and suppression, men go to cover and return fire, accuracy falls under fire and over
+  distance, and a fight lasts minutes, not seconds. Close Combat and Company of Heroes
+  pacing, not a shooter's.
+- Sound: rifle and machine gun reports with distance (crack and thump, echo off the
+  buildings), impacts, suppression cracks overhead, grenades and charges, callouts by the
+  men (contact, reloading, man down), and a quiet city ambience. Mixed so the fight reads
+  by ear.
+
 - Fireteam behaviours without orders: bounding overwatch, peeling back, covering a
   moving team, returning fire, finding the nearest cover with a line to the threat.
 - Full room clearing: stacking, entry, grenades, clearing corners, holding a room.

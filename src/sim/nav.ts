@@ -30,6 +30,8 @@ export interface Nav {
   seen: Uint32Array;
   shut: Uint32Array;
   stamp: number;
+  /** nodes the last search expanded, for the per-tick budget */
+  expanded: number;
   heap: Int32Array;
   heapF: Int32Array;
 }
@@ -75,6 +77,7 @@ export function buildNav(block: Block, pieces: Piece[]): Nav {
     seen: new Uint32Array(size),
     shut: new Uint32Array(size),
     stamp: 0,
+    expanded: 0,
     heap: new Int32Array(size),
     heapF: new Int32Array(size),
   };
@@ -244,12 +247,14 @@ export function findPath(
   n.came[start] = -1;
   push(start, heuristic(n, start, goal));
   let expanded = 0;
+  n.expanded = 0;
   while (size > 0) {
     const cur = pop();
     if (n.shut[cur] === st) continue;
     if (cur === goal) break;
     n.shut[cur] = st;
-    if (++expanded > maxExpand) return -1;
+    n.expanded = ++expanded;
+    if (expanded > maxExpand) return -1;
     const gc = n.g[cur];
     const ix = cur % n.nx;
     const iz = Math.trunc(cur / n.nx) % n.nz;
@@ -289,6 +294,57 @@ export function findPath(
   let i = len;
   for (let c = goal; c !== start; c = n.came[c]) out[--i] = c;
   return len;
+}
+
+/** Whether a man walks straight from one node centre to another on the same level: every
+ * point along the line every 25 cm, and 30 cm either side of it in x and z, stands on
+ * walkable ground. Integer only, so every machine agrees. */
+export function clearWalk(n: Nav, a: number, b: number): boolean {
+  const [ax, , az] = nodeCentre(n, a);
+  const [bx, , bz] = nodeCentre(n, b);
+  const level = nodeLevel(n, a);
+  if (nodeLevel(n, b) !== level) return false;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const steps = Math.trunc(Math.max(Math.abs(dx), Math.abs(dz)) / 250) + 1;
+  for (let k = 0; k <= steps; k++) {
+    const x = ax + Math.trunc((dx * k) / steps);
+    const z = az + Math.trunc((dz * k) / steps);
+    for (let o = 0; o < 5; o++) {
+      const ox = o === 1 ? 300 : o === 2 ? -300 : 0;
+      const oz = o === 3 ? 300 : o === 4 ? -300 : 0;
+      const c = nodeOf(n, x + ox, z + oz, level);
+      if (c < 0 || !n.walk[c]) return false;
+    }
+  }
+  return true;
+}
+
+/** Straighten a grid path in place (string pulling): from each corner, skip ahead to the
+ * farthest node in a clear straight line on the same level, looking at most STRAIGHT_AHEAD
+ * nodes on (a long straight run just keeps a corner every so often, in line). Stairs stay as
+ * they are. Returns the new length. */
+const STRAIGHT_AHEAD = 16;
+
+export function straighten(n: Nav, start: number, path: Int32Array, len: number): number {
+  let anchor = start;
+  let i = 0;
+  let out = 0;
+  while (i < len) {
+    let j = i;
+    while (
+      j + 1 < len &&
+      j + 1 - i < STRAIGHT_AHEAD &&
+      nodeLevel(n, path[j + 1]) === nodeLevel(n, anchor) &&
+      nodeLevel(n, path[j]) === nodeLevel(n, anchor) &&
+      clearWalk(n, anchor, path[j + 1])
+    )
+      j++;
+    path[out++] = path[j];
+    anchor = path[j];
+    i = j + 1;
+  }
+  return out;
 }
 
 /** The nearest walkable node to a point on a level, searching outwards in rings. */
