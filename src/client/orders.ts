@@ -1,10 +1,10 @@
 // Giving orders. 1, 2 and 3 pick fireteam A, fireteam B or the whole squad. Right click on
 // the ground, a floor or a roof moves them there (double right click: move fast; alt +
 // right click: sneak). A key arms an order and the next right click gives its point:
-// F suppress, A assault, C clear the room, B breach the wall, R up to the roof, G fall back,
-// S throw smoke. H holds at once. Shift + B sets off a demolition charge where you click (a
-// test of destruction, not an order). Esc disarms. Left drag pans, shift or cmd + left drag
-// turns the camera, the wheel zooms.
+// F suppress, T assault, C clear the room, B breach the wall, R up to the roof, G fall back,
+// X throw smoke. H holds at once. Shift + B sets off a demolition charge where you click (a
+// test of destruction, not an order). Esc disarms. The camera: WASD or the arrow keys pan,
+// Q and E turn, the wheel zooms; left drag also pans (main.ts).
 import * as THREE from 'three/webgpu';
 import { STOREY } from '../sim/block';
 import {
@@ -28,12 +28,12 @@ export const DEMOLITION_POWER = 20;
 
 const MODES: Record<string, { cmd: number; name: string; colour: number }> = {
   f: { cmd: CMD_SUPPRESS, name: 'Suppress', colour: 0xe0b060 },
-  a: { cmd: CMD_ASSAULT, name: 'Assault', colour: 0xd08a5a },
+  t: { cmd: CMD_ASSAULT, name: 'Assault', colour: 0xd08a5a },
   c: { cmd: CMD_CLEAR, name: 'Clear room', colour: 0xd08a5a },
   b: { cmd: CMD_BREACH, name: 'Breach', colour: 0xc8a070 },
   r: { cmd: CMD_ROOF, name: 'To the roof', colour: 0xe8e2c8 },
   g: { cmd: CMD_FALLBACK, name: 'Fall back', colour: 0xa8b4c0 },
-  s: { cmd: CMD_SMOKE, name: 'Smoke', colour: 0xc9c7c0 },
+  x: { cmd: CMD_SMOKE, name: 'Smoke', colour: 0xc9c7c0 },
 };
 const DEMOLITION = { cmd: CMD_BLAST, name: 'Demolition charge', colour: 0xc8a070 };
 const TEAMS = ['Fireteam A', 'Fireteam B', 'Squad'];
@@ -54,6 +54,8 @@ export function setupOrders(
   pickables: THREE.Object3D[],
   men: () => number[],
   send: (c: Command) => void,
+  /** where a man of yours is (m), null when he is dead or unknown */
+  where: (id: number) => THREE.Vector3 | null = () => null,
 ): Orders {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -73,27 +75,35 @@ export function setupOrders(
   let lastRight = 0;
   let mode: { cmd: number; name: string; colour: number } | null = null;
   let team = 2;
+  // Men picked with the mouse (a click, a double click for his fireteam, or a box); null
+  // means the fireteam or squad chosen with 1, 2, 3 or a card.
+  let picked: number[] | null = null;
+  const ofTeam = (t: number) => {
+    const all = men();
+    return t === 0 ? all.slice(0, 5) : t === 1 ? all.slice(5) : all;
+  };
+  const selected = () => (picked ? picked.filter((i) => men().includes(i)) : ofTeam(team));
+  const label = () =>
+    picked ? (picked.length === 1 ? '1 man' : `${picked.length} men`) : TEAMS[team];
   const hint = document.createElement('div');
   hint.id = 'hint';
   document.body.appendChild(hint);
   const show = () => {
     hint.innerHTML = mode
-      ? `<b>${TEAMS[team]}: ${mode.name}</b>. Right click the point. Esc to cancel.`
-      : `<b>${TEAMS[team]}</b> (1 A, 2 B, 3 squad) · right click move (double: fast, alt: sneak) · ` +
-        'H hold · F suppress · A assault · C clear room · B breach · R roof · G fall back · S smoke';
+      ? `<b>${label()}: ${mode.name}</b>. Right click the point. Esc to cancel.`
+      : `<b>${label()}</b> (1 A, 2 B, 3 squad; left click or drag a box picks men) · right click move (double: fast, alt: sneak) · ` +
+        'H hold · F suppress · T assault · C clear room · B breach · R roof · G fall back · X smoke · WASD pans, Q E turn';
     hint.classList.toggle('armed', mode !== null);
   };
   show();
-  const selected = () => {
-    const all = men();
-    return team === 0 ? all.slice(0, 5) : team === 1 ? all.slice(5) : all;
-  };
 
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return;
     const k = e.key.toLowerCase();
-    if (k === '1' || k === '2' || k === '3') team = Number(k) - 1;
-    else if (k === 'escape') mode = null;
+    if (k === '1' || k === '2' || k === '3') {
+      team = Number(k) - 1;
+      picked = null;
+    } else if (k === 'escape') mode = null;
     else if (k === 'h') {
       send({ type: CMD_HOLD, men: selected(), x: 0, z: 0, level: 0, pace: 0 });
       mode = null;
@@ -148,11 +158,90 @@ export function setupOrders(
     shownAt = now;
   });
 
+  // Left click picks the man under the cursor (double click: his fireteam), left drag a
+  // box around men picks them all; shift adds to the pick.
+  const box = document.createElement('div');
+  box.id = 'pickbox';
+  document.body.appendChild(box);
+  let downAt: { x: number; y: number } | null = null;
+  let lastPick = { id: -1, at: 0 };
+  const screenOf = (id: number) => {
+    const p = where(id);
+    if (!p) return null;
+    const v = p
+      .clone()
+      .setY(p.y + 0.9)
+      .project(camera);
+    if (v.z > 1) return null;
+    const r = dom.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  };
+  const pick = (ids: number[], add: boolean) => {
+    const base = add ? selected() : [];
+    picked = [...new Set([...base, ...ids])];
+    if (picked.length === 0) picked = null;
+    show();
+  };
+  dom.addEventListener('pointerdown', (e) => {
+    if (e.button === 0) downAt = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!downAt) return;
+    const w = Math.abs(e.clientX - downAt.x);
+    const h = Math.abs(e.clientY - downAt.y);
+    if (w + h < 6) return;
+    box.style.display = 'block';
+    box.style.left = `${Math.min(e.clientX, downAt.x)}px`;
+    box.style.top = `${Math.min(e.clientY, downAt.y)}px`;
+    box.style.width = `${w}px`;
+    box.style.height = `${h}px`;
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.button !== 0 || !downAt) return;
+    const a = downAt;
+    downAt = null;
+    box.style.display = 'none';
+    const x0 = Math.min(a.x, e.clientX);
+    const x1 = Math.max(a.x, e.clientX);
+    const y0 = Math.min(a.y, e.clientY);
+    const y1 = Math.max(a.y, e.clientY);
+    if (x1 - x0 + (y1 - y0) >= 6) {
+      const inside = men().filter((id) => {
+        const s = screenOf(id);
+        return s !== null && s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
+      });
+      if (inside.length > 0) pick(inside, e.shiftKey);
+      return;
+    }
+    // A click: the nearest of your men within reach of the cursor.
+    let best = -1;
+    let bestD = 30;
+    for (const id of men()) {
+      const s = screenOf(id);
+      if (!s) continue;
+      const d = Math.hypot(s.x - e.clientX, s.y - e.clientY);
+      if (d < bestD) [best, bestD] = [id, d];
+    }
+    if (best < 0) return;
+    const now = performance.now();
+    if (lastPick.id === best && now - lastPick.at < 400) {
+      const t = men().indexOf(best) < 5 ? 0 : 1;
+      if (e.shiftKey) pick(ofTeam(t), true);
+      else {
+        team = t;
+        picked = null;
+        show();
+      }
+    } else pick([best], e.shiftKey);
+    lastPick = { id: best, at: now };
+  });
+
   return {
     marker,
-    team: () => team,
+    team: () => (picked ? -1 : team),
     setTeam(t) {
-      team = team === t ? 2 : t;
+      team = picked === null && team === t ? 2 : t;
+      picked = null;
       show();
     },
     selected,

@@ -2,7 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createOverlay } from './overlay';
-import type { Snapshot } from '../worker/protocol';
+import { INFO, type Snapshot } from '../worker/protocol';
+import { STATE_DEAD } from '../sim/world';
 import { startSession, wantsBriefing } from './session';
 import { createMission } from './mission';
 import { showDebrief, showStart } from './screens';
@@ -24,6 +25,7 @@ import { lineUp, loadSoldier } from './soldiers';
 import { createSoldierView, type SoldierView } from './soldierview';
 import { loadBuilding, type BuildingArt } from './building';
 import { loadCars } from './cars';
+import { setupCameraKeys } from './camkeys';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
@@ -43,7 +45,8 @@ async function start(): Promise<void> {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.3, 3000);
-  camera.position.set(-70, 55, -80);
+  // Open over your squad in the south-west street, looking across the block at the enemy.
+  camera.position.set(-41, 24, -63);
 
   const look = setupLook(renderer, scene, camera, {
     tier: isGPU ? 'high' : 'low',
@@ -54,13 +57,14 @@ async function start(): Promise<void> {
   scene.add(view.group);
 
   const controls = new MapControls(camera, renderer.domElement);
-  controls.target.set(0, 0, 0);
+  controls.target.set(-40, 0, -44);
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.minDistance = 4;
   controls.maxDistance = 260;
   controls.enableDamping = true;
-  // Left drag pans (shift or cmd + left drag turns), right click gives orders.
-  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: null };
+  // W A S D pan and Q E turn (camkeys.ts), middle drag pans, the wheel zooms; left click
+  // and left drag pick men, right click gives orders (orders.ts).
+  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
   // ?cam=x,y,z,lookX,lookY,lookZ places the camera anywhere (for screenshots).
   const cam = params.get('cam')?.split(',').map(Number);
   const fixed =
@@ -75,6 +79,7 @@ async function start(): Promise<void> {
     controls.target.set(...fixed.look);
   }
   controls.update();
+  const cameraKeys = setupCameraKeys(camera, controls);
 
   const menView = createMenView();
   scene.add(menView.group);
@@ -166,6 +171,10 @@ async function start(): Promise<void> {
     [view.group],
     () => session.myMen,
     (c) => session.order(c),
+    (id) => {
+      if (!snap || id >= snap.count || snap.info[id * INFO + 1] === STATE_DEAD) return null;
+      return new THREE.Vector3(snap.pos[id * 3], snap.pos[id * 3 + 1], snap.pos[id * 3 + 2]);
+    },
   );
   scene.add(orders.marker);
   const marks = createMarks();
@@ -192,6 +201,7 @@ async function start(): Promise<void> {
   renderer.setAnimationLoop(() => {
     const frameStart = performance.now();
     soldiers?.tick((frameStart - lastFrame) / 1000);
+    cameraKeys((frameStart - lastFrame) / 1000);
     lastFrame = frameStart;
     controls.update();
     menView.update(snap, prev, performance.now(), receivedAt);
