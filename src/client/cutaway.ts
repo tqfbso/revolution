@@ -161,6 +161,11 @@ export function createCutaway(block: Block, depth: N | null): Cutaway {
   }
   const swaps: Swap[][] = blds.map(() => []);
   const active = blds.map(() => false);
+  // The masked copies are new shaders. Shown for the first time when your men first reach a
+  // building, they would compile mid-fight (a hitch of a few hundred milliseconds on the Mac).
+  // So each building shows them for its first frames after it loads, while nothing is cut
+  // and the hitch is part of loading.
+  const warm = blds.map(() => 0);
 
   // Silhouettes: flat and opaque, drawn after the buildings and before the men (render
   // order), only where the opaque scene in front is clearly nearer than the man. So a wall
@@ -263,6 +268,7 @@ export function createCutaway(block: Block, depth: N | null): Cutaway {
         swaps[b].push({ mesh, plain, cut });
         if (active[b]) mesh.material = cut;
       });
+      warm[b] = 3;
     },
     apply,
     man(root, friendly) {
@@ -328,7 +334,8 @@ export function createCutaway(block: Block, depth: N | null): Cutaway {
         if (Math.abs(to - now) < 0.02) now = to;
         cutNow[b] = cutWant[b] >= NONE && now >= blds[b].floors * 3 + 3 - 0.02 ? NONE : now;
         cutU[b].value = cutNow[b];
-        const on = cutNow[b] < NONE || (nf > 0 && inSightLines(b, nf));
+        const on = warm[b] > 0 || cutNow[b] < NONE || (nf > 0 && inSightLines(b, nf));
+        if (warm[b] > 0) warm[b]--;
         if (on !== active[b]) {
           active[b] = on;
           for (const w of swaps[b]) w.mesh.material = on ? w.cut : w.plain;
