@@ -37,6 +37,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import { QUALITY } from './quality';
 
 SunLight.registerNode(SunLightNode as Parameters<typeof SunLight.registerNode>[0]);
 
@@ -174,7 +175,7 @@ export function setupLook(
   const sun = new SunLight(0xfff0dc, 3.3);
   sun.position.copy(SUN_DIR).multiplyScalar(100);
   sun.castShadow = true;
-  const size = opts.tier === 'high' ? 3072 : 2048;
+  const size = QUALITY.shadowSize || 2048;
   sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 200;
@@ -229,15 +230,15 @@ export function setupLook(
   prePass.getTexture('output').type = THREE.UnsignedByteType;
   const sceneNormal = sample((uv) => unpackRGBToNormal(preColor.sample(uv)));
 
-  const aoPass = ao(preDepth, sceneNormal, camera);
-  aoPass.resolutionScale = upscale ? 0.75 : 0.35;
-  aoPass.useTemporalFiltering = true;
-  aoPass.radius.value = 1.1;
-  const aoTex = aoPass.getTextureNode();
-
   const scenePass = pass(scene, camera);
   scenePass.setResolutionScale(scale);
-  scenePass.contextNode = builtinAOContext(aoTex.sample(screenUV).r);
+  if (QUALITY.ao) {
+    const aoPass = ao(preDepth, sceneNormal, camera);
+    aoPass.resolutionScale = upscale ? 0.6 : 0.35;
+    aoPass.useTemporalFiltering = true;
+    aoPass.radius.value = 1.1;
+    scenePass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
+  }
 
   const resolved = upscale
     ? sharpen(

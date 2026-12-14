@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { surfaceBuilding } from './buildingsurfaces';
 import { PART_GONE, PART_HOLED, PART_INTACT, type Damage } from '../sim/pieces';
 
 const SHOW_INTACT = 1;
@@ -41,6 +42,8 @@ export async function loadBuilding(file: string): Promise<BuildingArt> {
   const gltf = await loader.loadAsync(new URL(`models/${file}`, document.baseURI).href);
   const near = gltf.scene.getObjectByName('lod0')!;
   const far = gltf.scene.getObjectByName('lod1')!;
+  surfaceBuilding(near);
+  surfaceBuilding(far);
   const parts: Part[] = [];
   for (const o of [near, far])
     o.traverse((m) => {
