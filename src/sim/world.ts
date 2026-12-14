@@ -68,14 +68,28 @@ const SUPPRESS_DECAY = 6;
 
 // Weapons by role: range, energy, cooldown ticks, spread per mille, damage min, damage span,
 // suppression of a near miss, magazine rounds, reload ticks, rounds carried.
+// Spread and damage set so that a firefight is an exchange that lasts minutes (M2, Fabio's
+// playtest): most rounds miss, and a hit wounds more often than it kills outright.
 const WEAPON = [
-  [200000, 6, 14, 16, 40, 60, 70, 30, 50, 210],
-  [200000, 8, 3, 28, 40, 60, 120, 100, 130, 600],
-  [260000, 7, 30, 5, 60, 40, 80, 10, 50, 100],
-  [200000, 6, 14, 18, 40, 60, 70, 30, 50, 150],
-  [200000, 6, 16, 18, 40, 60, 70, 30, 50, 210],
-  [200000, 6, 20, 20, 40, 60, 70, 30, 50, 150],
+  [200000, 6, 14, 30, 22, 70, 70, 30, 50, 210],
+  [200000, 8, 3, 50, 22, 70, 120, 100, 130, 600],
+  [260000, 7, 30, 9, 45, 50, 80, 10, 50, 100],
+  [200000, 6, 14, 32, 22, 70, 70, 30, 50, 150],
+  [200000, 6, 16, 32, 22, 70, 70, 30, 50, 210],
+  [200000, 6, 20, 36, 22, 70, 70, 30, 50, 150],
 ];
+
+// Spotting: ticks to pick out an enemy = SPOT_BASE + distance / SPOT_PER_MM, times
+// SPOT_POSTURE / 2 for his posture (standing, crouched, prone).
+const SPOT_BASE = 8;
+const SPOT_PER_MM = 2500;
+const SPOT_POSTURE = [2, 3, 5];
+const CALLOUT_RANGE = 20000;
+/** a man fires back at rounds coming in for this long, with this chance per mille a tick */
+const RETURN_FIRE_TICKS = 4 * TICK_HZ;
+const RETURN_FIRE_CHANCE = 150;
+/** ticks for the aim to settle on a new target */
+const AIM_SETTLE = 60;
 
 // Wounds: below WALKING a man is walking wounded (slower, shakier aim); below DOWN he is down
 // and bleeds one point a second until someone treats him. A buddy stops the bleeding; the
@@ -203,6 +217,16 @@ export interface World {
   pathLen: Int32Array;
   pathAt: Int32Array;
   target: Int16Array;
+  /** spotting: the enemy he is picking out, and for how many ticks he has watched him */
+  spotOn: Int16Array;
+  spotFor: Int16Array;
+  /** ticks he has been aiming at his current target: the first rounds go wide */
+  aimFor: Int16Array;
+  /** where the last round that passed him came from (mm), and when: he fires back at it */
+  threatX: Int32Array;
+  threatY: Int32Array;
+  threatZ: Int32Array;
+  threatAt: Int32Array;
   cooldown: Int16Array;
   ammo: Int16Array;
   suppress: Int16Array;
@@ -272,6 +296,13 @@ export function createWorld(seed: number): World {
     pathLen: new Int32Array(MAX_MEN),
     pathAt: new Int32Array(MAX_MEN),
     target: new Int16Array(MAX_MEN).fill(-1),
+    spotOn: new Int16Array(MAX_MEN).fill(-1),
+    spotFor: new Int16Array(MAX_MEN),
+    aimFor: new Int16Array(MAX_MEN),
+    threatX: new Int32Array(MAX_MEN),
+    threatY: new Int32Array(MAX_MEN),
+    threatZ: new Int32Array(MAX_MEN),
+    threatAt: new Int32Array(MAX_MEN).fill(-100000),
     cooldown: new Int16Array(MAX_MEN),
     ammo: new Int16Array(MAX_MEN),
     suppress: new Int16Array(MAX_MEN),
@@ -478,7 +509,13 @@ function move(w: World, i: number): void {
   if (w.pathAt[i] >= w.pathLen[i]) {
     if (w.exposed[i] > 0) w.exposed[i]--;
     else if (w.posture[i] === POSTURE_STAND) w.posture[i] = POSTURE_CROUCH;
-    if (w.suppress[i] >= SUPPRESS_PINNED || w.broken[i]) w.posture[i] = POSTURE_PRONE;
+    // Under fire with nothing to do, a man in the open gets down.
+    if (
+      w.suppress[i] >= SUPPRESS_PINNED ||
+      w.broken[i] ||
+      (w.suppress[i] >= SUPPRESS_CROUCH && buildingAt(w, w.x[i], w.z[i]) < 0)
+    )
+      w.posture[i] = POSTURE_PRONE;
     else if (w.posture[i] === POSTURE_PRONE) w.posture[i] = POSTURE_CROUCH;
     return;
   }
@@ -602,13 +639,37 @@ function smokeBlocks(
   return false;
 }
 
-function scan(w: World, i: number): void {
+/** Ticks a man must watch an enemy before he opens fire on him: longer far off and when the
+ * enemy keeps low, shorter when the enemy is firing (muzzle flash, noise) or moving, and in
+ * room clearing. */
+function spotTicks(w: World, i: number, j: number, d2: number): number {
+  const d = isqrt(d2);
+  let need = SPOT_BASE + Math.trunc(d / SPOT_PER_MM);
+  need = Math.trunc((need * SPOT_POSTURE[w.posture[j]]) / 2);
+  if (w.exposed[j] > 0) need = Math.trunc(need / 3);
+  else if (w.pathAt[j] < w.pathLen[j] && w.pace[j] !== PACE_SNEAK)
+    need = Math.trunc((need * 2) / 3);
+  if (w.order[i] === ORDER_CLEAR) need = Math.trunc(need / 3);
+  return need;
+}
+
+/** Look for enemies. A man keeps the enemy he is engaging while he can see him; otherwise he
+ * picks out the nearest one he can see and engages him once he has watched him long enough
+ * (a mate already firing at him calls him out, which halves the wait). */
+function scan(w: World, i: number, elapsed: number): void {
   const range = WEAPON[w.role[i]][0];
   const r2 = range * range;
+  const held = w.target[i];
+  if (held >= 0 && w.state[held] === STATE_OK) {
+    const dx = w.x[held] - w.x[i];
+    const dy = w.y[held] - w.y[i];
+    const dz = w.z[held] - w.z[i];
+    if (dx * dx + dy * dy + dz * dz <= r2 && canSee(w, i, held, true)) return;
+  }
+  w.target[i] = -1;
   let tried = 0;
   let lastD = -1;
   let lastJ = -1;
-  w.target[i] = -1;
   // Try the nearest enemies first, at most four sight lines a scan.
   while (tried < 4) {
     let best = -1;
@@ -626,15 +687,37 @@ function scan(w: World, i: number): void {
         bestD = d;
       }
     }
-    if (best < 0) return;
+    if (best < 0) break;
     tried++;
     if (canSee(w, i, best, true)) {
-      w.target[i] = best;
+      const need = spotTicks(w, i, best, bestD);
+      if (w.spotOn[i] === best) w.spotFor[i] += elapsed;
+      else {
+        w.spotOn[i] = best;
+        w.spotFor[i] = 0;
+        for (let k = 0; k < w.count; k++)
+          if (
+            k !== i &&
+            w.team[k] === w.team[i] &&
+            w.state[k] === STATE_OK &&
+            w.target[k] === best &&
+            dist3(w.x[k] - w.x[i], w.y[k] - w.y[i], w.z[k] - w.z[i]) < CALLOUT_RANGE
+          ) {
+            w.spotFor[i] = need >> 1;
+            break;
+          }
+      }
+      if (w.spotFor[i] >= need) {
+        w.target[i] = best;
+        w.aimFor[i] = 0;
+      }
       return;
     }
     lastD = bestD;
     lastJ = best;
   }
+  w.spotOn[i] = -1;
+  w.spotFor[i] = 0;
 }
 
 function fire(w: World, i: number): void {
@@ -656,7 +739,11 @@ function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
   if (dist === 0) return;
   let spread = wp[3];
   spread = Math.trunc((spread * (1000 + w.suppress[i])) / 1000);
+  // The first rounds at a new target go wide; the aim settles over AIM_SETTLE ticks.
+  spread = Math.trunc((spread * (AIM_SETTLE + 3 * (AIM_SETTLE - w.aimFor[i]))) / AIM_SETTLE);
   if (w.pathAt[i] < w.pathLen[i]) spread *= 2;
+  const t = w.target[i];
+  if (t >= 0 && w.pathAt[t] < w.pathLen[t]) spread = Math.trunc((spread * 3) / 2); // a moving man
   if (w.morale[i] < MORALE_SHAKEN) spread = Math.trunc((spread * 13) / 10);
   if (w.health[i] < HEALTH_WALKING) spread = Math.trunc((spread * 3) / 2);
   if (w.posture[i] === POSTURE_PRONE) spread = Math.trunc(spread / 2);
@@ -700,8 +787,13 @@ function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
     const cx = Math.trunc((ux * tAlong) / DIR_ONE) - wx;
     const cy = Math.trunc((uy * tAlong) / DIR_ONE) - wy;
     const cz = Math.trunc((uz * tAlong) / DIR_ONE) - wz;
-    if (cx * cx + cy * cy + cz * cz < 1500 * 1500)
+    if (cx * cx + cy * cy + cz * cz < 1500 * 1500) {
       w.suppress[j] = Math.min(SUPPRESS_MAX, w.suppress[j] + wp[6]);
+      w.threatX[j] = sx;
+      w.threatY[j] = sy;
+      w.threatZ[j] = sz;
+      w.threatAt[j] = w.tick;
+    }
   }
   if (hit >= 0) {
     w.hits++;
@@ -713,6 +805,8 @@ function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
   w.mag[i]--;
   if (w.mag[i] <= 0 && w.ammo[i] > 0) w.reload[i] = wp[8];
   w.cooldown[i] = wp[2] + nextInt(w.rng, 1 + (wp[2] >> 1));
+  // Under fire a man fires less and keeps his head down more between rounds.
+  if (w.suppress[i] >= SUPPRESS_CROUCH) w.cooldown[i] = Math.trunc((w.cooldown[i] * 3) / 2);
   w.heading[i] = iatan2(dz, dx);
   w.shots.push(
     i,
@@ -1083,7 +1177,9 @@ export function step(w: World, cmds: Command[] = []): void {
       if (w.cooldown[i] > 0) w.cooldown[i]--;
       continue;
     }
-    if ((w.tick + i) % (w.order[i] === ORDER_CLEAR ? 2 : 10) === 0) scan(w, i);
+    const every = w.order[i] === ORDER_CLEAR ? 2 : 10;
+    if ((w.tick + i) % every === 0) scan(w, i, every);
+    if (w.target[i] >= 0 && w.aimFor[i] < AIM_SETTLE) w.aimFor[i]++;
     if (w.reload[i] > 0) {
       if (--w.reload[i] === 0) w.mag[i] = Math.min(w.ammo[i], WEAPON[w.role[i]][7]);
       continue;
@@ -1093,8 +1189,22 @@ export function step(w: World, cmds: Command[] = []): void {
       continue;
     }
     const t = w.target[i];
-    if (t < 0 || w.state[t] !== STATE_OK || w.mag[i] <= 0) continue;
-    if (w.suppress[i] >= SUPPRESS_PINNED) continue;
+    if (w.mag[i] <= 0 || w.suppress[i] >= SUPPRESS_PINNED) continue;
+    if (t < 0 || w.state[t] !== STATE_OK) {
+      // Nobody in sight, but rounds coming in: fire back toward where they come from, a
+      // round every so often, until he picks out the shooter or the fire stops.
+      if (
+        w.tick - w.threatAt[i] < RETURN_FIRE_TICKS &&
+        w.pathAt[i] >= w.pathLen[i] &&
+        nextInt(w.rng, 1000) < RETURN_FIRE_CHANCE
+      ) {
+        w.target[i] = -1;
+        w.aimFor[i] = 0;
+        shoot(w, i, w.threatX[i], w.threatY[i], w.threatZ[i]);
+        w.cooldown[i] *= 2;
+      }
+      continue;
+    }
     if (
       w.pace[i] === PACE_RUN &&
       w.pathAt[i] < w.pathLen[i] &&
@@ -1123,6 +1233,10 @@ export function hashWorld(w: World): number {
   h = hashArray(h, w.pathAt, n);
   h = hashArray(h, w.pathLen, n);
   h = hashArray(h, w.target, n);
+  h = hashArray(h, w.spotOn, n);
+  h = hashArray(h, w.spotFor, n);
+  h = hashArray(h, w.aimFor, n);
+  h = hashArray(h, w.threatAt, n);
   h = hashArray(h, w.cooldown, n);
   h = hashArray(h, w.ammo, n);
   h = hashArray(h, w.exposed, n);
