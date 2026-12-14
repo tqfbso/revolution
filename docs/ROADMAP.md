@@ -6,6 +6,54 @@ stays on `main` (`docs/ROADMAP.md` there); the earlier Revolution II plans built
 RTS are kept under [archive/](archive/). Which Three.js rendering features land in which
 milestone, and the rules for rendering code, are in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md).
 
+## The reset (15 December 2026): Axis of Advance, battle first
+
+Fabio played the M1 and M2 work and judged it "a building breach game, not strategic
+enough". Ten concepts for "Close Combat for modern times" went on a design canvas; he chose
+**01 Axis of Advance** as the spine: an operational map of sectors with linked real-time
+battles on 1.2 to 2 km maps and a company that carries over from one battle to the next. He
+also asked for the battle itself to be reinvented, and approved this design for it:
+
+- You command elements (squads, a weapons team, vehicles, mortars, a drone), never men.
+- The battle starts paused: study the ground, deploy, set standing orders, draw the plan
+  with go-codes. After Go it never pauses (as in Revolution I).
+- Squads are trained: standing orders handle contact, fire discipline, drones, the
+  wounded, being pinned and opening range without the player.
+- Contact is a process (heard, seen) and starts at 250 to 400 m. Fire suppresses;
+  casualties come from men moving in the open, flanks, high explosive and close assault.
+- A side loses when its will breaks: element morale (steady, shaken, broken) and side
+  morale (steady, wavering, broken), shown as states, never countdowns.
+- Modern means seen: drones spot both ways, mortars land 60 to 90 s after the call.
+
+The order of work changes to:
+
+1. **B1 Battle-feel prototype** (now): a 1.2 km grey-box map (fields, hedges, a wood, a
+   rise, a farm and three houses, no art pass); a reinforced platoon (three squads, a
+   weapons team, an IFV, a mortar section, an ISR drone) against a defending AI platoon;
+   the whole loop above end to end. Done when Fabio plays it three times, firefights last
+   minutes, the flank wins, and he never wishes he could pause.
+2. **B2 Strategic slice**: the operational map (about eight sectors), two 1.2 km maps,
+   company against company, three linked battles, survivors and wounded carried over.
+3. Then the earlier milestones' remaining work (combined arms, co-op seats, sides, the
+   campaign) is re-planned on top of the slice. M1 and M2 below stay as the record of what
+   was built; much of it is kept (determinism and CI, line of sight, suppression, wounds and
+   morale, sound, co-op lockstep) and the block fight survives as `?game=block`.
+
+### B1 Battle-feel prototype
+
+- [x] Simulation (`src/sim/field/`, decision 007): map, sight and cover, routes, elements
+      and their seven verbs (move, rush, sneak, fire, hold, assault, smoke) with queues and
+      go-codes, six standing orders with three presets, spotting that takes time, suppression
+      first fire, wounds and the medic, element and side morale, mortar missions, drones, the
+      IFV and anti-armour, the defending commander (`ai.ts`). Headless runs
+      (`npx vite-node tools/fieldrun.ts all 4`): the scripted flank wins three seeds in four
+      in 21 to 43 minutes; the scripted frontal walk at the farm loses every time, with about
+      twenty of the platoon's 31 men hit. CI checks both (`tests/field.test.ts`).
+- [ ] The battle on screen: the map in grey box, men and elements, the planning screen and
+      Go, element cards, the verb menu, go-code buttons, standing orders panel, route lines with
+      exposure, fire support calls, alerts, morale states, the debrief.
+- [ ] Fabio's three plays, then balance from what he finds.
+
 ## How milestones work
 
 - A milestone is done when its "done when" line is true **and Fabio has played it**.
