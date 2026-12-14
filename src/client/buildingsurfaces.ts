@@ -221,12 +221,19 @@ export function buildingSurface(src: THREE.Material): THREE.Material {
       break;
     }
     case 'frame':
-    case 'metal': {
+    case 'metal':
+    case 'paint':
+    case 'wood':
+    case 'cloth':
+    case 'sign_red':
+    case 'sign_blue':
+    case 'sign_green': {
       const wear = smoothstep(0.72, 0.9, fbm(vec2(u, v).mul(3)).add(0.5));
-      const rust = rgb(0x5a3a26);
-      col = mix(base, rust, wear.mul(std.name === 'metal' ? 0.3 : 0.2)).mul(
-        noise(vec2(u, v).mul(12)).mul(0.06).add(1),
-      );
+      const rust = rgb(std.name === 'wood' || std.name === 'cloth' ? 0x2e2a24 : 0x5a3a26);
+      const amount = std.name === 'metal' ? 0.3 : std.name === 'frame' ? 0.2 : 0.12;
+      col = mix(base, rust, wear.mul(amount))
+        .mul(outside)
+        .mul(noise(vec2(u, v).mul(12)).mul(0.06).add(1));
       rough = float(std.roughness).add(wear.mul(0.2));
       height = wear.mul(0.3);
       bump = 0.004;
