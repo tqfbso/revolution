@@ -62,3 +62,24 @@ down or dying knocks 150 off his friends within 20 m, and 220 if he was a leader
 550 a man is shaken: he will not run and aims worse. Under 200 he breaks: he stops
 shooting, ignores orders and hugs the ground until he is back to 400. Weapons have
 magazines and a reload time; nobody shoots at a man who is already down.
+
+## 007 The battle-feel prototype is a separate simulation at element scale
+
+The block fight's simulation (world.ts) models every man inside a 120 m block of voxels and
+structure. The new battle is 1.2 km of open country commanded by elements, so it gets its own
+simulation in `src/sim/field/` under the same rules (integers, millimetres, a seeded
+generator, no floating maths, hashed every tick) rather than a stretched world.ts. The
+ground is a height per 10 m post and a type per 5 m cell (grass, crops, road, hedge, wood,
+building, wall, orchard). A sight line is sampled every 2.5 m: ground, hedges, walls and
+buildings block it (a man lining a hedge sees over it, a man in a building sees out), woods,
+the orchard and smoke thin it. Cover is directional: what lies within 10 m of a man toward
+the shooter, plus the cell he is in, and a dug-in man's hole faces one way, so the same hedge
+or trench that protects from the front does not from the flank. Spotting accumulates per
+side per enemy man (heard at a quarter, seen at half) from every watcher with a line,
+faster for men standing, moving or firing, slower for men prone in crops or cover; a shot is
+always heard. A round's chance to hit falls with the square of range (aimed fire) or
+linearly (machine guns), and every round suppresses every enemy near where it lands, so
+fire pins long before it kills. Hits wound three times in four. Element cohesion drops with
+casualties, being flanked and shelling; side morale with casualties and broken elements.
+The player's and the AI's orders are the same commands. The client draws the exposure of
+a planned route with the same sight function.
