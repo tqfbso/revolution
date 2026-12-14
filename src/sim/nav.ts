@@ -321,8 +321,11 @@ export function clearWalk(n: Nav, a: number, b: number): boolean {
 }
 
 /** Straighten a grid path in place (string pulling): from each corner, skip ahead to the
- * farthest node in a clear straight line on the same level. Stairs stay as they are.
- * Returns the new length. */
+ * farthest node in a clear straight line on the same level, looking at most STRAIGHT_AHEAD
+ * nodes on (a long straight run just keeps a corner every so often, in line). Stairs stay as
+ * they are. Returns the new length. */
+const STRAIGHT_AHEAD = 16;
+
 export function straighten(n: Nav, start: number, path: Int32Array, len: number): number {
   let anchor = start;
   let i = 0;
@@ -331,6 +334,7 @@ export function straighten(n: Nav, start: number, path: Int32Array, len: number)
     let j = i;
     while (
       j + 1 < len &&
+      j + 1 - i < STRAIGHT_AHEAD &&
       nodeLevel(n, path[j + 1]) === nodeLevel(n, anchor) &&
       nodeLevel(n, path[j]) === nodeLevel(n, anchor) &&
       clearWalk(n, anchor, path[j + 1])
