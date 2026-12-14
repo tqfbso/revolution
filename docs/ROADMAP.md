@@ -180,6 +180,13 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
     assets/audio/elevenlabs/) replace the built ones as they load, trimmed and levelled by
     tools/sfx.py: rifle, machine gun, marksman, a far report for shots past 70 m, crack,
     impact, grenade (and charges, pitched down), collapse, reload, and a looping city bed.
+  - Built (step 3): a more real mix after Fabio's playtest. Each round gets its own pitch
+    and tone, so a burst from one take does not repeat note for note; rounds in one tick
+    go off spread over it instead of on a 20 Hz grid; a low thump under shots within 40 m
+    (the weapon's body); a two-second street echo (early slaps off near walls, later duller
+    echoes down the block, a wash that darkens) whose level falls far slower than the
+    shot's, so a far fight is mostly echo. tools/sounddemo.mjs renders the game's own mix
+    to a WAV offline.
   - Next: callouts by the men (contact, reloading, man down, grenade).
 
 - Fireteam behaviours without orders: bounding overwatch, peeling back, covering a

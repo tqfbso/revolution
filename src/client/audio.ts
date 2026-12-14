@@ -2,7 +2,7 @@
 //
 // Every sound is placed where it happened and heard from where the camera looks: farther away
 // it is quieter, duller (air takes the top off) and later (sound travels at 343 m/s), and a
-// share of it goes to a short urban reverb so shots slap off the buildings. Rounds that pass
+// share of it goes to a street echo that carries further than the shot itself. Rounds that pass
 // close to the listening point crack overhead whoever fired them. Out of sight is not out of
 // earshot: that is how you know a fight has started across the block.
 //
@@ -12,7 +12,7 @@
 // assets/audio/elevenlabs/), and the built sound stays as the fallback.
 import * as THREE from 'three/webgpu';
 import { INFO, FLAG_RELOAD, SHOT_STRIDE, type Snapshot } from '../worker/protocol';
-import { ROLE_MG, ROLE_MARKSMAN, ROLE_AT } from '../sim/world';
+import { ROLE_MG, ROLE_MARKSMAN, ROLE_AT, TICK_MS } from '../sim/world';
 
 /** Sounds with a file in public/audio/<name>.mp3 that replaces the built one. */
 const SAMPLES: Name[] = [
@@ -37,6 +37,7 @@ export type Name =
   | 'crack'
   | 'impact'
   | 'thud'
+  | 'punch'
   | 'grenade'
   | 'charge'
   | 'collapse'
@@ -52,6 +53,13 @@ const MAX_VOICES = 40;
 const CRACK_RANGE = 6;
 /** a man changing magazines is heard only this close */
 const RELOAD_RANGE = 25;
+/** within this many metres a shot also thumps in the chest (the weapon's body) */
+const PUNCH_RANGE = 40;
+/** the reverb's level for a sound 10 m away; it falls far slower with distance than the
+ * direct sound, so a far fight is mostly its echo off the buildings, as in a real street */
+const WET = 0.38;
+const WET_FALL = 0.25;
+const GUNS: ReadonlySet<Name> = new Set<Name>(['rifle', 'mg', 'marksman']);
 
 export interface Audio {
   /** every frame: hear from just above the point the camera looks at */
@@ -69,7 +77,7 @@ export interface Audio {
 export function createAudio(): Audio {
   let ctx: AudioContext | null = null;
   let master: GainNode;
-  let reverb: ConvolverNode;
+  let mix: Mixer;
   const bank = new Map<Name, AudioBuffer[]>();
   const loaded = new Set<Name>();
   let voices = 0;
@@ -88,20 +96,8 @@ export function createAudio(): Audio {
       return;
     }
     ctx = new AudioContext({ latencyHint: 'interactive' });
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 8;
-    comp.ratio.value = 6;
-    comp.attack.value = 0.002;
-    comp.release.value = 0.25;
-    master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.8;
-    master.connect(comp).connect(ctx.destination);
-    reverb = ctx.createConvolver();
-    reverb.buffer = streetVerb(ctx);
-    const wet = ctx.createGain();
-    wet.gain.value = 0.55;
-    reverb.connect(wet).connect(master);
+    mix = mixer(ctx, bank, muted ? 0 : 0.8);
+    master = mix.master;
     build(ctx, bank);
     const bed = ambience(ctx, bank.get('wind')![0], master);
     void loadSamples(ctx, bank, loaded).then(() => {
@@ -119,46 +115,27 @@ export function createAudio(): Audio {
     start();
   });
 
-  /** One sound at a point. gain 1 is a rifle shot 10 m away. */
-  function play(name: Name, x: number, y: number, z: number, gain = 1, rate = 1, dry = 1): void {
+  /** One sound at a point, `later` seconds into this tick. gain 1 is a rifle shot 10 m away. */
+  function play(
+    name: Name,
+    x: number,
+    y: number,
+    z: number,
+    gain = 1,
+    rate = 1,
+    dry = 1,
+    later = 0,
+  ): void {
     if (!ctx || ctx.state !== 'running') return;
-    const list = bank.get(name);
-    if (!list) return;
     const d = Math.hypot(x - listener.x, y - listener.y, z - listener.z);
     if (voices >= MAX_VOICES && d > 30) return;
-    const src = ctx.createBufferSource();
-    src.buffer = list[(Math.random() * list.length) | 0];
-    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
-    // Air: the farther, the duller.
-    const air = ctx.createBiquadFilter();
-    air.type = 'lowpass';
-    air.frequency.value = Math.max(700, 18000 * Math.exp(-d / 90));
-    const pan = ctx.createPanner();
-    pan.panningModel = 'equalpower';
-    pan.distanceModel = 'inverse';
-    pan.refDistance = 10;
-    pan.rolloffFactor = 1.1;
-    pan.positionX.value = x;
-    pan.positionY.value = y;
-    pan.positionZ.value = z;
-    const g = ctx.createGain();
-    g.gain.value = gain * dry;
-    // Far sounds are mostly reflection.
-    const send = ctx.createGain();
-    send.gain.value = gain * Math.min(1, 0.25 + d / 80);
-    src.connect(air).connect(pan);
-    pan.connect(g).connect(master);
-    pan.connect(send).connect(reverb);
-    src.start(ctx.currentTime + d / SPEED_OF_SOUND);
-    voices++;
-    played++;
-    src.onended = () => {
+    const started = mix.play(name, ctx.currentTime + later, x, y, z, d, gain, rate, dry, () => {
       voices--;
-      src.disconnect();
-      pan.disconnect();
-      g.disconnect();
-      send.disconnect();
-    };
+    });
+    if (started) {
+      voices++;
+      played++;
+    }
   }
 
   /** Closest point of the segment a-b to the listener, and how far it is. */
@@ -232,21 +209,32 @@ export function createAudio(): Audio {
           sh[k + 7],
         ];
         const role = snap.info[who * INFO + 3];
+        // Rounds fired in one tick go off spread over it, not all at once on a 20 Hz grid.
+        const later = (Math.random() * TICK_MS) / 1000;
         const far =
           loaded.has('distant') &&
           Math.hypot(sx - listener.x, sy - listener.y, sz - listener.z) > DISTANT;
         if (far)
-          play('distant', sx, sy, sz, role === ROLE_MARKSMAN ? 2.5 : role === ROLE_MG ? 2 : 1.6);
-        else if (role === ROLE_MG) play('mg', sx, sy, sz, 1.2);
-        else if (role === ROLE_MARKSMAN) play('marksman', sx, sy, sz, 1.5);
-        else if (role === ROLE_AT) play('rifle', sx, sy, sz, 1, 0.92);
-        else play('rifle', sx, sy, sz);
+          play(
+            'distant',
+            sx,
+            sy,
+            sz,
+            role === ROLE_MARKSMAN ? 2.5 : role === ROLE_MG ? 2 : 1.6,
+            1,
+            1,
+            later,
+          );
+        else if (role === ROLE_MG) play('mg', sx, sy, sz, 1.2, 1, 1, later);
+        else if (role === ROLE_MARKSMAN) play('marksman', sx, sy, sz, 1.5, 1, 1, later);
+        else if (role === ROLE_AT) play('rifle', sx, sy, sz, 1, 0.92, 1, later);
+        else play('rifle', sx, sy, sz, 1, 1, 1, later);
         const pass = passBy(sx, sy, sz, ex, ey, ez);
         const from = Math.hypot(sx - listener.x, sy - listener.y, sz - listener.z);
         if (pass < CRACK_RANGE && from > 15)
-          play('crack', near.x, near.y, near.z, 1.4 * (1 - pass / CRACK_RANGE) + 0.3, 1, 1);
-        if (hit) play('thud', ex, ey, ez, 0.8);
-        else play('impact', ex, ey, ez, 0.6);
+          play('crack', near.x, near.y, near.z, 1.4 * (1 - pass / CRACK_RANGE) + 0.3, 1, 1, later);
+        if (hit) play('thud', ex, ey, ez, 0.8, 1, 1, later);
+        else play('impact', ex, ey, ez, 0.6, 1, 1, later);
       }
       for (let k = 0; k < snap.blasts.length; k += 4) {
         const [x, y, z, r] = [
@@ -531,28 +519,182 @@ function wind(ctx: BaseAudioContext): AudioBuffer {
   return toBuffer(ctx, d.subarray(0, len - fade));
 }
 
-/** A short street reverb: early slaps off the facing walls, then a quick dark wash. */
+/** A street's echo: a few early slaps off the near walls, then a train of later, duller
+ * echoes off buildings further down the block, under a wash that darkens as it dies (the
+ * air and the brick take the top off first). About two seconds, left and right apart. */
 export function streetVerb(ctx: BaseAudioContext): AudioBuffer {
   const rate = ctx.sampleRate;
-  const len = Math.ceil(rate * 1.6);
+  const len = Math.ceil(rate * 2.4);
   const b = ctx.createBuffer(2, len, rate);
   for (let c = 0; c < 2; c++) {
-    const d = new Float32Array(len);
     const r = noise(7 + c);
+    const bright = new Float32Array(len);
+    const dark = new Float32Array(len);
     for (let i = 0; i < len; i++) {
       const t = i / rate;
-      d[i] = r() * Math.exp(-t / 0.35) * Math.min(1, t / 0.01);
+      const on = Math.min(1, t / 0.012);
+      bright[i] = r() * Math.exp(-t / 0.16) * on;
+      dark[i] = r() * Math.exp(-t / 0.75) * on;
     }
-    // slaps: walls 8 to 30 m away
-    for (const ms of c ? [31, 58, 97, 140] : [24, 66, 88, 152]) {
+    highpass(bright, 300, rate);
+    lowpass(bright, 4500, rate);
+    lowpass(dark, 900, rate);
+    lowpass(dark, 900, rate);
+    const d = new Float32Array(len);
+    for (let i = 0; i < len; i++) d[i] = 0.9 * bright[i] + 1.4 * dark[i];
+    // Discrete echoes: walls from 4 m to 120 m away; the later, the quieter and duller.
+    const slaps = c
+      ? [27, 49, 83, 131, 197, 262, 390, 520, 700]
+      : [19, 61, 94, 152, 211, 305, 430, 610, 760];
+    slaps.forEach((ms, k) => {
       const at = Math.floor((rate * ms) / 1000);
-      for (let i = 0; i < rate * 0.004; i++) d[at + i] += 0.6 * r() * (1 - i / (rate * 0.004));
-    }
-    lowpass(d, 3000, rate);
+      const w = Math.floor(rate * (0.003 + k * 0.002));
+      const amp = 0.9 * Math.exp(-ms / 350);
+      const burst = new Float32Array(w * 3);
+      for (let i = 0; i < burst.length; i++) burst[i] = r() * Math.exp(-i / w);
+      lowpass(burst, 5000 / (1 + k * 0.6), rate);
+      for (let i = 0; i < burst.length && at + i < len; i++) d[at + i] += amp * burst[i] * 4;
+    });
     normalise(d, 0.6);
     b.copyToChannel(d as Float32Array<ArrayBuffer>, c);
   }
   return b;
+}
+
+/** The weapon's body felt close in: a short low thump under the report. */
+function punch(ctx: BaseAudioContext, seed: number): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const len = Math.ceil(rate * 0.18);
+  const d = new Float32Array(len);
+  const r = noise(seed);
+  let ph = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / rate;
+    ph += (2 * Math.PI * (45 + 110 * Math.exp(-t / 0.02))) / rate;
+    d[i] = Math.sin(ph) * Math.exp(-t / 0.045) + 0.25 * r() * Math.exp(-t / 0.008);
+  }
+  lowpass(d, 400, rate);
+  normalise(d, 0.9);
+  return toBuffer(ctx, d);
+}
+
+export interface Mixer {
+  master: GainNode;
+  /** start one sound at time `at`, d metres from the listener; false when it has no sound */
+  play(
+    name: Name,
+    at: number,
+    x: number,
+    y: number,
+    z: number,
+    d: number,
+    gain: number,
+    rate: number,
+    dry: number,
+    ended?: () => void,
+  ): boolean;
+}
+
+/** The mix: every voice's chain into a master bus with the street reverb and a gentle
+ * limiter. The game and tools/sounddemo.mjs both use it, so a demo is the game's mix.
+ * Each voice gets a little of its own pitch and tone, so a burst from one recorded take
+ * does not repeat note for note. */
+export function mixer(ctx: BaseAudioContext, bank: Map<Name, AudioBuffer[]>, level = 0.8): Mixer {
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -12;
+  comp.knee.value = 10;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.003;
+  comp.release.value = 0.3;
+  const master = ctx.createGain();
+  master.gain.value = level;
+  master.connect(comp).connect(ctx.destination);
+  const reverb = ctx.createConvolver();
+  reverb.buffer = streetVerb(ctx);
+  reverb.connect(master);
+  if (!bank.has('punch')) bank.set('punch', [punch(ctx, 95), punch(ctx, 96)]);
+
+  const voice = (
+    buf: AudioBuffer,
+    at: number,
+    x: number,
+    y: number,
+    z: number,
+    d: number,
+    gain: number,
+    rate: number,
+    dry: number,
+    tone: boolean,
+    ended?: () => void,
+  ) => {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
+    let head: AudioNode = src;
+    if (tone) {
+      const eq = ctx.createBiquadFilter();
+      eq.type = 'peaking';
+      eq.frequency.value = 1200 + Math.random() * 2400;
+      eq.Q.value = 1.2;
+      eq.gain.value = (Math.random() - 0.5) * 8;
+      head = src.connect(eq);
+    }
+    // Air: the farther, the duller.
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass';
+    air.frequency.value = Math.max(700, 18000 * Math.exp(-d / 90));
+    const pan = ctx.createPanner();
+    pan.panningModel = 'equalpower';
+    pan.distanceModel = 'inverse';
+    pan.refDistance = 10;
+    pan.rolloffFactor = 1.1;
+    pan.positionX.value = x;
+    pan.positionY.value = y;
+    pan.positionZ.value = z;
+    const g = ctx.createGain();
+    g.gain.value = gain * dry;
+    // The echo is taken before the panner's distance loss and falls off on its own, slower.
+    const send = ctx.createGain();
+    send.gain.value = (gain * WET * 10) / (10 + WET_FALL * Math.max(0, d - 10));
+    head.connect(air);
+    air.connect(pan).connect(g).connect(master);
+    air.connect(send).connect(reverb);
+    src.start(at + d / SPEED_OF_SOUND);
+    src.onended = () => {
+      ended?.();
+      src.disconnect();
+      air.disconnect();
+      pan.disconnect();
+      g.disconnect();
+      send.disconnect();
+    };
+  };
+
+  return {
+    master,
+    play(name, at, x, y, z, d, gain, rate, dry, ended) {
+      const list = bank.get(name);
+      if (!list) return false;
+      const gun = GUNS.has(name);
+      voice(list[(Math.random() * list.length) | 0], at, x, y, z, d, gain, rate, dry, gun, ended);
+      if (gun && d < PUNCH_RANGE) {
+        const p = bank.get('punch')!;
+        voice(
+          p[(Math.random() * p.length) | 0],
+          at,
+          x,
+          y,
+          z,
+          d,
+          gain * 0.8 * (1 - d / PUNCH_RANGE),
+          rate,
+          1,
+          false,
+        );
+      }
+      return true;
+    },
+  };
 }
 
 export function build(ctx: BaseAudioContext, bank: Map<Name, AudioBuffer[]>): void {
