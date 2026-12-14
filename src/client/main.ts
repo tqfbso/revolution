@@ -25,6 +25,7 @@ import { PROP_CAR, WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
 import { lineUp, loadSoldier } from './soldiers';
+import { fireRig } from './firerig';
 import { createSoldierView, type SoldierView } from './soldierview';
 import { loadBuilding, type BuildingArt } from './building';
 import { loadCars } from './cars';
@@ -113,6 +114,14 @@ async function start(): Promise<void> {
     void loadSoldier().then((a) => {
       soldiers = lineUp(a, new THREE.Vector3(-8, 0.02, -6));
       scene.add(soldiers.group);
+    });
+  // The fighting motion on a loop, for judging aim, recoil and the moves in and out of it.
+  let rig: ReturnType<typeof fireRig> | null = null;
+  if (params.get('viewer') === 'fire')
+    void loadSoldier().then((a) => {
+      const v = createSoldierView(a);
+      scene.add(v.group);
+      rig = fireRig(v, -8, 0.02, -6);
     });
   // The detailed buildings from Blender take over from the grey boxes as each one loads;
   // ?art=box keeps the boxes.
@@ -242,6 +251,7 @@ async function start(): Promise<void> {
     const frameStart = performance.now();
     const dt = (frameStart - lastFrame) / 1000;
     soldiers?.tick(dt);
+    rig?.frame();
     cameraKeys(dt);
     lastFrame = frameStart;
     controls.update();

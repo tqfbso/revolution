@@ -142,6 +142,11 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
   - Built (step 1): the whole squad's routes are planned in the tick the order arrives
     (an A\* work budget per tick instead of one man a tick), routes are pulled straight
     between corners, and each walk, run or sneak plays at the man's real speed.
+  - Built (step 2): firing. A still man in a fight shoulders the rifle by arm IK (stock
+    at the shoulder, barrel toward his target, left hand under the handguard), standing
+    or crouched; it comes up and goes down smoothly instead of swapping clips each
+    round, each shot kicks the rifle back and the muzzle up, and a crouched man stays
+    down to reload. ?viewer=fire loops four men firing for judging it.
 - Firefights with pace: spotting takes time, the first contact is an exchange of fire
   and suppression, men go to cover and return fire, accuracy falls under fire and over
   distance, and a fight lasts minutes, not seconds. Close Combat and Company of Heroes
