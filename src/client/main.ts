@@ -128,7 +128,7 @@ async function start(): Promise<void> {
   scene.add(debris.mesh);
   const fx = createFx();
   scene.add(fx.group);
-  const smokeView = createSmokeView();
+  const smokeView = createSmokeView(fx.particles);
   scene.add(smokeView.group);
   const rubbleNx = Math.trunc((block.maxX - block.minX) / 1000);
   let damage: Damage | null = null;
