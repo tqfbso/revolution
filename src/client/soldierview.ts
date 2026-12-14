@@ -24,7 +24,37 @@ const ENEMY: Record<string, number[]> = {
   gear: [0.045, 0.048, 0.05],
 };
 
-const FIRE_HOLD_MS = 700;
+/** a man stays shouldered this long after his last round, so he does not lower the rifle
+ * between shots */
+const AIM_HOLD_MS = 2500;
+/** how fast the rifle comes up and goes down (per second) and the kick dies away */
+const AIM_RATE = 7;
+const KICK_DECAY = 22;
+/** the shot's kick: the rifle comes back into the shoulder (m) and the muzzle rises (rad);
+ * large enough to read at a distance */
+const KICK_BACK = 0.05;
+const KICK_RISE = 0.09;
+/** the shouldered rifle, from the shoulder joint (m): the grip sits this far ahead along the
+ * barrel, this far below and this far in toward the chest; the left hand under the
+ * handguard further on */
+const GRIP_AHEAD = 0.27;
+const GRIP_DOWN = 0.06;
+const GRIP_IN = 0.06;
+const GUARD_AHEAD = 0.27;
+const GUARD_DOWN = 0.07;
+/** bones the aim works on; the legs and hips keep whatever their clip is doing.
+ * chest and head take the fire clip's lean, the arms are placed by IK to hold the rifle */
+const AIM_BONES = [
+  'upper_arm.R',
+  'forearm.R',
+  'hand.R',
+  'upper_arm.L',
+  'forearm.L',
+  'hand.L',
+  'chest',
+  'head',
+];
+const [UA_R, FA_R, HA_R, UA_L, FA_L, HA_L, CHEST, HEAD] = AIM_BONES.map((_, k) => k);
 const FADE = 0.15;
 // Ground speed (m/s) of each moving clip at its own pace, from art/soldier.py: stride and
 // cycle length. The clip plays at the man's real speed over this, so his feet stay put.
@@ -38,6 +68,10 @@ interface Man {
   yaw: number;
   firedAt: number;
   team: number;
+  /** the aim bones, the rifle's raise (0 low ready, 1 shouldered) and the shot's kick */
+  bones: (THREE.Object3D | undefined)[];
+  aim: number;
+  kick: number;
   /** last drawn position and smoothed ground speed (m/s) */
   last: THREE.Vector3;
   speed: number;
@@ -78,6 +112,134 @@ export function createSoldierView(
     });
   };
 
+  // The shouldered pose, read once from the fire clip's first frame: the chest's lean and
+  // the head's tilt onto the sights, and how the rifle sits in the right hand (which of the
+  // hand's own axes runs along the barrel and which is the rifle's top).
+  const bone = (root: THREE.Object3D, n: string) =>
+    root.getObjectByName(n) ?? root.getObjectByName(n.replace('.', ''));
+  const aimQ: (THREE.Quaternion | null)[] = [];
+  const barrel = new THREE.Vector3(0, 0, 1);
+  const top = new THREE.Vector3(0, 1, 0);
+  {
+    const fire = asset.clips.find((c) => c.name === 'fire');
+    const r = clone(asset.scene);
+    const mx = new THREE.AnimationMixer(r);
+    if (fire) {
+      mx.clipAction(fire).play();
+      mx.update(0);
+      r.updateMatrixWorld(true);
+      for (const n of AIM_BONES) aimQ.push(bone(r, n)?.quaternion.clone() ?? null);
+      const h = bone(r, 'hand.R');
+      if (h) {
+        const inv = h.getWorldQuaternion(new THREE.Quaternion()).invert();
+        barrel.set(0, 0, 1).applyQuaternion(inv); // glTF +z is his front: the rifle is level
+        top.set(0, 1, 0).applyQuaternion(inv);
+        top.addScaledVector(barrel, -top.dot(barrel)).normalize();
+      }
+    }
+  }
+  const local = new THREE.Matrix4().makeBasis(
+    barrel,
+    top,
+    new THREE.Vector3().crossVectors(barrel, top),
+  );
+  local.transpose();
+
+  // Scratch for the IK.
+  const q = new THREE.Quaternion();
+  const pq = new THREE.Quaternion();
+  const m4 = new THREE.Matrix4();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const va = new THREE.Vector3();
+  const vb = new THREE.Vector3();
+  const vc = new THREE.Vector3();
+  const vd = new THREE.Vector3();
+  const elbow = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const left = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const sh = new THREE.Vector3();
+  const grip = new THREE.Vector3();
+  const guard = new THREE.Vector3();
+  const pole = new THREE.Vector3();
+  const goal: THREE.Quaternion[] = AIM_BONES.map(() => new THREE.Quaternion());
+
+  /** turn bone b (in world space) so the direction from..to becomes from..want, and keep
+   * the result in goal[k] as the bone's local rotation */
+  const swing = (
+    b: THREE.Object3D,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    want: THREE.Vector3,
+  ): void => {
+    va.subVectors(to, from).normalize();
+    vb.subVectors(want, from).normalize();
+    q.setFromUnitVectors(va, vb);
+    b.getWorldQuaternion(pq);
+    pq.premultiply(q);
+    b.parent?.getWorldQuaternion(q);
+    b.quaternion.copy(q.invert().multiply(pq));
+    b.updateMatrixWorld(true);
+  };
+  /** two-bone IK: the upper arm and forearm of an arm so its wrist reaches t, the elbow
+   * bending toward pole */
+  const reach = (
+    upper: THREE.Object3D,
+    fore: THREE.Object3D,
+    hand: THREE.Object3D,
+    t: THREE.Vector3,
+    pl: THREE.Vector3,
+  ): void => {
+    const a = upper.getWorldPosition(new THREE.Vector3());
+    const b = fore.getWorldPosition(vc);
+    const c = hand.getWorldPosition(vd);
+    const l1 = a.distanceTo(b);
+    const l2 = b.distanceTo(c);
+    dir.subVectors(t, a);
+    const d = Math.min(l1 + l2 - 1e-3, Math.max(Math.abs(l1 - l2) + 1e-3, dir.length()));
+    dir.normalize();
+    const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    va.subVectors(pl, a);
+    va.addScaledVector(dir, -va.dot(dir)).normalize();
+    elbow
+      .copy(a)
+      .addScaledVector(dir, cosA * l1)
+      .addScaledVector(va, sinA * l1);
+    swing(upper, a, b.clone(), elbow);
+    const b2 = fore.getWorldPosition(new THREE.Vector3());
+    const c2 = hand.getWorldPosition(new THREE.Vector3());
+    swing(fore, b2, c2, vb.copy(a).addScaledVector(dir, d));
+  };
+  /** the rifle shouldered and pointing along d, as rotations of the aim bones in goal[] */
+  const shoulder = (m: Man, d: THREE.Vector3, kick: number) => {
+    const [uaR, faR, haR, uaL, faL, haL] = m.bones;
+    if (!uaR || !faR || !haR || !uaL || !faL || !haL) return false;
+    left.crossVectors(UP, d).normalize();
+    up.crossVectors(d, left).normalize();
+    uaR.getWorldPosition(sh);
+    grip
+      .copy(sh)
+      .addScaledVector(d, GRIP_AHEAD - KICK_BACK * kick)
+      .addScaledVector(up, -GRIP_DOWN)
+      .addScaledVector(left, GRIP_IN);
+    pole.copy(sh).addScaledVector(left, -0.5).addScaledVector(up, -0.6);
+    reach(uaR, faR, haR, grip, pole);
+    // the hand: barrel along d, the rifle's top up
+    m4.makeBasis(d, up, vc.crossVectors(d, up)).multiply(local);
+    pq.setFromRotationMatrix(m4);
+    haR.parent?.getWorldQuaternion(q);
+    haR.quaternion.copy(q.invert().multiply(pq));
+    haR.updateMatrixWorld(true);
+    guard.copy(grip).addScaledVector(d, GUARD_AHEAD).addScaledVector(up, -GUARD_DOWN);
+    uaL.getWorldPosition(pole).addScaledVector(left, 0.15).addScaledVector(up, -0.6);
+    reach(uaL, faL, haL, guard, pole);
+    for (const k of [UA_R, FA_R, HA_R, UA_L, FA_L]) goal[k].copy(m.bones[k]!.quaternion);
+    return true;
+  };
+  const facing = new THREE.Vector3();
+  const tp = new THREE.Vector3();
+
   const add = (team: number): Man => {
     const root = clone(asset.scene);
     uniformFor(root, team);
@@ -99,6 +261,9 @@ export function createSoldierView(
       yaw: 0,
       firedAt: -1e9,
       team,
+      bones: AIM_BONES.map((n) => bone(root, n)),
+      aim: 0,
+      kick: 0,
       last: new THREE.Vector3(),
       speed: 0,
     };
@@ -122,10 +287,55 @@ export function createSoldierView(
   const pace = (m: Man, clip: string) =>
     Math.min(1.5, Math.max(0.55, m.speed / (CLIP_SPEED[clip] ?? 1)));
 
+  /** Shoulder man i's rifle toward his target (or straight ahead), blended in by m.aim over
+   * whatever his clip did with his arms, the shot's kick taken by the rifle and the chest. */
+  const aimRifle = (m: Man, snap: Snapshot, i: number) => {
+    const base = m.bones.map((b) => b?.quaternion.clone() ?? null);
+    const chest = m.bones[CHEST];
+    const head = m.bones[HEAD];
+    if (chest && aimQ[CHEST]) chest.quaternion.slerp(aimQ[CHEST]!, m.aim);
+    if (head && aimQ[HEAD]) head.quaternion.slerp(aimQ[HEAD]!, m.aim);
+    m.root.updateMatrixWorld(true);
+    // Toward the target's chest when he is roughly in front, else level ahead.
+    facing.set(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+    dir.copy(facing);
+    const t = snap.target[i];
+    if (t >= 0 && t < snap.count) {
+      m.bones[UA_R]?.getWorldPosition(sh);
+      tp.set(snap.pos[t * 3], snap.pos[t * 3 + 1] + 1.2, snap.pos[t * 3 + 2]).sub(sh);
+      const flat = Math.hypot(tp.x, tp.z);
+      if (flat > 0.5 && (tp.x * facing.x + tp.z * facing.z) / flat > 0.6) dir.copy(tp);
+      else dir.y = flat > 0.5 ? Math.max(-0.5, Math.min(0.5, tp.y / flat)) : 0;
+    }
+    dir.normalize();
+    const want = vd.copy(dir);
+    if (m.kick > 0.02) {
+      left.crossVectors(UP, want).normalize();
+      want.applyAxisAngle(left, -KICK_RISE * m.kick); // muzzle climbs
+    }
+    const aimed = shoulder(m, want.clone(), m.kick);
+    m.bones.forEach((b, k) => {
+      const from = base[k];
+      if (!b || !from) return;
+      if (k === CHEST || k === HEAD) {
+        if (k === CHEST && m.kick > 0.02) {
+          q.setFromAxisAngle(vc.set(1, 0, 0), -0.08 * m.kick); // rocked back
+          b.quaternion.multiply(q);
+        }
+        return;
+      }
+      if (!aimed || k === HA_L) {
+        b.quaternion.copy(from);
+        return;
+      }
+      b.quaternion.copy(from).slerp(goal[k], m.aim);
+    });
+  };
+
   return {
     group,
     update(snap, prev, now, receivedAt) {
-      const dt = Math.min(0.1, (now - last) / 1000);
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
       last = now;
       if (!snap) return;
       while (men.length < snap.count) men.push(add(snap.info[men.length * INFO]));
@@ -140,7 +350,10 @@ export function createSoldierView(
         const posture = snap.info[o + 2];
         const motion = snap.info[o + 4];
         const flags = snap.info[o + 5];
-        if (flags & FLAG_FIRED) m.firedAt = now;
+        if (flags & FLAG_FIRED && fresh) {
+          m.firedAt = now;
+          m.kick = 1;
+        }
         const x = snap.pos[i * 3];
         const y = snap.pos[i * 3 + 1];
         const z = snap.pos[i * 3 + 2];
@@ -173,14 +386,26 @@ export function createSoldierView(
           // let the flinch finish
         } else if (posture === 2) play(m, 'prone', 1);
         else if (flags & FLAG_AID) play(m, 'crouch', 1.6);
-        else if (flags & FLAG_RELOAD && motion === 0) play(m, 'reload', 1);
+        else if (flags & FLAG_RELOAD && motion === 0)
+          play(m, posture === 1 ? 'crouch' : 'reload', 1);
         else if (motion === 2) play(m, 'run', pace(m, 'run'));
         else if (motion === 3 || (motion > 0 && posture === 1)) play(m, 'sneak', pace(m, 'sneak'));
         else if (motion === 1) play(m, 'walk', pace(m, 'walk'));
-        else if (now - m.firedAt < FIRE_HOLD_MS && posture === 0) play(m, 'fire', 1);
         else if (posture === 1) play(m, 'crouch', 1);
         else play(m, 'idle', 1);
         m.mixer.update(dt);
+
+        // In a fight a still man keeps the rifle up, standing or crouched; it comes up and
+        // goes down smoothly instead of snapping between clips with every round.
+        const fighting =
+          state === 0 &&
+          motion === 0 &&
+          posture !== 2 &&
+          !(flags & (FLAG_RELOAD | FLAG_AID)) &&
+          (snap.target[i] >= 0 || now - m.firedAt < AIM_HOLD_MS);
+        m.aim += ((fighting ? 1 : 0) - m.aim) * Math.min(1, dt * AIM_RATE);
+        m.kick *= Math.exp(-dt * KICK_DECAY);
+        if (m.aim > 0.01) aimRifle(m, snap, i);
       }
     },
   };

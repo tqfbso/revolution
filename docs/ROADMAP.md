@@ -142,6 +142,11 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
   - Built (step 1): the whole squad's routes are planned in the tick the order arrives
     (an A\* work budget per tick instead of one man a tick), routes are pulled straight
     between corners, and each walk, run or sneak plays at the man's real speed.
+  - Built (step 2): firing. A still man in a fight shoulders the rifle by arm IK (stock
+    at the shoulder, barrel toward his target, left hand under the handguard), standing
+    or crouched; it comes up and goes down smoothly instead of swapping clips each
+    round, each shot kicks the rifle back and the muzzle up, and a crouched man stays
+    down to reload. ?viewer=fire loops four men firing for judging it.
 - Firefights with pace: spotting takes time, the first contact is an exchange of fire
   and suppression, men go to cover and return fire, accuracy falls under fire and over
   distance, and a fight lasts minutes, not seconds. Close Combat and Company of Heroes
@@ -175,6 +180,13 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
     assets/audio/elevenlabs/) replace the built ones as they load, trimmed and levelled by
     tools/sfx.py: rifle, machine gun, marksman, a far report for shots past 70 m, crack,
     impact, grenade (and charges, pitched down), collapse, reload, and a looping city bed.
+  - Built (step 3): a more real mix after Fabio's playtest. Each round gets its own pitch
+    and tone, so a burst from one take does not repeat note for note; rounds in one tick
+    go off spread over it instead of on a 20 Hz grid; a low thump under shots within 40 m
+    (the weapon's body); a two-second street echo (early slaps off near walls, later duller
+    echoes down the block, a wash that darkens) whose level falls far slower than the
+    shot's, so a far fight is mostly echo. tools/sounddemo.mjs renders the game's own mix
+    to a WAV offline.
   - Next: callouts by the men (contact, reloading, man down, grenade).
 
 - Fireteam behaviours without orders: bounding overwatch, peeling back, covering a
