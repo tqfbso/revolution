@@ -3,6 +3,7 @@ import { TURN } from '../sim/fixed';
 import { nodeCentre } from '../sim/nav';
 import { createAi, thinkAi, type Ai } from '../sim/ai';
 import { assault, demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
+import { missionInfo, setupMission, thinkMission, type Mission } from '../sim/mission';
 import {
   createWorld,
   hashWorld,
@@ -37,6 +38,7 @@ import {
 let world: World | null = null;
 let script: Scripted[] = [];
 let ai: Ai = createAi();
+let mission: Mission | null = null;
 let pending: Command[] = [];
 const frames: { tick: number; cmds: Command[] }[] = [];
 let mode: Mode = 'solo';
@@ -152,6 +154,7 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     smoke,
     debris,
     structure,
+    mission: mission ? missionInfo(w, mission) : undefined,
   };
   (self as unknown as Worker).postMessage(msg, [
     pos.buffer,
@@ -167,13 +170,17 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     things.buffer,
     smoke.buffer,
     debris.buffer,
+    ...(msg.mission ? [msg.mission.buffer] : []),
     ...transfer,
   ]);
 }
 
+/** The enemy's orders this tick (and the mission's events). */
+const enemy = (w: World) => (mission ? thinkMission(w, mission) : thinkAi(w, ai));
+
 function runTick(w: World, cmds: Command[]): void {
   const t0 = performance.now();
-  step(w, [...due(script, w.tick), ...thinkAi(w, ai), ...cmds]);
+  step(w, [...due(script, w.tick), ...enemy(w), ...cmds]);
   send(w, performance.now() - t0, cmds);
 }
 
@@ -212,14 +219,14 @@ onmessage = (e: MessageEvent<ToWorker>) => {
     mode = m.mode;
     world = createWorld(m.seed);
     ai = createAi();
-    script = setupBattle(world, m.squads, false, ai);
+    mission = m.mission ? setupMission(world) : null;
+    script = mission ? [] : setupBattle(world, m.squads, false, ai);
     // ?watch: each attacking squad plays the set-piece assault on the AI's building.
     if (mode === 'watch')
       for (let k = 0; k < m.squads; k++) script.push(...assault(world, k, 20 * TICK_HZ + k * 200));
     if (m.demo) script.push(...demoCharges(world, m.skipTicks + 60, 10)); // three at once
     // Fast-forward for screenshots and testing: ?skip=seconds.
-    while (world.tick < m.skipTicks)
-      step(world, [...due(script, world.tick), ...thinkAi(world, ai)]);
+    while (world.tick < m.skipTicks) step(world, [...due(script, world.tick), ...enemy(world)]);
     next = performance.now();
     paused = m.paused === true;
     if (paused) send(world, 0, []); // the men in place behind the start screen

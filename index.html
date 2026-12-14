@@ -136,6 +136,77 @@
         color: #1b1d1e;
         font-weight: 600;
       }
+      #objectives {
+        position: fixed;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        background: rgba(20, 22, 23, 0.78);
+        border-radius: 3px;
+        padding: 5px 10px;
+        font-size: 13px;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      #objectives .task {
+        font-weight: 600;
+        color: #e8e2c8;
+      }
+      #objectives .obj {
+        padding: 1px 7px;
+        border-radius: 2px;
+        border-left: 3px solid #6b6660;
+      }
+      #objectives .obj.good {
+        border-left-color: #8fae6a;
+      }
+      #objectives .obj.bad {
+        border-left-color: #b0504a;
+      }
+      #objectives .obj.warn {
+        border-left-color: #d9a441;
+      }
+      #objectives .time {
+        opacity: 0.8;
+        font-variant-numeric: tabular-nums;
+      }
+      #news {
+        position: fixed;
+        top: 44px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        pointer-events: none;
+      }
+      #news .item {
+        background: rgba(20, 22, 23, 0.82);
+        border-radius: 3px;
+        padding: 4px 10px;
+        font-size: 13.5px;
+        transition: opacity 2s;
+      }
+      #news .item.good {
+        color: #bcd59a;
+      }
+      #news .item.bad {
+        color: #f0b49a;
+      }
+      #news .item.old {
+        opacity: 0;
+      }
+      .screen .grade {
+        font-size: 16px;
+      }
+      .screen td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
       #cards {
         position: fixed;
         left: 8px;
@@ -177,6 +248,29 @@
         display: block;
         height: 100%;
         background: #b9b39c;
+      }
+      #cards .squad {
+        margin: 2px 0 3px 2px;
+        color: #d8d2b8;
+        font-weight: 600;
+      }
+      #cards .pips {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        margin-top: 3px;
+      }
+      #cards .pip {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+      }
+      #cards .pip.gap {
+        margin-left: 6px;
+      }
+      #cards .fit {
+        margin-left: auto;
+        opacity: 0.75;
       }
       #cards .ammo {
         text-align: right;

@@ -12,6 +12,8 @@ export type ToWorker =
       mode: Mode;
       /** play the three demonstration charges */
       demo?: boolean;
+      /** the full mission (sim/mission.ts) rather than the scripted squad battle */
+      mission?: boolean;
       /** hold at the first tick (behind the start screen) until a pause message lets go */
       paused?: boolean;
     }
@@ -58,6 +60,8 @@ export interface Snapshot {
   debris: Int32Array;
   /** the whole damage state, whenever it changed since the last snapshot */
   structure?: StructureState;
+  /** the mission, when one is played: sim/mission.ts missionInfo() */
+  mission?: Int16Array;
 }
 
 export interface StructureState {
