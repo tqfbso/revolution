@@ -200,7 +200,7 @@ function loop(): void {
     next += TICK_MS;
     if (now - next > 500) next = now; // fell far behind (tab hidden): do not spiral
   }
-  setTimeout(loop, Math.max(0, next - performance.now()));
+  setTimeout(loop, paused ? 50 : Math.max(0, next - performance.now()));
 }
 
 onmessage = (e: MessageEvent<ToWorker>) => {
@@ -218,8 +218,12 @@ onmessage = (e: MessageEvent<ToWorker>) => {
     while (world.tick < m.skipTicks)
       step(world, [...due(script, world.tick), ...thinkAi(world, ai)]);
     next = performance.now();
+    paused = m.paused === true;
+    if (paused) send(world, 0, []); // the men in place behind the start screen
     loop();
-  } else if (m.type === 'pause') paused = m.paused;
-  else if (m.type === 'commands') pending.push(...m.commands);
+  } else if (m.type === 'pause') {
+    paused = m.paused;
+    next = performance.now();
+  } else if (m.type === 'commands') pending.push(...m.commands);
   else if (m.type === 'frames') frames.push(...m.frames);
 };

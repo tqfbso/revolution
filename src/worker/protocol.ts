@@ -12,6 +12,8 @@ export type ToWorker =
       mode: Mode;
       /** play the three demonstration charges */
       demo?: boolean;
+      /** hold at the first tick (behind the start screen) until a pause message lets go */
+      paused?: boolean;
     }
   | { type: 'pause'; paused: boolean }
   /** solo and host: orders for the next tick */

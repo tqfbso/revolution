@@ -112,6 +112,11 @@ milestone and triggers the fallback written in ENGINE.md.
     in your men's sights, route lines for the selected men, fire lines to a suppressed point.
 - Persistent rubble, bodies, scorch and wrecks.
 - A start screen, one mission, a short debrief (casualties, time, rooms cleared).
+  - Built: solo games open on the briefing for "Take the block" (the simulation waits
+    behind it). The mission ends when no enemy can fight on (dead, down or broken) or none
+    of your men can; the debrief gives time, your killed, down and treated, the enemy's
+    killed, down and broken, and rooms cleared (two per floor, either side of the
+    partition). Developer views (`?cam`, `?view`, `?skip`, `?charges`, `?play`) skip it.
 
 Done when: Fabio can take the block from a defended AI squad in 15 to 25 minutes on the
 live link, the fight feels like fire and manoeuvre rather than an RTS blob, the block

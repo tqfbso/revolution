@@ -3,7 +3,9 @@ import * as THREE from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createOverlay } from './overlay';
 import type { Snapshot } from '../worker/protocol';
-import { startSession } from './session';
+import { startSession, wantsBriefing } from './session';
+import { createMission } from './mission';
+import { showDebrief, showStart } from './screens';
 import { setupOrders } from './orders';
 import { runBench, VIEWS } from './bench';
 import { createBlock } from '../sim/block';
@@ -152,6 +154,11 @@ async function start(): Promise<void> {
       }
     }
   });
+  // The mission: briefing first, debrief when it ends (the scripted ?watch fight too).
+  const mission = createMission(block, 0);
+  let debriefed = false;
+  if (session.mode === 'solo' && wantsBriefing(params))
+    void showStart().then(() => session.begin());
   (window as unknown as { __session: unknown }).__session = session; // for tools/coopcheck.mjs
   const orders = setupOrders(
     renderer.domElement,
@@ -190,6 +197,13 @@ async function start(): Promise<void> {
     menView.update(snap, prev, performance.now(), receivedAt);
     soldierView?.update(snap, prev, performance.now(), receivedAt);
     smokeView.update(snap, performance.now());
+    if (snap && !debriefed) {
+      const d = mission.update(snap);
+      if (d) {
+        debriefed = true;
+        showDebrief(d);
+      }
+    }
     if (session.mode !== 'watch') {
       marks.update(snap, new Set(session.myMen), new Set(orders.selected()));
       cards?.update(snap, session.myMen, orders.team());
