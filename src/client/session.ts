@@ -6,8 +6,17 @@ import type { FromWorker, Mode, Snapshot } from '../worker/protocol';
 import { localLink, peerHost, peerJoin, validCommand, type Link, type Msg } from './net';
 import { BUILD_ID } from './overlay';
 
+/** Solo games open on the briefing, except the developer views (?cam, ?view, ?skip, ?charges,
+ * ?bench, ?viewer, ?measure) and ?play, which go straight in. */
+export function wantsBriefing(params: URLSearchParams): boolean {
+  const dev = ['cam', 'view', 'skip', 'charges', 'bench', 'viewer', 'measure', 'play'];
+  return !['host', 'join', 'watch', ...dev].some((k) => params.has(k));
+}
+
 export interface Session {
   mode: Mode;
+  /** let the simulation run (it waits behind the briefing) */
+  begin(): void;
   seat: number;
   /** ids of the men this player commands */
   myMen: number[];
@@ -34,6 +43,7 @@ export function startSession(params: URLSearchParams, onSnapshot: (s: Snapshot) 
     seat: 0,
     myMen: squadMen(0),
     order: () => {},
+    begin: () => worker.postMessage({ type: 'pause', paused: false }),
     status: () => '',
     onSnapshot,
   };
@@ -87,6 +97,7 @@ export function startSession(params: URLSearchParams, onSnapshot: (s: Snapshot) 
       skipTicks: Number(params.get('skip') ?? 0) * 20,
       demo: params.get('charges') === 'demo',
       mode: m,
+      paused: m === 'solo' && wantsBriefing(params),
     });
 
   if (mode === 'solo' || mode === 'watch') {
