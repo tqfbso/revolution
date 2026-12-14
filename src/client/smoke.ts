@@ -1,11 +1,16 @@
 // Smoke screens and planted charges, drawn from the simulation's state each tick. A smoke
-// cloud is a cluster of soft grey puffs that swell to the cloud's radius and drift a
-// little; a charge is a small dark pack on the wall until it goes off.
+// cloud keeps itself topped up with soft particles (particles.ts) spread through the
+// cloud's radius, each one swelling, drifting on the breeze and fading as new ones roll in;
+// when the simulation's cloud thins out, the last of them drift away. A charge is a small
+// dark pack on the wall until it goes off.
 import * as THREE from 'three/webgpu';
 import type { Snapshot } from '../worker/protocol';
+import type { Particles } from './particles';
 
-const PUFFS = 22;
 const MAX_CLOUDS = 12;
+/** sprites alive in a cloud at once, and how long each lives */
+const PER_CLOUD = 48;
+const LIFE = 7;
 const MAX_CHARGES = 16;
 const THING_CHARGE = 3;
 
@@ -14,24 +19,8 @@ export interface SmokeView {
   update(snap: Snapshot | null, now: number): void;
 }
 
-export function createSmokeView(): SmokeView {
+export function createSmokeView(particles: Particles): SmokeView {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardNodeMaterial({
-    color: 0xc9c7c0,
-    roughness: 1,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-  });
-  const puffs = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 2),
-    mat,
-    PUFFS * MAX_CLOUDS,
-  );
-  puffs.count = 0;
-  puffs.frustumCulled = false;
-  puffs.castShadow = true; // a thick screen darkens what is behind it
-  group.add(puffs);
   const charges = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.28, 0.2, 0.12),
     new THREE.MeshStandardNodeMaterial({ color: 0x3b3a2c, roughness: 0.8 }),
@@ -41,23 +30,14 @@ export function createSmokeView(): SmokeView {
   charges.frustumCulled = false;
   group.add(charges);
 
-  // Fixed offsets per puff: a flattened heap, wider than tall.
-  const off: number[] = [];
   let seed = 7;
   const rnd = () => {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
-  for (let k = 0; k < PUFFS; k++) {
-    const a = rnd() * Math.PI * 2;
-    const d = Math.sqrt(rnd());
-    off.push(
-      Math.cos(a) * d * 0.75,
-      (rnd() - 0.35) * 0.55,
-      Math.sin(a) * d * 0.75,
-      0.35 + rnd() * 0.3,
-    );
-  }
+  // Fractional sprites owed to each cloud, so emission is smooth at any frame rate.
+  const owed = new Float32Array(MAX_CLOUDS);
+  let last = 0;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
@@ -67,20 +47,31 @@ export function createSmokeView(): SmokeView {
     group,
     update(snap, now) {
       if (!snap) return;
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
       const clouds = Math.min(MAX_CLOUDS, snap.smoke.length / 4);
-      const drift = now / 1000;
       for (let c = 0; c < clouds; c++) {
         const [x, y, z, r] = snap.smoke.subarray(c * 4, c * 4 + 4);
-        for (let k = 0; k < PUFFS; k++) {
-          const o = k * 4;
-          const wob = Math.sin(drift * 0.4 + k) * 0.08 * r;
-          p.set(x + off[o] * r + wob, y + off[o + 1] * r, z + off[o + 2] * r - wob);
-          s.setScalar(Math.max(0.05, off[o + 3] * r));
-          puffs.setMatrixAt(c * PUFFS + k, m.compose(p, q, s));
+        if (r <= 0.05) continue;
+        owed[c] += (PER_CLOUD / LIFE) * dt;
+        for (; owed[c] >= 1; owed[c]--) {
+          const a = rnd() * Math.PI * 2;
+          const d = Math.sqrt(rnd()) * r * 0.8;
+          particles.emit({
+            x: x + Math.cos(a) * d,
+            y: y + rnd() * r * 0.55,
+            z: z + Math.sin(a) * d,
+            vx: (rnd() - 0.5) * 0.3,
+            vy: 0.05 + rnd() * 0.1,
+            vz: (rnd() - 0.5) * 0.3,
+            size0: r * 0.55,
+            size1: r * (0.9 + rnd() * 0.4),
+            life: LIFE * (0.8 + rnd() * 0.4),
+            alpha: 0.6,
+            fadeIn: 1.2,
+          });
         }
       }
-      puffs.count = clouds * PUFFS;
-      puffs.instanceMatrix.needsUpdate = true;
 
       let n = 0;
       for (let k = 0; k < snap.things.length && n < MAX_CHARGES; k += 5) {
