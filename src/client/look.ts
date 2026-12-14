@@ -72,7 +72,7 @@ function makeGrade() {
     vignette: uniform(0.2),
     shadowTint: uniform(new THREE.Vector3(0.97, 0.99, 1.025)),
     lightTint: uniform(new THREE.Vector3(1.035, 1.0, 0.95)),
-    hazeDensity: uniform(0.0011),
+    hazeDensity: uniform(0.0016),
     hazeHeight: uniform(28),
   };
 }
@@ -83,7 +83,8 @@ function makeGrade() {
  */
 function hazeFactor(g: Grade) {
   return Fn(() => {
-    const d = positionWorld.sub(cameraPosition).length();
+    // clear for the first 60 m, so the fight itself is never hazed
+    const d = positionWorld.sub(cameraPosition).length().sub(60).max(0);
     const low = float(1)
       .sub(clamp(positionWorld.y.div(g.hazeHeight), 0, 1))
       .mul(0.6)
