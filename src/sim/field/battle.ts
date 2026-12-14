@@ -347,21 +347,21 @@ const ESQUAD = [R_LEADER, R_RIFLE, R_LMG, R_RIFLE, R_AT, R_RIFLE, R_LMG, R_RIFLE
 function forces(): ElementSpec[] {
   return [
     // the player's reinforced platoon, behind the treeline along the south edge
-    { side: 0, kind: K_SQUAD, name: '1st Squad', roles: SQUAD, x: m(-250), y: m(-530), facing: 0 },
-    { side: 0, kind: K_SQUAD, name: '2nd Squad', roles: SQUAD, x: m(-60), y: m(-530), facing: 0 },
-    { side: 0, kind: K_SQUAD, name: '3rd Squad', roles: SQUAD, x: m(140), y: m(-530), facing: 0 },
+    { side: 0, kind: K_SQUAD, name: '1st Squad', roles: SQUAD, x: m(-250), y: m(-515), facing: 0 },
+    { side: 0, kind: K_SQUAD, name: '2nd Squad', roles: SQUAD, x: m(-60), y: m(-515), facing: 0 },
+    { side: 0, kind: K_SQUAD, name: '3rd Squad', roles: SQUAD, x: m(140), y: m(-515), facing: 0 },
     {
       side: 0,
       kind: K_WEAPONS,
       name: 'Weapons',
       roles: [R_GPMG, R_RIFLE, R_ATGM, R_RIFLE],
       x: m(-150),
-      y: m(-545),
+      y: m(-525),
       facing: 0,
     },
-    { side: 0, kind: K_IFV, name: 'IFV', roles: [R_IFV], x: m(40), y: m(-560), facing: 0 },
+    { side: 0, kind: K_IFV, name: 'IFV', roles: [R_IFV], x: m(40), y: m(-530), facing: 0 },
     { side: 0, kind: K_MORTAR, name: 'Mortars', roles: [], x: m(0), y: m(-700), facing: 0 },
-    { side: 0, kind: K_DRONE, name: 'Drone', roles: [], x: m(0), y: m(-520), facing: 0 },
+    { side: 0, kind: K_DRONE, name: 'Drone', roles: [], x: m(0), y: m(-500), facing: 0 },
     // the defending platoon
     {
       side: 1,

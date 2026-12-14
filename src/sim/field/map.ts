@@ -189,7 +189,7 @@ export function createFieldMap(): FieldMap {
       m(260),
       m(-120),
     ],
-    [m(-600), m(-600), m(600), m(-600), m(600), m(-505), m(-600), m(-495)],
+    [m(-600), m(-600), m(600), m(-600), m(600), m(-548), m(-600), m(-540)],
     [m(-140), m(420), m(-40), m(400), m(-10), m(480), m(-120), m(520)],
   );
   for (const p of map.woods) fillPoly(map, p, T_WOOD);
