@@ -74,6 +74,9 @@ a serious option again.
 
 ### Rendering
 
+The detailed adoption plan and rules for agents are in
+[THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md).
+
 - `WebGPURenderer` with TSL node materials. Target techniques for the Mac: cascaded or
   virtual-like shadow maps for the sun, ground-truth ambient occlusion, temporal
   anti-aliasing, physically based materials with image-based lighting, decals for
