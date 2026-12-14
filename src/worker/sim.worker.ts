@@ -1,11 +1,15 @@
 // The simulation runs here, at a fixed tick, away from the renderer.
 import { TURN } from '../sim/fixed';
+import { nodeCentre } from '../sim/nav';
 import { createAi, thinkAi, type Ai } from '../sim/ai';
 import { assault, demoCharges, due, setupBattle, type Scripted } from '../sim/scenario';
 import {
   createWorld,
   hashWorld,
   moraleState,
+  ORDER_SUPPRESS,
+  PATH_MAX,
+  STATE_OK,
   SMOKE_FIELDS,
   smokeRadius,
   THING_FIELDS,
@@ -45,6 +49,10 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
   const heading = new Float32Array(n);
   const info = new Uint8Array(n * INFO);
   const suppress = new Uint16Array(n);
+  const ammo = new Uint16Array(n);
+  const target = new Int16Array(n);
+  const dest = new Float32Array(n * 3).fill(NaN);
+  const aim = new Float32Array(n * 3).fill(NaN);
   for (let i = 0; i < n; i++) {
     pos[i * 3] = w.x[i] / 1000;
     pos[i * 3 + 1] = w.y[i] / 1000;
@@ -65,6 +73,19 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     info[o + 7] = Math.max(0, w.health[i]);
     info[o + 8] = w.order[i];
     suppress[i] = w.suppress[i];
+    ammo[i] = Math.max(0, w.ammo[i]);
+    target[i] = w.state[i] === STATE_OK ? w.target[i] : -1;
+    if (w.state[i] === STATE_OK && w.pathLen[i] > 0 && w.pathAt[i] < w.pathLen[i]) {
+      const [x, y, z] = nodeCentre(w.nav, w.path[i * PATH_MAX + w.pathLen[i] - 1]);
+      dest[i * 3] = x / 1000;
+      dest[i * 3 + 1] = y / 1000;
+      dest[i * 3 + 2] = z / 1000;
+    }
+    if (w.order[i] === ORDER_SUPPRESS) {
+      aim[i * 3] = w.orderX[i] / 1000;
+      aim[i * 3 + 1] = w.orderY[i] / 1000;
+      aim[i * 3 + 2] = w.orderZ[i] / 1000;
+    }
   }
   const shotCount = w.shots.length / SHOT_FIELDS;
   for (let s = 0; s < shotCount; s++) {
@@ -115,6 +136,10 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     heading,
     info,
     suppress,
+    ammo,
+    target,
+    dest,
+    aim,
     shots,
     stepMs,
     cmds,
@@ -130,6 +155,10 @@ function send(w: World, stepMs: number, cmds: Command[]): void {
     heading.buffer,
     info.buffer,
     suppress.buffer,
+    ammo.buffer,
+    target.buffer,
+    dest.buffer,
+    aim.buffer,
     shots.buffer,
     blasts.buffer,
     things.buffer,

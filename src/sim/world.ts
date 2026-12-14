@@ -681,8 +681,9 @@ function shoot(w: World, i: number, tx: number, ty: number, tz: number): void {
       hitT = tAlong;
     }
   }
+  // Near misses rattle the enemy; a man's own side knows the fire is theirs.
   for (let j = 0; j < w.count; j++) {
-    if (j === i || j === hit || w.state[j] === STATE_DEAD) continue;
+    if (j === hit || w.team[j] === w.team[i] || w.state[j] === STATE_DEAD) continue;
     const wx = w.x[j] - sx;
     const wy = w.y[j] + 800 - sy;
     const wz = w.z[j] - sz;

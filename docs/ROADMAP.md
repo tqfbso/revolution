@@ -102,6 +102,9 @@ milestone and triggers the fallback written in ENGINE.md.
     assault against it.
 - Readability layer: unit cards, ground marks, order lines, suppression and morale shown
   without glow.
+  - Built: cards down the left (job, wounds bar, state, rounds; click a title to select
+    the fireteam), a ring under each of your men coloured by state, a mark under each enemy
+    in your men's sights, route lines for the selected men, fire lines to a suppressed point.
 - Persistent rubble, bodies, scorch and wrecks.
 - A start screen, one mission, a short debrief (casualties, time, rooms cleared).
 

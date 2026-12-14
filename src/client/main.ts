@@ -13,6 +13,8 @@ import { createMenView } from './men';
 import { createDebris } from './debris';
 import { createFx } from './fx';
 import { createSmokeView } from './smoke';
+import { createMarks } from './marks';
+import { createCards } from './cards';
 import { WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
@@ -156,6 +158,10 @@ async function start(): Promise<void> {
     (c) => session.order(c),
   );
   scene.add(orders.marker);
+  const marks = createMarks();
+  scene.add(marks.group);
+  const cards =
+    params.has('bench') || params.has('viewer') ? null : createCards((t) => orders.setTeam(t));
 
   const show = createOverlay();
   let frames = 0;
@@ -181,6 +187,10 @@ async function start(): Promise<void> {
     menView.update(snap, prev, performance.now(), receivedAt);
     soldierView?.update(snap, prev, performance.now(), receivedAt);
     smokeView.update(snap, performance.now());
+    if (session.mode !== 'watch') {
+      marks.update(snap, new Set(session.myMen), new Set(orders.selected()));
+      cards?.update(snap, session.myMen, orders.team());
+    }
     orders.tick(performance.now());
     view.tick(performance.now());
     debris.tick(performance.now());
