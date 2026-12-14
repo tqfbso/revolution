@@ -1,11 +1,18 @@
 // Scripted fights in the slice block. The golden game (tests and the four-engine check) and
 // the performance test both play these, so they must only ever change on purpose.
-import { PANEL_WINDOW, SIDE_E, SIDE_N, SIDE_S, SIDE_W } from './block';
+import { SIDE_E, SIDE_N, SIDE_S, SIDE_W, STOREY } from './block';
+import { defendBuilding, startSpots, windowSpots, type Ai } from './ai';
+
+export { windowSpots };
 import { mm } from './fixed';
 import {
   addMan,
+  CMD_ASSAULT,
   CMD_BLAST,
+  CMD_CLEAR,
   CMD_MOVE,
+  CMD_SMOKE,
+  CMD_SUPPRESS,
   PACE_RUN,
   PACE_SNEAK,
   PACE_WALK,
@@ -61,26 +68,6 @@ const HOLD: [number, number, number][] = [
   [3, 2, SIDE_E], // D, second floor, east windows
 ];
 
-/** Points 1.2 m inside each window of a facade, in mm: where a man stands to fire out. */
-export function windowSpots(
-  w: World,
-  building: number,
-  level: number,
-  side: number,
-): [number, number][] {
-  const out: [number, number][] = [];
-  for (const p of w.block.panels) {
-    if (p.building !== building || p.floor !== level || p.side !== side || p.kind !== PANEL_WINDOW)
-      continue;
-    const mx = (p.ax + p.bx) / 2;
-    const mz = (p.az + p.bz) / 2;
-    const inX = side === SIDE_E ? -1200 : side === SIDE_W ? 1200 : 0;
-    const inZ = side === SIDE_S ? -1200 : side === SIDE_N ? 1200 : 0;
-    out.push([mx + inX, mz + inZ]);
-  }
-  return out;
-}
-
 export interface Scenario {
   world: World;
   script: Scripted[];
@@ -91,9 +78,10 @@ export function squadMen(s: number): number[] {
   return Array.from({ length: 10 }, (_, k) => s * 20 + k);
 }
 
-/** Place `squads` squads a side and script ten minutes of their orders. Without
- * `scriptAttackers` the attackers wait for a player's orders. */
-export function setupBattle(w: World, squads: number, scriptAttackers = true): Scripted[] {
+/** Place `squads` squads a side and script ten minutes of the attackers' orders. Without
+ * `scriptAttackers` the attackers wait for a player's orders. With `ai` the defenders are
+ * the AI's to command (a defence in depth); without it they follow a fixed script. */
+export function setupBattle(w: World, squads: number, scriptAttackers = true, ai?: Ai): Scripted[] {
   const script: Scripted[] = [];
   const minute = 60 * TICK_HZ;
   for (let s = 0; s < squads; s++) {
@@ -120,6 +108,17 @@ export function setupBattle(w: World, squads: number, scriptAttackers = true): S
     }
     // Defenders.
     const [bld, hl, side] = HOLD[s % HOLD.length];
+    if (ai) {
+      const first = w.count;
+      const ids = Array.from({ length: 10 }, (_, k) => first + k);
+      const sq = defendBuilding(w, ai, 1, ids, bld, side);
+      const at = startSpots(sq);
+      for (let k = 0; k < 10; k++) {
+        const p = at[k % at.length];
+        addMan(w, 1, SQUAD[k], p.x, p.z + (k >= at.length ? 1000 : 0), p.level);
+      }
+      continue;
+    }
     const spots = windowSpots(w, bld, hl, side);
     const def: number[] = [];
     for (let k = 0; k < 10; k++) {
@@ -164,6 +163,55 @@ export function demoCharges(w: World, at: number, gap: number): Scripted[] {
     { at: at + gap * 2, cmd: blast(f.x0 + 500, f.z0 - 500, 0, 20) },
   ];
 }
+
+/**
+ * A set-piece attack by squad `s` on the building its opposite number defends: up to 18 m
+ * off the facade, smoke, fireteam B suppresses the first-floor windows while A assaults to
+ * the wall, A clears the first floor, B follows in to the second. The golden game plays it
+ * against the AI so every engine checks a real fight.
+ */
+export function assault(w: World, s: number, at: number): Scripted[] {
+  const [bld, , side] = HOLD[s % HOLD.length];
+  const b = w.block.buildings[bld];
+  const men = squadMen(s);
+  const a = men.slice(0, 5);
+  const bt = men.slice(5);
+  const out = SIDE_OUT[side];
+  const mx = Math.trunc((b.x0 + b.x1) / 2);
+  const mz = Math.trunc((b.z0 + b.z1) / 2);
+  const fx = side === SIDE_E ? b.x1 : side === SIDE_W ? b.x0 : mx;
+  const fz = side === SIDE_S ? b.z1 : side === SIDE_N ? b.z0 : mz;
+  const off = (d: number) => [fx + out[0] * d, fz + out[1] * d] as const;
+  const [ox, oz] = off(18000);
+  const [sx, sz] = off(9000);
+  const [wx, wz] = off(1500);
+  const [ix, iz] = off(-3500);
+  const second = TICK_HZ;
+  const cmd = (
+    type: number,
+    m: number[],
+    x: number,
+    z: number,
+    level: number,
+    pace = 0,
+    y?: number,
+  ) => ({ type, men: m, x, z, level, pace, y }) as Command;
+  return [
+    { at, cmd: cmd(CMD_MOVE, men, ox, oz, 0, PACE_SNEAK) },
+    { at: at + 40 * second, cmd: cmd(CMD_SMOKE, a, sx, sz, 0) },
+    { at: at + 44 * second, cmd: cmd(CMD_SUPPRESS, bt, fx, fz, 1, 0, STOREY + 1300) },
+    { at: at + 45 * second, cmd: cmd(CMD_ASSAULT, a, wx, wz, 0) },
+    { at: at + 60 * second, cmd: cmd(CMD_CLEAR, a, ix, iz, 1) },
+    { at: at + 75 * second, cmd: cmd(CMD_CLEAR, bt, ix, iz, 2) },
+  ];
+}
+
+const SIDE_OUT: [number, number][] = [
+  [0, -1], // N faces -z
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
 
 /** Commands due at this tick. */
 export function due(script: Scripted[], tick: number): Command[] {

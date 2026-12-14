@@ -431,10 +431,11 @@ function sendTo(
   pace: number,
   order: number,
 ): void {
+  const one = men.length === 1;
   men.forEach((m, k) => {
     if (m < 0) return;
-    const ox = ((k % 3) - 1) * 1500;
-    const oz = (Math.trunc(k / 3) - 1) * 1500;
+    const ox = one ? 0 : ((k % 3) - 1) * 1500;
+    const oz = one ? 0 : (Math.trunc(k / 3) - 1) * 1500;
     const goal = nearestWalkable(w.nav, x + ox, z + oz, level, 8);
     if (goal < 0) return;
     w.goal[m] = goal;

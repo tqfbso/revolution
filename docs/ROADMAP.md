@@ -95,6 +95,11 @@ milestone and triggers the fallback written in ENGINE.md.
   down, dead) with buddy aid and the medic, ammunition per man.
 - AI squad: defends in depth, suppresses before moving, falls back room by room,
   counter-attacks a breach.
+  - Built (`src/sim/ai.ts`): the building is a ladder of positions from the front windows
+    back; a pressed fireteam falls back two rungs after the other opens covering fire; an
+    enemy inside is counter-attacked with a grenade by the fireteam not in contact. It runs
+    in the simulation and gives the same commands a player does. `?watch` plays a scripted
+    assault against it.
 - Readability layer: unit cards, ground marks, order lines, suppression and morale shown
   without glow.
 - Persistent rubble, bodies, scorch and wrecks.
