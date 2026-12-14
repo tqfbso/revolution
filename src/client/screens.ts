@@ -33,9 +33,10 @@ export function showStart(): Promise<void> {
     or when none of your men can.</p>
     <ul>
       <li><b>1</b>, <b>2</b>, <b>3</b> pick fireteam A, B or the squad, or click a card</li>
-      <li><b>Right click</b> moves (double click: fast, alt: sneak); left drag pans</li>
-      <li><b>F</b> suppress, <b>A</b> assault, <b>C</b> clear a room, <b>B</b> breach a wall,
-      <b>R</b> roof, <b>G</b> fall back, <b>S</b> smoke, <b>H</b> hold</li>
+      <li><b>W A S D</b> or the arrows move the camera, <b>Q E</b> turn it, the wheel zooms</li>
+      <li><b>Right click</b> moves your men (double click: fast, alt: sneak)</li>
+      <li><b>F</b> suppress, <b>T</b> assault, <b>C</b> clear a room, <b>B</b> breach a wall,
+      <b>R</b> roof, <b>G</b> fall back, <b>X</b> smoke, <b>H</b> hold</li>
     </ul>
     <p class="tip">Fire and manoeuvre: one team suppresses the windows while the other
     moves. Breach a wall rather than walk through the door they are watching.</p>
