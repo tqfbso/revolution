@@ -35,6 +35,12 @@ const FALLBACK_COOLDOWN = 20 * TICK_HZ;
 const COVER_LEAD = 2 * TICK_HZ; // the cover fire starts this long before the move
 const COUNTER_COOLDOWN = 40 * TICK_HZ;
 const COUNTER_RETURN = 25 * TICK_HZ;
+/** an enemy known this close to the building, off a side the squad is not watching, turns
+ * the fireteam not in contact to the windows on that side */
+const FLANK_RANGE = 70000;
+const FLANK_COOLDOWN = 15 * TICK_HZ;
+/** a known muzzle this close to an enemy gives him away */
+const SHOOTER_NEAR = 3000;
 
 export interface Spot {
   x: number;
@@ -50,11 +56,14 @@ interface Fireteam {
   lostAt: number;
   pinned: number;
   movedAt: number;
+  /** the facade it is turned to watch, -1 its rung's own */
+  facing: number;
 }
 
 export interface AiSquad {
   team: number;
   building: number;
+  front: number;
   ladder: Spot[][];
   teams: Fireteam[];
   pending: { at: number; cmd: Command }[];
@@ -133,10 +142,11 @@ export function defendBuilding(
   const sq: AiSquad = {
     team,
     building,
+    front,
     ladder: ladder.filter((l) => l.length > 0),
     teams: [
-      { men: men.slice(0, 5), at: 0, lostAt: 0, pinned: 0, movedAt: -1e9 },
-      { men: men.slice(5), at: 1, lostAt: 0, pinned: 0, movedAt: -1e9 },
+      { men: men.slice(0, 5), at: 0, lostAt: 0, pinned: 0, movedAt: -1e9, facing: -1 },
+      { men: men.slice(5), at: 1, lostAt: 0, pinned: 0, movedAt: -1e9, facing: -1 },
     ],
     pending: [],
     counterAt: -1e9,
@@ -216,6 +226,24 @@ export function thinkAi(w: World, ai: Ai): Command[] {
     const t = w.target[i];
     if (t >= 0) ai.seen[t] = w.tick;
   }
+  // Rounds coming in tell where they come from: the enemy nearest the muzzle is known.
+  if (w.tick % 5 === 0)
+    for (let i = 0; i < w.count; i++) {
+      if (w.state[i] !== STATE_OK || w.tick - w.threatAt[i] > 5) continue;
+      let best = -1;
+      let bestD = SHOOTER_NEAR * SHOOTER_NEAR;
+      for (let j = 0; j < w.count; j++) {
+        if (w.team[j] === w.team[i] || w.state[j] !== STATE_OK) continue;
+        const dx = w.x[j] - w.threatX[i];
+        const dz = w.z[j] - w.threatZ[i];
+        const d = dx * dx + dz * dz;
+        if (d < bestD) {
+          best = j;
+          bestD = d;
+        }
+      }
+      if (best >= 0) ai.seen[best] = w.tick;
+    }
   if (w.tick % 5 === 0)
     for (let i = 0; i < w.count; i++)
       for (let j = 0; j < w.count; j++) {
@@ -240,6 +268,7 @@ export function thinkAi(w: World, ai: Ai): Command[] {
 
 function think(w: World, ai: Ai, sq: AiSquad): void {
   if (counterAttack(w, ai, sq)) return;
+  if (watchFlank(w, ai, sq)) return;
   const t = w.tick;
   for (let f = 0; f < sq.teams.length; f++) {
     const ft = sq.teams[f];
@@ -279,11 +308,61 @@ function think(w: World, ai: Ai, sq: AiSquad): void {
     sq.pending = sq.pending.filter((p) => !p.cmd.men.some((m) => up.includes(m)));
     goTo(sq, t + (cover.length > 0 ? COVER_LEAD : 0), up, sq.ladder[next], CMD_FALLBACK, 0);
     ft.at = next;
+    ft.facing = -1;
     ft.lostAt = lost(w, ft.men);
     ft.pinned = 0;
     ft.movedAt = t;
     return;
   }
+}
+
+/** The facade of the building that faces a point outside it. */
+function sideToward(w: World, building: number, x: number, z: number): number {
+  const b = w.block.buildings[building];
+  const dx = x - (b.x0 + b.x1) / 2;
+  const dz = z - (b.z0 + b.z1) / 2;
+  const hx = (b.x1 - b.x0) / 2;
+  const hz = (b.z1 - b.z0) / 2;
+  // compare against the half sizes so a long building is judged by its own proportions
+  if (Math.abs(dx) * hz > Math.abs(dz) * hx) return dx > 0 ? SIDE_E : SIDE_W;
+  return dz > 0 ? SIDE_S : SIDE_N;
+}
+
+/** An enemy coming at a side nobody watches: the fireteam not in contact turns to the windows
+ * on that side, on the floor it holds. Returns true if it moved. */
+function watchFlank(w: World, ai: Ai, sq: AiSquad): boolean {
+  const b = w.block.buildings[sq.building];
+  const cx = Math.trunc((b.x0 + b.x1) / 2);
+  const cz = Math.trunc((b.z0 + b.z1) / 2);
+  const [e, d2] = nearestKnown(w, ai, sq.team, cx, STOREY, cz);
+  if (e < 0 || d2 > FLANK_RANGE * FLANK_RANGE) return false;
+  if (buildingAt(w, w.x[e], w.z[e]) === sq.building) return false;
+  const side = sideToward(w, sq.building, w.x[e], w.z[e]);
+  const watched = (ft: Fireteam) => (ft.facing >= 0 ? ft.facing : sq.front);
+  if (sq.teams.some((ft) => alive(w, ft.men).length > 0 && watched(ft) === side)) return false;
+  // the fireteam with fewer men engaging
+  let pick = -1;
+  let fewest = 1e9;
+  sq.teams.forEach((ft, f) => {
+    const up = alive(w, ft.men).filter((m) => !w.broken[m]);
+    if (up.length === 0 || w.tick - ft.movedAt < FLANK_COOLDOWN) return;
+    const busy = up.filter((m) => w.target[m] >= 0).length;
+    if (busy < fewest) {
+      fewest = busy;
+      pick = f;
+    }
+  });
+  if (pick < 0) return false;
+  const ft = sq.teams[pick];
+  const up = alive(w, ft.men).filter((m) => !w.broken[m]);
+  const level = sq.ladder[ft.at][0].level;
+  const spots = five(windowSpots(w, sq.building, level, side).map(([x, z]) => ({ x, z, level })));
+  if (spots.length === 0) return false;
+  sq.pending = sq.pending.filter((p) => !p.cmd.men.some((m) => up.includes(m)));
+  goTo(sq, w.tick, up, spots, CMD_MOVE, 0);
+  ft.facing = side;
+  ft.movedAt = w.tick;
+  return true;
 }
 
 /** The nearest rung further back than `from` that the other fireteam does not hold and no
@@ -348,5 +427,6 @@ function counterAttack(w: World, ai: Ai, sq: AiSquad): boolean {
   goTo(sq, t + COUNTER_RETURN, up, sq.ladder[ft.at], CMD_MOVE, PACE_SNEAK);
   sq.counterAt = t;
   ft.movedAt = t;
+  ft.facing = -1;
   return true;
 }

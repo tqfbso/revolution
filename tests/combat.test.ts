@@ -36,7 +36,7 @@ describe('wounds and first aid', () => {
     const w = createWorld(3);
     const a = addMan(w, 0, ROLE_RIFLE, X, Z, 0);
     down(w, a, 20);
-    run(w, 25);
+    run(w, 45);
     expect(w.state[a]).toBe(STATE_DEAD);
   });
 

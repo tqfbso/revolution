@@ -14,21 +14,21 @@ describe('determinism', () => {
     // If this changes on purpose, update it in the same pull request and say why.
     expect(play(7, 10)).toMatchInlineSnapshot(`
       {
-        "dead": 13,
-        "every": "0de9147f",
-        "fired": 274,
-        "hits": 17,
+        "dead": 12,
+        "every": "e260bcdd",
+        "fired": 163,
+        "hits": 14,
         "marks": [
-          "f26cc669",
-          "473c77ad",
-          "dce97459",
-          "9efb5b9d",
-          "6bf236de",
-          "9a29e4cf",
-          "af20d093",
-          "e945eb0c",
-          "472c7345",
-          "d455a0a9",
+          "eb08cee9",
+          "57073d33",
+          "13654214",
+          "958b199b",
+          "37cb7254",
+          "54c652a9",
+          "b88952bd",
+          "fcdff486",
+          "243e20f3",
+          "72f605b7",
         ],
       }
     `);

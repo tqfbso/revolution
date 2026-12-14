@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAi, thinkAi, type Ai } from '../src/sim/ai';
-import { setupBattle } from '../src/sim/scenario';
+import { assault, due, setupBattle } from '../src/sim/scenario';
 import {
   addMan,
   CMD_CLEAR,
@@ -8,6 +8,7 @@ import {
   CMD_SUPPRESS,
   createWorld,
   ROLE_RIFLE,
+  SHOT_FIELDS,
   STATE_OK,
   step,
   TICK_HZ,
@@ -53,5 +54,30 @@ describe('the AI squad defends a building in depth', () => {
     run(w, ai, 30, log);
     expect(log.some((c) => c.type === CMD_CLEAR)).toBe(true);
     expect(w.state[e]).not.toBe(STATE_OK);
+  });
+});
+
+describe('fire discipline', () => {
+  it('in a full assault on the building, men almost never hit their own side', () => {
+    let friendly = 0;
+    let enemy = 0;
+    for (const seed of [2, 5]) {
+      const w = createWorld(seed);
+      const ai = createAi();
+      const sc = setupBattle(w, 1, false, ai);
+      sc.push(...assault(w, 0, 0));
+      for (let t = 0; t < 120 * TICK_HZ; t++) {
+        step(w, [...due(sc, w.tick), ...thinkAi(w, ai)]);
+        for (let k = 0; k < w.shots.length; k += SHOT_FIELDS) {
+          const hit = w.shots[k + 7];
+          if (hit < 0) continue;
+          if (w.team[hit] === w.team[w.shots[k]]) friendly++;
+          else enemy++;
+        }
+      }
+    }
+    // before fire discipline about one hit in four was on a mate
+    expect(enemy).toBeGreaterThan(20);
+    expect(friendly * 15).toBeLessThan(enemy);
   });
 });
