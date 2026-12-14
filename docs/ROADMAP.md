@@ -49,7 +49,7 @@ The order of work changes to:
       (`npx vite-node tools/fieldrun.ts all 4`): the scripted flank wins three seeds in four
       in 21 to 43 minutes; the scripted frontal walk at the farm loses every time, with about
       twenty of the platoon's 31 men hit. CI checks both (`tests/field.test.ts`).
-- [ ] The battle on screen: the map in grey box, men and elements, the planning screen and
+- [x] The battle on screen: the map in grey box, men and elements, the planning screen and
       Go, element cards, the verb menu, go-code buttons, standing orders panel, route lines with
       exposure, fire support calls, alerts, morale states, the debrief.
 - [ ] Fabio's three plays, then balance from what he finds.
