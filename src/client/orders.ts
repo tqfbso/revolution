@@ -4,7 +4,7 @@
 // F suppress, T assault, C clear the room, B breach the wall, R up to the roof, G fall back,
 // X throw smoke. H holds at once. Shift + B sets off a demolition charge where you click (a
 // test of destruction, not an order). Esc disarms. The camera: WASD or the arrow keys pan,
-// Q and E turn, the wheel zooms; left drag also pans (main.ts).
+// Q and E turn, the wheel zooms, Z picks the floor in view (cutaway.ts).
 import * as THREE from 'three/webgpu';
 import { STOREY } from '../sim/block';
 import {
@@ -56,6 +56,8 @@ export function setupOrders(
   send: (c: Command) => void,
   /** where a man of yours is (m), null when he is dead or unknown */
   where: (id: number) => THREE.Vector3 | null = () => null,
+  /** points the view does not show (a cut building, a see-through wall): clicks pass them */
+  hidden: (p: THREE.Vector3) => boolean = () => false,
 ): Orders {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -92,7 +94,7 @@ export function setupOrders(
     hint.innerHTML = mode
       ? `<b>${label()}: ${mode.name}</b>. Right click the point. Esc to cancel.`
       : `<b>${label()}</b> (1 A, 2 B, 3 squad; left click or drag a box picks men) · right click move (double: fast, alt: sneak) · ` +
-        'H hold · F suppress · T assault · C clear room · B breach · R roof · G fall back · X smoke · WASD pans, Q E turn';
+        'H hold · F suppress · T assault · C clear room · B breach · R roof · G fall back · X smoke · WASD pans, Q E turn · Z floors';
     hint.classList.toggle('armed', mode !== null);
   };
   show();
@@ -119,7 +121,7 @@ export function setupOrders(
     const r = dom.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(pickables, true)[0];
+    const hit = ray.intersectObjects(pickables, true).find((h) => !hidden(h.point));
     if (!hit) return;
     // Step back off a wall toward the camera, then read the level from the height.
     const p = hit.point.clone();

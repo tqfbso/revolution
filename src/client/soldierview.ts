@@ -42,7 +42,11 @@ export interface SoldierView {
   update(snap: Snapshot | null, prev: Snapshot | null, now: number, receivedAt: number): void;
 }
 
-export function createSoldierView(asset: SoldierAsset): SoldierView {
+export function createSoldierView(
+  asset: SoldierAsset,
+  /** called with each new man, to dress him further (the cutaway's silhouettes) */
+  onAdd: (root: THREE.Object3D, team: number) => void = () => {},
+): SoldierView {
   const group = new THREE.Group();
   const men: Man[] = [];
   const enemyMats = new Map<THREE.Material, THREE.Material>();
@@ -71,6 +75,7 @@ export function createSoldierView(asset: SoldierAsset): SoldierView {
   const add = (team: number): Man => {
     const root = clone(asset.scene);
     uniformFor(root, team);
+    onAdd(root, team);
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map<string, THREE.AnimationAction>();
     for (const clip of asset.clips) actions.set(clip.name, mixer.clipAction(clip));

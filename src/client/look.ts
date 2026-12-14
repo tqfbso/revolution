@@ -220,6 +220,8 @@ export function setupLook(
   const prePass = pass(scene, camera);
   prePass.transparent = false;
   prePass.setResolutionScale(scale);
+  // The cutaway silhouettes read this depth, so they are not in it.
+  prePass.setLayers(new THREE.Layers());
   prePass.setMRT(mrt({ output: packNormalToRGB(normalView), velocity }));
   const preColor = prePass.getTextureNode('output');
   const preDepth = prePass.getTextureNode('depth');

@@ -112,6 +112,13 @@ milestone and triggers the fallback written in ENGINE.md.
   - Built: cards down the left (job, wounds bar, state, rounds; click a title to select
     the fireteam), a ring under each of your men coloured by state, a mark under each enemy
     in your men's sights, route lines for the selected men, fire lines to a suppressed point.
+  - Built (after Fabio's playtest, 14 December 2026, "I lost the soldiers inside"): a
+    building with your men inside is cut 1.4 m over their floor so you look into the
+    rooms; Z or Page Down cuts every building a floor lower, shift Z or Page Up goes back
+    up to the automatic cut (also the arrows at the bottom right); wall between the camera
+    and your men inside is dithered away around the line of sight; any part of your men
+    still behind something shows as a flat sand silhouette. Clicks pass through what is
+    cut. Before and after: `m1/cutaway/` in the project files.
 - Persistent rubble, bodies, scorch and wrecks.
 - A start screen, one mission, a short debrief (casualties, time, rooms cleared).
   - Built: solo games open on the briefing for "Take the block" (the simulation waits
