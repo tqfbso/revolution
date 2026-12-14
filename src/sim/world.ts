@@ -13,6 +13,7 @@ import {
   nodeLevel,
   nodeOf,
   refreshNav,
+  straighten,
   type Nav,
 } from './nav';
 import { blockPieces, type Piece } from './pieces';
@@ -32,7 +33,10 @@ export const TICK_HZ = 20;
 export const TICK_MS = 1000 / TICK_HZ;
 export const MAX_MEN = 128;
 export const PATH_MAX = 400;
-const PATHS_PER_TICK = 1; // A* searches a tick: keeps the worst tick well inside budget
+// A* work a tick: searches run until this many nodes are expanded (at least one search), so a
+// squad's order is planned in a tick or two, not one man a tick, and the worst tick stays
+// inside budget.
+const EXPAND_PER_TICK = 5000;
 
 export const ROLE_RIFLE = 0;
 export const ROLE_MG = 1;
@@ -456,15 +460,15 @@ export function buildingAt(w: World, x: number, z: number): number {
 }
 
 function planPaths(w: World): void {
-  let done = 0;
-  for (let n = 0; n < w.count && done < PATHS_PER_TICK; n++) {
+  let work = 0;
+  for (let n = 0; n < w.count && work < EXPAND_PER_TICK; n++) {
     const i = (w.pathCursor + n) % w.count;
     if (!w.wantPath[i]) continue;
     w.wantPath[i] = 0;
-    done++;
     const out = w.path.subarray(i * PATH_MAX, (i + 1) * PATH_MAX);
     const len = findPath(w.nav, w.node[i], w.goal[i], out);
-    w.pathLen[i] = len < 0 ? 0 : len;
+    work += Math.max(1, w.nav.expanded);
+    w.pathLen[i] = len < 0 ? 0 : straighten(w.nav, w.node[i], out, len);
     w.pathAt[i] = 0;
   }
   if (w.count > 0) w.pathCursor = (w.pathCursor + 1) % w.count;
@@ -514,6 +518,10 @@ function move(w: World, i: number): void {
       w.y[i] += Math.trunc((dy * left) / d);
       w.z[i] += Math.trunc((dz * left) / d);
       left = 0;
+      // A straightened path crosses several cells between corners: keep his node current.
+      const here = nodeOf(w.nav, w.x[i], w.z[i], nodeLevel(w.nav, w.node[i]));
+      if (here >= 0 && w.nav.walk[here] && nodeLevel(w.nav, next) === nodeLevel(w.nav, here))
+        w.node[i] = here;
     }
   }
 }
