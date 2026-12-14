@@ -37,6 +37,9 @@ interface Chunk {
   tint: THREE.Color;
 }
 
+/** Outer wall colour of each building, as art/building.py FACADES paints them (sRGB). */
+const FACADE = [0x997c69, 0x866c5d, 0xc4bcad, 0xb3a281, 0xaaaaa8, 0x7c6559];
+
 export interface DebrisView {
   mesh: THREE.InstancedMesh;
   /** a part changed: kind 0 panel, 1 slab; state as in pieces.ts */
@@ -151,7 +154,7 @@ export function createDebris(block: Block): DebrisView {
       y0 = p.y0 + (state === PART_GONE ? 0 : 300);
       y1 = state === PART_GONE ? p.y1 : p.y0 + 2200;
       n = state === PART_GONE ? 9 : 5;
-      tint = p.side < 0 ? 0xe0dcd4 : 0xb9a58f;
+      tint = p.side < 0 ? 0xe0dcd4 : FACADE[p.building % FACADE.length];
     } else {
       const sl = block.slabs[part];
       x0 = sl.x0;

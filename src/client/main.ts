@@ -15,13 +15,13 @@ import { createFx } from './fx';
 import { createSmokeView } from './smoke';
 import { createMarks } from './marks';
 import { createCards } from './cards';
-import { WALL } from '../sim/block';
+import { PROP_CAR, WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
 import { lineUp, loadSoldier } from './soldiers';
 import { createSoldierView, type SoldierView } from './soldierview';
-import { loadBuilding } from './building';
-import { PART_GONE } from '../sim/pieces';
+import { loadBuilding, type BuildingArt } from './building';
+import { loadCars } from './cars';
 
 const params = new URLSearchParams(location.search);
 const forceWebGL = params.get('renderer') === 'webgl2';
@@ -90,21 +90,23 @@ async function start(): Promise<void> {
       soldiers = lineUp(a, new THREE.Vector3(-8, 0.02, -6));
       scene.add(soldiers.group);
     });
-  if (params.get('viewer') === 'building' || params.get('viewer') === 'soldier')
-    void loadBuilding('building_a.glb').then((b) => {
-      scene.add(b.object);
-      // Hide building A's grey box in the picture only; the fight is unchanged.
-      const hide: Damage = {
-        panel: new Uint8Array(block.panels.length).map((_, i) =>
-          block.panels[i].building === 0 ? PART_GONE : 0,
-        ),
-        slab: new Uint8Array(block.slabs.length).map((_, i) =>
-          block.slabs[i].building === 0 ? PART_GONE : 0,
-        ),
-        rubble: new Int16Array(rubbleNx * rubbleNx),
-        rubbleNx,
-      };
-      view.update(hide);
+  // The detailed buildings from Blender take over from the grey boxes as each one loads;
+  // ?art=box keeps the boxes.
+  const arts: BuildingArt[] = [];
+  if (params.get('art') !== 'box')
+    for (const bld of block.buildings)
+      void loadBuilding(`building_${bld.id}.glb`).then((art) => {
+        if (damage) art.update(damage);
+        view.group.add(art.object); // in the view's group so orders can pick it
+        view.cover(bld.id);
+        arts.push(art);
+      });
+  if (params.get('art') !== 'box')
+    void loadCars(block).then((cars) => {
+      view.group.traverse((o) => {
+        if (o.name === `prop-${PROP_CAR}`) o.visible = false;
+      });
+      view.group.add(cars);
     });
   let lastFrame = performance.now();
   const debris = createDebris(block);
@@ -131,6 +133,7 @@ async function start(): Promise<void> {
       const t0 = performance.now();
       damage = { ...next.structure, rubbleNx };
       view.update(damage);
+      for (const art of arts) art.update(damage);
       debris.structure(damage);
       rebuildMs = Math.max(rebuildMs, performance.now() - t0);
     }
