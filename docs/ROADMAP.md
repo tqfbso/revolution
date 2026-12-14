@@ -3,7 +3,8 @@
 Status: draft for Fabio's review, 14 December 2026 (Melbourne). The vision is in
 [VISION.md](VISION.md), the engine call in [ENGINE.md](ENGINE.md). Revolution I's roadmap
 stays on `main` (`docs/ROADMAP.md` there); the earlier Revolution II plans built on the
-RTS are kept under [archive/](archive/).
+RTS are kept under [archive/](archive/). Which Three.js rendering features land in which
+milestone, and the rules for rendering code, are in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md).
 
 ## How milestones work
 
