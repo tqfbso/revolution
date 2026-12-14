@@ -48,6 +48,10 @@ export interface Look {
   depth: THREE.TextureNode | null;
   /** grade and haze controls, for the Inspector and for later times of day */
   grade: Grade;
+  /** the fraction of the drawing buffer the scene is drawn at (high tier; 1 otherwise) */
+  readonly scale: number;
+  /** change it, for the frame-rate governor; high tier only */
+  setScale(s: number): void;
   render(): void;
 }
 
@@ -202,6 +206,8 @@ export function setupLook(
       pipeline: null,
       depth: null,
       grade,
+      scale: 1,
+      setScale: () => {},
       render: () => {
         fitShadows();
         renderer.render(scene, camera);
@@ -212,7 +218,7 @@ export function setupLook(
   // High tier: the scene at a fraction of the drawing buffer, reconstructed to full size by
   // TAAU. Low tier: full size with TRAA.
   const upscale = opts.tier === 'high';
-  const scale = upscale
+  let scale = upscale
     ? THREE.MathUtils.clamp(opts.scale ?? (renderer.getPixelRatio() >= 2 ? 0.6 : 0.85), 0.25, 1)
     : 1;
 
@@ -255,6 +261,15 @@ export function setupLook(
     pipeline,
     depth: preDepth,
     grade,
+    get scale() {
+      return scale;
+    },
+    setScale: (s: number) => {
+      if (!upscale) return;
+      scale = THREE.MathUtils.clamp(s, 0.25, 1);
+      prePass.setResolutionScale(scale);
+      scenePass.setResolutionScale(scale);
+    },
     render: () => {
       fitShadows();
       pipeline.render();
