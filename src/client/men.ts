@@ -43,8 +43,12 @@ export function createMenView(): MenView {
   const tracerPos = new Float32Array(MAX_TRACERS * 6);
   const tracerGeo = new THREE.BufferGeometry();
   tracerGeo.setAttribute('position', new THREE.BufferAttribute(tracerPos, 3));
+  // Colour by side, so you can tell whose fire is whose: yours pale gold, theirs red-orange.
+  const tracerCol = new Float32Array(MAX_TRACERS * 6);
+  tracerGeo.setAttribute('color', new THREE.BufferAttribute(tracerCol, 3));
+  const SIDE = [new THREE.Color(0xffe3a0), new THREE.Color(0xff6a3c)];
   const tracerMat = new THREE.LineBasicNodeMaterial({
-    color: 0xffe3a0,
+    vertexColors: true,
     transparent: true,
     opacity: 0.85,
   });
@@ -127,6 +131,9 @@ export function createMenView(): MenView {
           const t = nextTracer;
           nextTracer = (nextTracer + 1) % MAX_TRACERS;
           for (let j = 0; j < 6; j++) tracerPos[t * 6 + j] = snap.shots[k + j];
+          const shooter = snap.shots[k + 7];
+          const c = SIDE[shooter < snap.count && snap.info[shooter * INFO] !== 0 ? 1 : 0];
+          for (let v = 0; v < 2; v++) c.toArray(tracerCol, t * 6 + v * 3);
           born[t] = now;
         }
       }
@@ -139,6 +146,7 @@ export function createMenView(): MenView {
         }
       }
       tracerGeo.attributes.position.needsUpdate = true;
+      tracerGeo.attributes.color.needsUpdate = true;
     },
   };
 }
