@@ -16,9 +16,6 @@ import {
   fwidth,
   max,
   mix,
-  mx_fractal_noise_float,
-  mx_noise_float,
-  mx_worley_noise_vec2,
   normalWorld,
   positionWorld,
   smoothstep,
@@ -28,6 +25,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { bumped, cellHash } from './surfaces';
+import { fbm, noise, worleyNoise } from './noisetex';
 import { QUALITY } from './quality';
 
 type F = THREE.Node<'float'>;
@@ -63,10 +61,10 @@ function weather(u: F, v: F): F {
   const splash = float(1)
     .sub(smoothstep(0.0, 0.9, positionWorld.y))
     .mul(0.3);
-  const streaks = smoothstep(0.55, 0.85, mx_noise_float(vec2(u.mul(3.5), v.mul(0.25)).add(2.4)))
-    .mul(smoothstep(0.2, 0.7, mx_noise_float(vec2(u.mul(0.4), v.mul(0.4)).add(6.1)).add(0.5)))
+  const streaks = smoothstep(0.55, 0.85, noise(vec2(u.mul(3.5), v.mul(0.25)).add(2.4)))
+    .mul(smoothstep(0.2, 0.7, noise(vec2(u.mul(0.4), v.mul(0.4)).add(6.1)).add(0.5)))
     .mul(0.22);
-  const soot = mx_fractal_noise_float(vec2(u.mul(0.15), v.mul(0.2)).add(1.3), 3).mul(0.12);
+  const soot = fbm(vec2(u.mul(0.15), v.mul(0.2)).add(1.3)).mul(0.12);
   return float(1).sub(splash).sub(streaks).add(soot);
 }
 
@@ -87,7 +85,7 @@ function brick(base: C, u: F, v: F) {
     .mul(0.28)
     .add(0.86)
     .mul(mix(float(1), float(0.7), step(0.93, h)));
-  const grain = mx_noise_float(vec2(u.mul(18), v.mul(18)).add(0.7))
+  const grain = noise(vec2(u.mul(18), v.mul(18)).add(0.7))
     .mul(0.07)
     .add(1);
   const d = detail(u, v, bh);
@@ -102,14 +100,14 @@ function brick(base: C, u: F, v: F) {
 
 /** Rough render, fallen away in patches where the brick behind shows. */
 function render(base: C, u: F, v: F) {
-  const lumps = mx_fractal_noise_float(vec2(u.mul(6), v.mul(6)).add(3.3), 3);
+  const lumps = fbm(vec2(u.mul(6), v.mul(6)).add(3.3));
   // only on walls: a water tank or a parapet top does not shed its render
-  const flaking = mx_fractal_noise_float(vec2(u.mul(0.35), v.mul(0.45)).add(8.1), 4).add(0.5);
+  const flaking = fbm(vec2(u.mul(0.35), v.mul(0.45)).add(8.1)).add(0.5);
   const onWall = float(1).sub(step(0.7, abs(normalWorld.y)));
   const spall = smoothstep(0.7, 0.75, flaking).mul(onWall);
   const b = brick(rgb(0x5b3a2c), u, v);
   const stucco = base.mul(lumps.mul(0.08).add(1)).mul(
-    mx_noise_float(vec2(u.mul(0.6), v.mul(0.6)).add(4.4))
+    noise(vec2(u.mul(0.6), v.mul(0.6)).add(4.4))
       .mul(0.08)
       .add(1),
   );
@@ -126,12 +124,10 @@ function plaster(base: C, u: F, v: F) {
   const skirting = float(1)
     .sub(smoothstep(0.05, 0.35, storeyV))
     .mul(0.18);
-  const stains = smoothstep(
-    0.5,
-    0.85,
-    mx_fractal_noise_float(vec2(u.mul(0.5), v.mul(0.5)).add(5.2), 3).add(0.5),
-  ).mul(0.14);
-  const fine = mx_noise_float(vec2(u.mul(9), v.mul(9)).add(1.9));
+  const stains = smoothstep(0.5, 0.85, fbm(vec2(u.mul(0.5), v.mul(0.5)).add(5.2)).add(0.5)).mul(
+    0.14,
+  );
+  const fine = noise(vec2(u.mul(9), v.mul(9)).add(1.9));
   return {
     color: base.mul(float(1).sub(skirting).sub(stains)).mul(fine.mul(0.04).add(1)),
     height: fine.mul(0.3),
@@ -146,10 +142,8 @@ function concrete(base: C, u: F, v: F) {
     .add(float(1).sub(smoothstep(0, 0.01, bu)))
     .mul(detail(u, v, 0.3))
     .mul(0.5);
-  const pores = smoothstep(0.08, 0.0, mx_worley_noise_vec2(vec2(u, v).mul(25)).x).mul(
-    detail(u, v, 0.04),
-  );
-  const tone = mx_fractal_noise_float(vec2(u.mul(0.8), v.mul(0.8)).add(2.2), 3)
+  const pores = smoothstep(0.08, 0.0, worleyNoise(vec2(u, v).mul(25)).x).mul(detail(u, v, 0.04));
+  const tone = fbm(vec2(u.mul(0.8), v.mul(0.8)).add(2.2))
     .mul(0.12)
     .add(1);
   return {
@@ -161,14 +155,8 @@ function concrete(base: C, u: F, v: F) {
 function roofing(base: C, u: F, v: F) {
   const strip = fract(u.div(1));
   const seam = float(1).sub(smoothstep(0.0, 0.03, strip).mul(smoothstep(1, 0.97, strip)));
-  const ponding = smoothstep(
-    0.55,
-    0.8,
-    mx_fractal_noise_float(vec2(u.mul(0.12), v.mul(0.12)).add(9.9), 3).add(0.5),
-  );
-  const gravel = smoothstep(0.15, 0.0, mx_worley_noise_vec2(vec2(u, v).mul(30)).x).mul(
-    detail(u, v, 0.03),
-  );
+  const ponding = smoothstep(0.55, 0.8, fbm(vec2(u.mul(0.12), v.mul(0.12)).add(9.9)).add(0.5));
+  const gravel = smoothstep(0.15, 0.0, worleyNoise(vec2(u, v).mul(30)).x).mul(detail(u, v, 0.03));
   const c = base
     .mul(float(1).add(seam.mul(0.25)))
     .add(ponding.mul(0.025))
@@ -234,10 +222,10 @@ export function buildingSurface(src: THREE.Material): THREE.Material {
     }
     case 'frame':
     case 'metal': {
-      const wear = smoothstep(0.72, 0.9, mx_fractal_noise_float(positionWorld.mul(3), 3).add(0.5));
+      const wear = smoothstep(0.72, 0.9, fbm(vec2(u, v).mul(3)).add(0.5));
       const rust = rgb(0x5a3a26);
       col = mix(base, rust, wear.mul(std.name === 'metal' ? 0.3 : 0.2)).mul(
-        mx_noise_float(positionWorld.mul(12)).mul(0.06).add(1),
+        noise(vec2(u, v).mul(12)).mul(0.06).add(1),
       );
       rough = float(std.roughness).add(wear.mul(0.2));
       height = wear.mul(0.3);

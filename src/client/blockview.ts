@@ -2,7 +2,7 @@
 // window and door openings, slabs, stairs, parapets, ground and props. Grey box in spike 2,
 // with materials ready for final art. All boxes are instanced; see boxes.ts.
 import * as THREE from 'three/webgpu';
-import { color, mx_noise_float, positionWorld } from 'three/tsl';
+import { color, positionWorld, vec2 } from 'three/tsl';
 import {
   PANEL_WINDOW,
   PROP_BARRIER,
@@ -40,6 +40,7 @@ import {
   pavementMaterial,
   roadMarkings,
 } from './surfaces';
+import { noise } from './noisetex';
 
 const M = 1 / 1000; // millimetres to metres
 
@@ -52,8 +53,14 @@ function material(
   scale = 0.35,
 ): THREE.MeshStandardNodeMaterial {
   const mat = new THREE.MeshStandardNodeMaterial({ roughness, metalness: 0 });
-  const n = mx_noise_float(positionWorld.mul(scale)).mul(variation).add(1);
-  const fine = mx_noise_float(positionWorld.mul(4.0))
+  const n = noise(
+    vec2(positionWorld.x.add(positionWorld.y), positionWorld.z.add(positionWorld.y)).mul(scale),
+  )
+    .mul(variation)
+    .add(1);
+  const fine = noise(
+    vec2(positionWorld.x.add(positionWorld.y), positionWorld.z.add(positionWorld.y)).mul(4.0),
+  )
     .mul(variation * 0.35)
     .add(1);
   mat.colorNode = color(base).mul(n).mul(fine);

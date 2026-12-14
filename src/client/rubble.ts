@@ -2,9 +2,10 @@
 // of ground; here each cell is drawn as a few broken chunks, and new rubble rises into place
 // over a second while the debris from the collapse is still falling.
 import * as THREE from 'three/webgpu';
-import { color, mx_noise_float, positionWorld } from 'three/tsl';
+import { color, positionWorld, vec2 } from 'three/tsl';
 import type { Block } from '../sim/block';
 import type { Damage } from '../sim/pieces';
+import { noise } from './noisetex';
 
 const CHUNKS = 3; // per cell
 const RISE_MS = 1400;
@@ -26,7 +27,11 @@ export function createRubbleView(block: Block): RubbleView {
   const nx = Math.trunc((block.maxX - block.minX) / 1000);
   const nz = Math.trunc((block.maxZ - block.minZ) / 1000);
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.97, metalness: 0 });
-  const n = mx_noise_float(positionWorld.mul(1.7)).mul(0.18).add(1);
+  const n = noise(
+    vec2(positionWorld.x.add(positionWorld.y), positionWorld.z.add(positionWorld.y)).mul(1.7),
+  )
+    .mul(0.18)
+    .add(1);
   mat.colorNode = color(0x8a8378).mul(n);
   const geo = new THREE.DodecahedronGeometry(0.62, 0);
   const capacity = nx * nz * CHUNKS;
