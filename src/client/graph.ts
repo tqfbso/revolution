@@ -4,7 +4,7 @@
 // bar with a short base was the GPU or the browser; a tall base was us. A dot over a bar marks
 // a frame that compiled shaders, a tick mark one that took more than one snapshot.
 // The key ` (backquote) shows and hides it. window.__frames keeps the slowest frames for tools.
-import type * as THREE from 'three/webgpu';
+import * as THREE from 'three/webgpu';
 
 const N = 240;
 const W = 2 * N;
@@ -61,6 +61,7 @@ export function createFrameGraph(renderer: THREE.WebGPURenderer, visible: boolea
   let programs = renderer.info.memory.programs;
   let lastText = 0;
   const spikes: Spike[] = [];
+  const buffer = new THREE.Vector2();
   (window as unknown as { __frames: unknown }).__frames = {
     spikes,
     recent: () => Array.from({ length: N }, (_, i) => total[(head + i) % N]),
@@ -102,12 +103,14 @@ export function createFrameGraph(renderer: THREE.WebGPURenderer, visible: boolea
       .filter((t) => t > 0)
       .sort((a, b) => a - b);
     if (s.length === 0) return '';
+    renderer.getDrawingBufferSize(buffer);
     const p = (q: number) => s[Math.min(s.length - 1, Math.floor(q * s.length))].toFixed(1);
     const long = s.filter((t) => t > 33.3).length;
     const recent = spikes.filter((k) => now - k.at < 10000).length;
     return (
       `frame p50 ${p(0.5)} · p95 ${p(0.95)} · worst ${s[s.length - 1].toFixed(0)} ms · ` +
-      `${long}/${s.length} over 33 ms · scale ${graph.scale.toFixed(2)}` +
+      `${long}/${s.length} over 33 ms · ${(buffer.x / 1000).toFixed(1)}k×${(buffer.y / 1000).toFixed(1)}k ` +
+      `at scale ${graph.scale.toFixed(2)}` +
       (recent ? ` · ${recent} hitches in 10 s` : '')
     );
   }
