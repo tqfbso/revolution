@@ -39,7 +39,27 @@ MATERIALS = [
     ("frame", (0.05, 0.05, 0.05), 0.6),
     ("roofing", (0.12, 0.12, 0.12), 0.95),
     ("metal", (0.25, 0.26, 0.27), 0.5),
+    ("paint", (0.5, 0.5, 0.47), 0.55),  # AC units, meter boxes, roller shutters
+    ("wood", (0.2, 0.13, 0.08), 0.8),
+    ("sign_red", (0.3, 0.06, 0.05), 0.5),
+    ("sign_blue", (0.05, 0.11, 0.25), 0.5),
+    ("sign_green", (0.06, 0.17, 0.09), 0.5),
+    ("cloth", (0.45, 0.42, 0.38), 0.95),
 ]
+
+# What each building's facade carries, the clutter that makes a street lived in: roller
+# shutters (fraction of windows), air conditioners, balconies on the upper floors, security
+# grilles on ground floor windows, a shop sign over street doors, laundry in the courtyard.
+STYLES = [
+    {"shutter": 0.35, "ac": 0.18, "balcony": 0.0, "grille": 0.6, "shop": True, "laundry": 0.25},
+    {"shutter": 0.15, "ac": 0.12, "balcony": 0.45, "grille": 0.3, "shop": True, "laundry": 0.3},
+    {"shutter": 0.5, "ac": 0.25, "balcony": 0.3, "grille": 0.5, "shop": True, "laundry": 0.2},
+    {"shutter": 0.25, "ac": 0.1, "balcony": 0.0, "grille": 0.7, "shop": False, "laundry": 0.3},
+    {"shutter": 0.4, "ac": 0.2, "balcony": 0.0, "grille": 0.4, "shop": True, "laundry": 0.15},
+    {"shutter": 0.3, "ac": 0.22, "balcony": 0.4, "grille": 0.5, "shop": True, "laundry": 0.25},
+]
+SIGNS = ["sign_red", "sign_blue", "sign_green"]
+CLOTHES = ["cloth", "sign_red", "sign_blue", "paint"]
 
 
 # Each building its own facade (linear colours): red brick, brown brick, pale render over
@@ -157,7 +177,111 @@ def put(M, p, u0, u1, y0, y1, d0, d1, mat):
         M.box(w0, y0, u0, w1, y1, u1, mat)
 
 
-def detailed_panel(M, p, top):
+def facing_street(p):
+    """Whether an outer wall faces the street (away from the block's centre) or the yard."""
+    along_x, a, b, c = frame_of(p)
+    mid = (a + b) / 2
+    cx, cz = (mid, c) if along_x else (c, mid)
+    nx, nz = {0: (0, -1), 1: (1, 0), 2: (0, 1), 3: (-1, 0)}[p["side"]]
+    return cx * nx + cz * nz > 0
+
+
+def at_corner(p, bld):
+    """Which end of the panel meets a corner of the building: -1 the low end, 1 the high end."""
+    along_x, a, b, _ = frame_of(p)
+    lo, hi = (bld["x0"], bld["x1"]) if along_x else (bld["z0"], bld["z1"])
+    return -1 if a <= lo else 1 if b >= hi else 0
+
+
+def facade(M, p, bld, style, rng):
+    """Clutter on an intact outer wall panel. All of it falls with the panel."""
+    h = WALL // 2
+    _, a, b, _ = frame_of(p)
+    y = p["y0"]
+    mid = (a + b) // 2
+    street = facing_street(p)
+    upper = p["floor"] > 0
+    corner = at_corner(p, bld)
+    if corner and rng.random() < 0.7:
+        # a downpipe at the corner, a bracket every storey
+        u = a + 180 if corner < 0 else b - 180
+        put(M, p, u - 50, u + 50, y, p["y1"], h + 30, h + 130, "metal")
+        put(M, p, u - 70, u + 70, y + 1500, y + 1560, h, h + 150, "metal")
+    if p["kind"] == 1:
+        if rng.random() < style["shutter"]:
+            # roller shutter box under the lintel and the slats partly down: never more than
+            # half way, so the window still reads as the opening the fight sees through
+            put(M, p, mid - 760, mid + 760, y + 2060, y + 2200, h - 180, h - 60, "paint")
+            down = rng.choice((150, 300, 450, 600))
+            put(M, p, mid - 750, mid + 750, y + 2060 - down, y + 2060, h - 160, h - 130, "paint")
+        elif rng.random() < style["shutter"] * 0.4:
+            # wooden shutters folded back against the wall
+            put(M, p, mid - 1260, mid - 820, y + 920, y + 2180, h, h + 40, "wood")
+            put(M, p, mid + 820, mid + 1260, y + 920, y + 2180, h, h + 40, "wood")
+        if upper and rng.random() < style["ac"]:
+            # split air conditioner on brackets below the sill, its drain pipe running down
+            s = rng.choice((-1, 1))
+            u0 = mid + s * 200 - 400
+            put(M, p, u0, u0 + 800, y + 220, y + 780, h + 60, h + 340, "paint")
+            put(M, p, u0 + 60, u0 + 740, y + 280, y + 720, h + 340, h + 350, "frame")  # grille
+            put(M, p, u0 + 40, u0 + 80, y + 180, y + 220, h, h + 360, "metal")
+            put(M, p, u0 + 720, u0 + 760, y + 180, y + 220, h, h + 360, "metal")
+            put(M, p, u0 + 760, u0 + 780, y - 600, y + 260, h + 10, h + 30, "frame")
+        if upper and street is False or upper and rng.random() < 0.5:
+            if rng.random() < style["balcony"]:
+                # slab on two corbels, a steel railing of posts and a top rail
+                put(M, p, mid - 1150, mid + 1150, y - 40, y + 120, h, h + 1100, "concrete")
+                put(M, p, mid - 1150, mid + 1150, y + 1000, y + 1040, h + 1040, h + 1080, "metal")
+                for k in range(-11, 12):
+                    put(M, p, mid + k * 100 - 10, mid + k * 100 + 10, y + 120, y + 1000, h + 1050, h + 1070, "metal")
+                for side in (-1, 1):
+                    put(M, p, mid + side * 1130 - 20, mid + side * 1130 + 20, y + 120, y + 1040, h, h + 1080, "metal")
+                if rng.random() < style["laundry"] * 2:
+                    put(M, p, mid - 1100, mid + 1100, y + 1700, y + 1712, h + 700, h + 712, "frame")
+                    u = mid - 1000
+                    while u < mid + 900:
+                        w = rng.randint(250, 600)
+                        put(M, p, u, u + w, y + 1700 - rng.randint(350, 800), y + 1700, h + 695, h + 720, rng.choice(CLOTHES))
+                        u += w + rng.randint(60, 300)
+        if not street and upper and rng.random() < style["laundry"] * 0.5:
+            # a line on pulleys across the window, a few things pegged out
+            put(M, p, mid - 900, mid + 900, y + 750, y + 762, h + 480, h + 492, "frame")
+            put(M, p, mid - 910, mid - 880, y + 700, y + 800, h, h + 500, "metal")
+            put(M, p, mid + 880, mid + 910, y + 700, y + 800, h, h + 500, "metal")
+            u = mid - 800
+            while u < mid + 700:
+                w = rng.randint(250, 550)
+                put(M, p, u, u + w, y + 750 - rng.randint(300, 650), y + 750, h + 475, h + 498, rng.choice(CLOTHES))
+                u += w + rng.randint(80, 350)
+        if not upper and rng.random() < style["grille"]:
+            # security grille: bars set in the reveal
+            for k in range(-7, 8):
+                put(M, p, mid + k * 100 - 9, mid + k * 100 + 9, y + 950, y + 2150, h - 110, h - 92, "metal")
+            for yy in (y + 1250, y + 1850):
+                put(M, p, mid - 750, mid + 750, yy, yy + 18, h - 110, h - 92, "metal")
+    elif p["kind"] == 2 and street and style["shop"]:
+        # a shop: sign board over the door, a shallow awning box, a light
+        put(M, p, mid - 1350, mid + 1350, y + 2380, y + 2900, h, h + 80, "frame")
+        put(M, p, mid - 1300, mid + 1300, y + 2420, y + 2860, h + 80, h + 90, rng.choice(SIGNS))
+        put(M, p, mid - 900, mid + 900, y + 2580, y + 2700, h + 90, h + 95, "paint")  # lettering
+        put(M, p, mid - 1200, mid + 1200, y + 2300, y + 2360, h, h + 700, "frame")
+    elif p["kind"] == 0:
+        if not upper and rng.random() < 0.35:
+            # electricity meter or gas box, its conduit up the wall
+            u = rng.randint(a + 500, b - 1100)
+            put(M, p, u, u + 600, y + 900, y + 1600, h, h + 220, "paint")
+            put(M, p, u + 270, u + 330, y + 1600, y + 2600, h, h + 60, "frame")
+        if not upper and street and rng.random() < 0.5:
+            # a cable run along the wall at first floor level
+            put(M, p, a, b, y + 2500, y + 2520, h, h + 20, "frame")
+        if upper and rng.random() < 0.07:
+            # a satellite dish on its arm
+            u = rng.randint(a + 600, b - 900)
+            put(M, p, u, u + 60, y + 1400, y + 1460, h, h + 350, "metal")
+            put(M, p, u - 300, u + 300, y + 1150, y + 1750, h + 300, h + 360, "paint")
+
+
+def detailed_panel(M, p, top, bld=None, style=None, rng=None):
     """A panel as two variants, intact and holed, plus what stays either way (parapet)."""
     h = WALL // 2
     owner = p["index"] + 1
@@ -197,6 +321,8 @@ def detailed_panel(M, p, top):
             put(M, p, mid - 600, mid - 550, y, y + 2200, h - 200, h - 120, "frame")
             put(M, p, mid + 550, mid + 600, y, y + 2200, h - 200, h - 120, "frame")
             put(M, p, mid - 650, mid + 650, y, y + 120, h - 100, h + 200, "concrete")  # step
+        if p["side"] >= 0 and bld is not None:
+            facade(M, p, bld, style, random.Random(p["index"] * 9176 + 31))
     if top and p["side"] >= 0:
         _, a, b, _ = frame_of(p)
         M.tag = tag(owner)
@@ -313,7 +439,7 @@ def build(out_path, block_path, building=0, with_fragments=False):
     lod0 = Mesh()
     lod1 = Mesh()
     for p in panels:
-        detailed_panel(lod0, p, p["floor"] == top)
+        detailed_panel(lod0, p, p["floor"] == top, bld, STYLES[building % len(STYLES)])
         plain_panel(lod1, p, p["floor"] == top)
     for s in slabs:
         roof_cell = s["floor"] == bld["floors"]
