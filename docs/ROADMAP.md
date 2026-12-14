@@ -195,7 +195,7 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
   combat feedback.
   - Built (step 1): "Hold the crossroads", judged in the simulation (src/sim/mission.ts).
     Your platoon starts out of sight in the south-west; enemy squads hold A and C, a reserve
-    waits in E. A building is taken after ten seconds with your men in it and no enemy able
+    waits in B. A building is taken after ten seconds with your men in it and no enemy able
     to fight; the reserve sallies at the first one taken; once both are yours, two fresh
     squads counter-attack from the south and east, a third three minutes later; hold six
     minutes. Lost if the platoon is out of the fight, both buildings are retaken, or the
@@ -204,6 +204,16 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
     Platoon selection (1 2 3 squads, again for fireteams, 4 platoon), folded squad cards,
     an objectives bar with time left and enemies still inside, news lines, a scored
     debrief. ?battle keeps the one-squad fight.
+  - Built (step 2): readability. Tracers coloured by side; an enemy who fires at your men
+    is marked for 4 s with a line to the man he shot at; tags over your men (hit, down,
+    pinned, broken, under fire); news when a man goes down or a fireteam is pinned.
+  - Built (step 3): first balance pass, from headless runs of a scripted platoon. The
+    reserve sat in E and shot the platoon across the courtyard at 75 m before it reached
+    anything, so it now waits in B looking north. A garrison down to its last two men,
+    with three of yours inside, pulls out for the north edge instead of stalling the
+    assault from an upper floor.
+  - Next: Fabio plays it. Open questions: close-quarters lethality (scripted attackers lose
+    half their men clearing a building), whether 22 minutes and a 6 minute hold feel right.
 - Fireteam behaviours without orders: bounding overwatch, peeling back, covering a
   moving team, returning fire, finding the nearest cover with a line to the threat.
 - Full room clearing: stacking, entry, grenades, clearing corners, holding a room.

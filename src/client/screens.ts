@@ -41,8 +41,8 @@ export function showStart(mission = false): Promise<void> {
     <h2>Mission: Hold the crossroads</h2>
     <p>The enemy holds the city block. One rifle squad is in <b>A</b>, the four-storey
     corner block on the two streets; another in <b>C</b>, the tall five-storey block at the
-    far end of the north street; a third waits in <b>E</b>, the shops on the east side of
-    the courtyard, as their reserve. Your platoon, three squads of ten, is out of sight in
+    far end of the north street; a third waits in <b>B</b>, the terrace between them, as
+    their reserve. Your platoon, three squads of ten, is out of sight in
     the south-west corner.</p>
     <p><b>Take A and C.</b> A building is yours once your men are in it and no enemy who can
     still fight is, for ten seconds. Expect the reserve to come for the first one you take.

@@ -4,20 +4,32 @@
 //
 // Your platoon, three squads of ten, forms up out of sight in the south-west corner. An enemy
 // squad holds A (the corner block on the two streets) and another holds C (the tall block
-// at the far end of the north street); a third waits in E, the shops on the east side of
-// the courtyard, as the reserve. Take A and C: a building is taken once your men are in it and no enemy able to
-// fight is, for ten seconds running. When the first one falls the reserve comes out of E
-// to take it back. When both are yours the enemy counter-attacks: two fresh squads from the
-// south and the east, and a third three minutes later. Hold both for six minutes.
+// at the far end of the north street); a third waits in B, the terrace between them, as the
+// reserve, looking north out of the fight until it is sent. Take A and C: a building is
+// taken once your men are in it and no enemy able to fight is, for ten seconds running. A
+// garrison down to its last two men, with three of yours inside, pulls out for the north
+// edge after eight seconds rather than hold out room by room. When the first one falls the
+// reserve comes out of B to take it back. When both are yours the enemy counter-attacks: two
+// fresh squads from the south and the east, and a third three minutes later. Hold both for
+// six minutes.
 //
 // Lost: your whole platoon out of the fight, both buildings back in enemy hands while you
 // hold, or the assault not done in 22 minutes.
-import { SIDE_N, SIDE_W } from './block';
+import { SIDE_N } from './block';
 import { createAi, defendBuilding, startSpots, thinkAi, type Ai } from './ai';
 import { raidStrength, startRaid, thinkRaids, type Raid } from './raid';
 import { SQUAD } from './scenario';
 import { mm } from './fixed';
-import { addMan, buildingAt, STATE_OK, TICK_HZ, type Command, type World } from './world';
+import {
+  addMan,
+  buildingAt,
+  CMD_FALLBACK,
+  PACE_RUN,
+  STATE_OK,
+  TICK_HZ,
+  type Command,
+  type World,
+} from './world';
 
 export const PHASE_ASSAULT = 0;
 export const PHASE_HOLD = 1;
@@ -32,6 +44,7 @@ export const NEWS_COUNTER = 4;
 export const NEWS_WAVE = 5;
 export const NEWS_WON = 6;
 export const NEWS_LOST = 7;
+export const NEWS_WITHDRAW = 8;
 
 /** why a mission ended */
 export const END_NONE = 0;
@@ -48,10 +61,17 @@ const ASSAULT_LIMIT = 22 * MINUTE;
 const HOLD_FOR = 6 * MINUTE;
 const COUNTER_AFTER = 20 * TICK_HZ;
 const WAVE_AFTER = 3 * MINUTE;
+/** a garrison down to this many, with at least LAST_STAND_INSIDE of your men in the building
+ * for LAST_STAND_TICKS, pulls out rather than die room by room */
+const LAST_STAND = 2;
+const LAST_STAND_INSIDE = 3;
+const LAST_STAND_TICKS = 8 * TICK_HZ;
+/** where a garrison that pulls out runs to, m: the north edge of the map */
+const WITHDRAW_Z = -57;
 
-/** A and C, by building id; the reserve waits in E */
+/** A and C, by building id; the reserve waits in B */
 const OBJECTIVES = [0, 2];
-const RESERVE_IN = 4;
+const RESERVE_IN = 1;
 /** where the counter-attacks come from, m: south of F, and east of C */
 const COUNTER_FROM: [number, number][] = [
   [-6, 52],
@@ -67,6 +87,8 @@ export interface Objective {
   /** ticks your men have held it clear, or the enemy has held it alone */
   clearFor: number;
   enemyFor: number;
+  /** ticks the garrison has been down to its last men with yours inside */
+  lastStandFor: number;
 }
 
 export interface Mission {
@@ -82,6 +104,8 @@ export interface Mission {
   waves: number;
   /** this tick's news, [kind, building] pairs */
   news: number[];
+  /** orders the mission itself gives this tick (a garrison pulling out) */
+  orders: Command[];
   /** the squads the player has, by first man */
   playerSquads: number;
 }
@@ -101,6 +125,7 @@ export function setupMission(w: World, playerSquads = 3): Mission {
       ours: false,
       contested: false,
       clearFor: 0,
+      lastStandFor: 0,
       enemyFor: 0,
     })),
     ai,
@@ -108,6 +133,7 @@ export function setupMission(w: World, playerSquads = 3): Mission {
     reserveSent: false,
     waves: 0,
     news: [],
+    orders: [],
     playerSquads,
   };
   // Squads go in pairs, one of yours then one of theirs, so squad s's men are s * 20 + k.
@@ -117,7 +143,7 @@ export function setupMission(w: World, playerSquads = 3): Mission {
       addMan(w, 0, SQUAD[k], mm(-55 + (k % 3) * 1.5 + s * 5), mm(46 + Math.trunc(k / 3) * 1.5), 0);
     const first = w.count;
     const ids = Array.from({ length: 10 }, (_, k) => first + k);
-    const sq = defendBuilding(w, ai, 1, ids, holds[s], s === 2 ? SIDE_W : SIDE_N);
+    const sq = defendBuilding(w, ai, 1, ids, holds[s], SIDE_N);
     const at = startSpots(sq);
     for (let k = 0; k < 10; k++) {
       const p = at[k % at.length];
@@ -141,8 +167,9 @@ function sendSquad(w: World, m: Mission, x: number, z: number, building: number)
  * this tick. Call once a tick, before step(). */
 export function thinkMission(w: World, m: Mission): Command[] {
   m.news = [];
+  m.orders = [];
   if (m.phase !== PHASE_WON && m.phase !== PHASE_LOST && w.tick % TICK_HZ === 0) judge(w, m);
-  return [...thinkAi(w, m.ai), ...thinkRaids(w, m.raids)];
+  return [...thinkAi(w, m.ai), ...thinkRaids(w, m.raids), ...m.orders];
 }
 
 function news(m: Mission, kind: number, building = -1): void {
@@ -154,6 +181,26 @@ function finish(w: World, m: Mission, won: boolean, end: number): void {
   m.end = end;
   m.phaseAt = w.tick;
   news(m, won ? NEWS_WON : NEWS_LOST);
+}
+
+/** The last of a garrison pulls out of its building and runs for the north edge. */
+function withdraw(w: World, m: Mission, o: Objective): void {
+  o.lastStandFor = 0;
+  const k = m.ai.squads.findIndex((s) => s.building === o.building);
+  if (k < 0) return;
+  const men = m.ai.squads[k].teams.flatMap((f) => f.men).filter((i) => w.state[i] === STATE_OK);
+  m.ai.squads.splice(k, 1);
+  if (men.length === 0) return;
+  const b = w.block.buildings[o.building];
+  m.orders.push({
+    type: CMD_FALLBACK,
+    men,
+    x: Math.trunc((b.x0 + b.x1) / 2),
+    z: mm(WITHDRAW_Z),
+    level: 0,
+    pace: PACE_RUN,
+  });
+  news(m, NEWS_WITHDRAW, o.building);
 }
 
 /** Once a second: who holds what, and what the enemy does about it. */
@@ -181,6 +228,9 @@ function judge(w: World, m: Mission): void {
     o.contested = p > 0 && e > 0;
     o.clearFor = p > 0 && e === 0 ? o.clearFor + step : 0;
     o.enemyFor = e > 0 && p === 0 ? o.enemyFor + step : 0;
+    o.lastStandFor =
+      !o.ours && e > 0 && e <= LAST_STAND && p >= LAST_STAND_INSIDE ? o.lastStandFor + step : 0;
+    if (o.lastStandFor >= LAST_STAND_TICKS) withdraw(w, m, o);
     if (!o.ours && o.clearFor >= TAKE_TICKS) {
       o.ours = true;
       news(m, NEWS_TAKEN, o.building);
