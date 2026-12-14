@@ -15,6 +15,7 @@ import { setupLook } from './look';
 import { createMenView } from './men';
 import { createDebris } from './debris';
 import { createFx } from './fx';
+import { createAudio } from './audio';
 import { createSmokeView } from './smoke';
 import { createMarks } from './marks';
 import { createCards } from './cards';
@@ -134,6 +135,8 @@ async function start(): Promise<void> {
   const debris = createDebris(block);
   scene.add(debris.mesh);
   const fx = createFx();
+  const audio = params.has('bench') ? null : createAudio();
+  (window as unknown as { __audio: unknown }).__audio = audio; // for tools
   scene.add(fx.group);
   const smokeView = createSmokeView(fx.particles);
   scene.add(smokeView.group);
@@ -159,6 +162,7 @@ async function start(): Promise<void> {
       debris.structure(damage);
       rebuildMs = Math.max(rebuildMs, performance.now() - t0);
     }
+    audio?.hear(next);
     for (let k = 0; k < next.blasts.length; k += 4)
       fx.blast(next.blasts[k], next.blasts[k + 1], next.blasts[k + 2], next.blasts[k + 3]);
     for (let k = 0; damage && k < next.debris.length; k += 3) {
@@ -225,6 +229,7 @@ async function start(): Promise<void> {
     menView.update(snap, prev, performance.now(), receivedAt);
     soldierView?.update(snap, prev, performance.now(), receivedAt);
     smokeView.update(snap, performance.now());
+    audio?.listen(camera, controls.target);
     if (snap && !debriefed) {
       const d = mission.update(snap);
       if (d) {
