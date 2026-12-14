@@ -9,13 +9,13 @@ import {
   float,
   instancedDynamicBufferAttribute,
   mix,
-  mx_fractal_noise_float,
   smoothstep,
   time,
   uv,
-  vec3,
+  vec2,
 } from 'three/tsl';
 import { softParticles } from 'three/addons/tsl/utils/SoftParticles.js';
+import { fbm } from './noisetex';
 
 const MAX = 1600;
 
@@ -69,7 +69,11 @@ export function createParticles(): Particles {
   // shape: a soft disc eaten by slowly churning noise
   const p = uv().sub(0.5).mul(2);
   const r = p.length();
-  const n = mx_fractal_noise_float(vec3(uv().mul(2.2), seed.mul(17).add(time.mul(0.05))), 4)
+  const n = fbm(
+    uv()
+      .mul(2.2)
+      .add(vec2(seed.mul(17), time.mul(0.05))),
+  )
     .mul(0.5)
     .add(0.5);
   const disc = float(1).sub(smoothstep(0.35, 1.0, r));

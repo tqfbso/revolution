@@ -16,9 +16,6 @@ import {
   instanceIndex,
   min,
   mix,
-  mx_fractal_noise_float,
-  mx_noise_float,
-  mx_worley_noise_vec2,
   normalView,
   normalWorld,
   positionView,
@@ -29,6 +26,7 @@ import {
   vec3,
   varying,
 } from 'three/tsl';
+import { fbm, noise, worleyNoise } from './noisetex';
 import { QUALITY } from './quality';
 
 type F = THREE.Node<'float'>;
@@ -58,7 +56,7 @@ export function cellHash(cell: V2): F {
 
 /** Thin dark lines where Worley cells meet: cracks, where `amount` allows them. */
 export function cracks(p: V2, scale: number, width: number, amount: F): F {
-  const f = mx_worley_noise_vec2(p.mul(scale));
+  const f = worleyNoise(p.mul(scale));
   const edge = float(1).sub(smoothstep(0, width, f.y.sub(f.x)));
   return edge.mul(amount);
 }
@@ -79,8 +77,8 @@ export function asphaltMaterial(tint = 1): THREE.MeshStandardNodeMaterial {
   if (plain) return plain;
   const mat = standard();
   const p = positionWorld.xz;
-  const fade = mx_fractal_noise_float(p.mul(0.045).add(1.7), 3).mul(0.5).add(0.5);
-  const grain = mx_noise_float(p.mul(38).add(0.5));
+  const fade = fbm(p.mul(0.045).add(1.7)).mul(0.5).add(0.5);
+  const grain = noise(p.mul(38).add(0.5));
   // repair patches: some cells of a 2.5 m x 4 m grid get a darker, newer rectangle
   const cellSize = vec2(2.5, 4);
   const cell = floor(p.div(cellSize));
@@ -91,9 +89,9 @@ export function asphaltMaterial(tint = 1): THREE.MeshStandardNodeMaterial {
     .mul(step(0.1, local.y))
     .mul(step(local.y, 0.8));
   const patch = pick.mul(inset);
-  const crackZone = smoothstep(0.15, 0.55, mx_noise_float(p.mul(0.08).add(4.1)));
+  const crackZone = smoothstep(0.15, 0.55, noise(p.mul(0.08).add(4.1)));
   const crack = cracks(p, 0.7, 0.05, crackZone.mul(float(1).sub(patch)));
-  const oil = smoothstep(0.55, 0.8, mx_noise_float(p.mul(0.35).add(9.3))).mul(0.5);
+  const oil = smoothstep(0.55, 0.8, noise(p.mul(0.35).add(9.3))).mul(0.5);
   const base = mix(color(0x2c2d30), color(0x4a4a4b), fade).mul(tint);
   const c = base
     .mul(grain.mul(0.07).add(1))
@@ -122,8 +120,8 @@ export function pavementMaterial(): THREE.MeshStandardNodeMaterial {
   const joint = float(1).sub(smoothstep(0.012, 0.035, edgeDist));
   const broken = step(0.93, h);
   const crack = cracks(p, 3.2, 0.05, broken);
-  const dirt = smoothstep(0.35, 0.85, mx_fractal_noise_float(p.mul(0.18).add(2.2), 3).add(0.5));
-  const grain = mx_noise_float(p.mul(30).add(7.7));
+  const dirt = smoothstep(0.35, 0.85, fbm(p.mul(0.18).add(2.2)).add(0.5));
+  const grain = noise(p.mul(30).add(7.7));
   const slab = color(0x948f86).mul(h.mul(0.18).add(0.9));
   const top = slab
     .mul(grain.mul(0.05).add(1))
@@ -131,7 +129,11 @@ export function pavementMaterial(): THREE.MeshStandardNodeMaterial {
     .mul(float(1).sub(joint.mul(0.45)))
     .mul(float(1).sub(crack.mul(0.4)));
   const up = smoothstep(0.6, 0.9, normalWorld.y);
-  const kerb = color(0x8f8b84).mul(mx_noise_float(positionWorld.mul(6)).mul(0.06).add(1));
+  const kerb = color(0x8f8b84).mul(
+    noise(vec2(positionWorld.x.add(positionWorld.z), positionWorld.y).mul(6))
+      .mul(0.06)
+      .add(1),
+  );
   mat.colorNode = mix(kerb, top, up);
   mat.roughnessNode = float(0.88).add(joint.mul(0.08));
   const height = grain.mul(0.25).sub(joint.mul(1)).sub(crack.mul(0.8)).add(h.mul(0.15));
@@ -145,13 +147,13 @@ export function courtyardMaterial(): THREE.MeshStandardNodeMaterial {
   if (plain) return plain;
   const mat = standard();
   const p = positionWorld.xz;
-  const big = mx_fractal_noise_float(p.mul(0.09).add(3.3), 4).mul(0.5).add(0.5);
+  const big = fbm(p.mul(0.09).add(3.3)).mul(0.5).add(0.5);
   const grass = smoothstep(0.5, 0.72, big);
-  const gravel = mx_worley_noise_vec2(p.mul(14)).x;
+  const gravel = worleyNoise(p.mul(14)).x;
   const speck = smoothstep(0.05, 0.25, gravel);
-  const fine = mx_noise_float(p.mul(25).add(1.1));
+  const fine = noise(p.mul(25).add(1.1));
   const earth = mix(color(0x6a5f4c), color(0x7f7564), speck).mul(fine.mul(0.08).add(1));
-  const turf = mix(color(0x55573a), color(0x6b6a44), mx_noise_float(p.mul(1.3).add(5.5)).add(0.5));
+  const turf = mix(color(0x55573a), color(0x6b6a44), noise(p.mul(1.3).add(5.5)).add(0.5));
   mat.colorNode = mix(earth, turf, grass);
   mat.roughnessNode = float(0.97);
   mat.normalNode = bumped(float(1).sub(speck).mul(0.6).add(fine.mul(0.3)), float(0.012));
@@ -164,10 +166,8 @@ export function outskirtsMaterial(): THREE.MeshStandardNodeMaterial {
   if (plain) return plain;
   const mat = asphaltMaterial(1.08);
   const p = positionWorld.xz;
-  const worn = smoothstep(0.5, 0.8, mx_fractal_noise_float(p.mul(0.09).add(8.8), 3).add(0.5)).mul(
-    0.6,
-  );
-  const dirt = color(0x5f584a).mul(mx_noise_float(p.mul(3).add(2.1)).mul(0.1).add(1));
+  const worn = smoothstep(0.5, 0.8, fbm(p.mul(0.09).add(8.8)).add(0.5)).mul(0.6);
+  const dirt = color(0x5f584a).mul(noise(p.mul(3).add(2.1)).mul(0.1).add(1));
   mat.colorNode = mix(mat.colorNode as ReturnType<typeof vec3>, dirt, worn);
   return mat;
 }
@@ -198,8 +198,8 @@ export function roadMarkings(
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mat = standard();
   const p = positionWorld.xz;
-  const wear = mx_fractal_noise_float(p.mul(2.2).add(6.6), 3).add(0.5);
-  mat.colorNode = color(0xc9c4b4).mul(mx_noise_float(p.mul(20).add(3)).mul(0.08).add(1));
+  const wear = fbm(p.mul(2.2).add(6.6)).add(0.5);
+  mat.colorNode = color(0xc9c4b4).mul(noise(p.mul(20).add(3)).mul(0.08).add(1));
   mat.roughnessNode = float(0.8);
   mat.opacityNode = smoothstep(0.32, 0.4, wear);
   mat.alphaTest = 0.5;
@@ -242,13 +242,11 @@ export function backdropFacadeMaterial(): THREE.MeshStandardNodeMaterial {
       .sub(smoothstep(0.25, 0.3, v))
       .add(step(v, 0.25)),
   );
-  const runs = streak
-    .mul(mx_noise_float(vec2(along.mul(4), y.mul(0.6)).add(1.5)).add(0.6))
-    .mul(0.25);
+  const runs = streak.mul(noise(vec2(along.mul(4), y.mul(0.6)).add(1.5)).add(0.6)).mul(0.25);
   const plinth = float(1)
     .sub(smoothstep(0.3, 1.2, y))
     .mul(0.25);
-  const blotch = mx_fractal_noise_float(positionWorld.mul(0.12), 3).mul(0.18);
+  const blotch = fbm(vec2(along, y).mul(0.12)).mul(0.18);
   const pick = varying(hash(instanceIndex.toFloat().mul(0.731).add(3.1)));
   const paint = mix(
     mix(color(0xbdb6a7), color(0xa9a49a), step(0.25, pick)),
@@ -258,14 +256,10 @@ export function backdropFacadeMaterial(): THREE.MeshStandardNodeMaterial {
   const wall = paint.mul(float(1).add(blotch).sub(runs).sub(plinth));
   // windows: 0 glass, 1 curtains, 2 boarded, 3 blown out (more of them low down)
   const state = floor(h.mul(4));
-  const glass = mix(
-    color(0x2a3036),
-    color(0x46505a),
-    mx_noise_float(positionWorld.mul(0.5)).add(0.5),
-  );
+  const glass = mix(color(0x2a3036), color(0x46505a), noise(vec2(along, y).mul(0.5)).add(0.5));
   const curtain = color(0x8a7f6a);
   const board = color(0x5a4a38).mul(
-    mx_noise_float(vec2(y.mul(14), along.mul(0.5)).add(3))
+    noise(vec2(y.mul(14), along.mul(0.5)).add(3))
       .mul(0.15)
       .add(1),
   );

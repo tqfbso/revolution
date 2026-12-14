@@ -4,7 +4,7 @@
 // so co-op players may see chunks land differently, never a different fight.
 // Rapier is loaded on the first collapse, so a game without one never downloads it.
 import * as THREE from 'three/webgpu';
-import { color, mx_noise_float, positionWorld } from 'three/tsl';
+import { color, positionWorld, vec2 } from 'three/tsl';
 import type { Block } from '../sim/block';
 import {
   blockPieces,
@@ -15,6 +15,7 @@ import {
   type Damage,
   type Piece,
 } from '../sim/pieces';
+import { noise } from './noisetex';
 
 type Rapier = typeof import('@dimforge/rapier3d-compat');
 type RWorld = InstanceType<Rapier['World']>;
@@ -59,7 +60,11 @@ function rand(i: number): number {
 
 export function createDebris(block: Block): DebrisView {
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0 });
-  mat.colorNode = color(0xffffff).mul(mx_noise_float(positionWorld.mul(3.1)).mul(0.15).add(1));
+  mat.colorNode = color(0xffffff).mul(
+    noise(vec2(positionWorld.x.add(positionWorld.y), positionWorld.z.add(positionWorld.y)).mul(3.1))
+      .mul(0.15)
+      .add(1),
+  );
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, MAX_CHUNKS);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_CHUNKS * 3), 3);
   mesh.count = 0;
