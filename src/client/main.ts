@@ -29,6 +29,7 @@ import { fireRig } from './firerig';
 import { createSoldierView, type SoldierView } from './soldierview';
 import { loadBuilding, type BuildingArt } from './building';
 import { loadCars } from './cars';
+import { loadStreet, STREET_PROP_KINDS } from './street';
 import { setupCameraKeys } from './camkeys';
 import { createCutaway, XRAY_LAYER } from './cutaway';
 
@@ -152,6 +153,14 @@ async function start(): Promise<void> {
         if (o.name === `prop-${PROP_CAR}`) o.visible = false;
       });
       view.group.add(cars);
+    });
+  if (params.get('art') !== 'box')
+    void loadStreet(block).then((street) => {
+      const drawn = new Set(STREET_PROP_KINDS.map((k) => `prop-${k}`));
+      view.group.traverse((o) => {
+        if (drawn.has(o.name)) o.visible = false;
+      });
+      view.group.add(street);
     });
   let lastFrame = performance.now();
   const debris = createDebris(block);

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import building  # noqa: E402
+import props  # noqa: E402
 import car  # noqa: E402
 import soldier  # noqa: E402
 
@@ -31,6 +32,9 @@ def main():
     t = time.time()
     report["car"] = car.build(os.path.join(OUT, "car.glb"))
     report["car"]["seconds"] = round(time.time() - t, 1)
+    t = time.time()
+    report["props"] = props.build(os.path.join(OUT, "props.glb"))
+    report["props"]["seconds"] = round(time.time() - t, 1)
     block = os.path.join(OUT, "block.json")
     with open(block) as f:
         count = len(json.load(f)["buildings"])
