@@ -35,6 +35,9 @@ async function start(): Promise<void> {
     antialias: false,
     forceWebGL,
     trackTimestamp: params.has('bench') || params.has('measure'),
+    // ?depth=reversed: depth precision from a man's boots to the horizon. Off by default
+    // until it is checked on the Mac: under WebGL2 it loses the sun's shadows.
+    reversedDepthBuffer: params.get('depth') === 'reversed',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(params.get('dpr') ?? 2)));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -49,9 +52,14 @@ async function start(): Promise<void> {
   camera.position.set(-41, 24, -63);
 
   const look = setupLook(renderer, scene, camera, {
-    tier: isGPU ? 'high' : 'low',
+    tier: (params.get('tier') as 'high' | 'low' | null) ?? (isGPU ? 'high' : 'low'),
     post: params.get('post') !== '0',
+    scale: params.has('scale') ? Number(params.get('scale')) : undefined,
+    env: params.has('env') ? Number(params.get('env')) : undefined,
   });
+  // ?inspect: the Three.js Inspector (GPU time per pass, memory, the grade's controls).
+  if (params.has('inspect'))
+    void import('./inspect').then((m) => m.attachInspector(renderer, look));
   const block = createBlock();
   const view = buildBlockView(block);
   scene.add(view.group);

@@ -33,6 +33,8 @@ export interface BenchResult {
   p95Ms: number;
   calls: number;
   triangles: number;
+  /** GPU timestamp mean, for reference only (coarse in Chrome) */
+  gpuMs: number;
   budgetMs: number;
   pass: boolean;
 }
@@ -48,9 +50,10 @@ function yieldTask(): Promise<void> {
 }
 
 /**
- * Renders each view for a fixed number of frames. With GPU timestamps (WebGPU, ?bench turns
- * them on) the time is what the GPU spent on the frame, independent of vsync and of whether
- * the page is visible; otherwise it is wall time per frame.
+ * Renders each view for a fixed number of frames. On WebGPU each frame is timed from its
+ * start until the GPU has finished it, independent of vsync and of whether the page is
+ * visible; on WebGL2 it is wall time per frame. Frames are serialized, so this is an upper
+ * bound: a real frame overlaps CPU and GPU work.
  */
 export async function runBench(
   renderer: THREE.WebGPURenderer,
@@ -64,6 +67,8 @@ export async function runBench(
   panel.id = 'bench';
   document.body.appendChild(panel);
   const gpu = (renderer.backend as { trackTimestamp?: boolean }).trackTimestamp === true;
+  // Count draws over the whole frame (every pass), not just its last render call.
+  renderer.info.autoReset = false;
   for (const v of views) {
     camera.position.set(...v.pos);
     camera.lookAt(...v.look);
@@ -73,13 +78,24 @@ export async function runBench(
       if (gpu) await renderer.resolveTimestampsAsync('render');
       await yieldTask();
     }
+    // Frame cost: from the start of the frame until the GPU has finished it (WebGPU), so CPU
+    // encoding and GPU work both count and vsync does not. Chrome quantizes GPU timestamps
+    // too coarsely to sum passes (r187 readings came back as 0.26 ms), so they are only
+    // reported beside it. WebGL2 has no such fence: wall time per animation frame.
+    const device = (
+      renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }
+    ).device;
     const times: number[] = [];
+    const gpuTimes: number[] = [];
     let t = performance.now();
     for (let i = 0; i < 60; i++) {
+      renderer.info.reset();
+      const t0 = performance.now();
       render();
-      if (gpu) {
-        const ms = await renderer.resolveTimestampsAsync('render');
-        times.push(ms ?? 0);
+      if (device) {
+        await device.queue.onSubmittedWorkDone();
+        times.push(performance.now() - t0);
+        if (gpu) gpuTimes.push((await renderer.resolveTimestampsAsync('render')) ?? 0);
       } else {
         await new Promise((r) => requestAnimationFrame(r));
         const now = performance.now();
@@ -99,10 +115,13 @@ export async function runBench(
       calls: info.drawCalls,
       triangles: info.triangles,
       budgetMs: v.budgetMs,
-      // GPU timestamps arrive in batches, so only their mean is meaningful.
-      pass: (gpu ? meanMs : p95Ms) <= v.budgetMs,
+      gpuMs: gpuTimes.length ? gpuTimes.reduce((a, b) => a + b, 0) / gpuTimes.length : 0,
+      pass: p95Ms <= v.budgetMs,
     });
-    panel.textContent = report(out, backend + (gpu ? ' (GPU time)' : ' (frame time)'));
+    panel.textContent = report(
+      out,
+      backend + (device ? ' (frame cost to GPU done)' : ' (frame time)'),
+    );
   }
   (window as unknown as { __bench: unknown }).__bench = {
     build: BUILD_ID,
@@ -120,7 +139,7 @@ function report(r: BenchResult[], backend: string): string {
     r
       .map(
         (x) =>
-          `${x.view.padEnd(8)} mean ${x.meanMs.toFixed(1)} ms  p95 ${x.p95Ms.toFixed(1)} ms  calls ${x.calls}  tris ${x.triangles}  budget ${x.budgetMs} ms  ${x.pass ? 'PASS' : 'OVER'}`,
+          `${x.view.padEnd(8)} mean ${x.meanMs.toFixed(1)} ms  p95 ${x.p95Ms.toFixed(1)} ms  gpu-ts ${x.gpuMs.toFixed(1)}  calls ${x.calls}  tris ${x.triangles}  budget ${x.budgetMs} ms  ${x.pass ? 'PASS' : 'OVER'}`,
       )
       .join('\n')
   );
