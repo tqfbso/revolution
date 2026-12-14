@@ -2,17 +2,7 @@
 // window and door openings, slabs, stairs, parapets, ground and props. Grey box in spike 2,
 // with materials ready for final art. All boxes are instanced; see boxes.ts.
 import * as THREE from 'three/webgpu';
-import {
-  abs,
-  color,
-  float,
-  fract,
-  mix,
-  mx_noise_float,
-  normalWorld,
-  positionWorld,
-  step,
-} from 'three/tsl';
+import { color, mx_noise_float, positionWorld } from 'three/tsl';
 import {
   PANEL_WINDOW,
   PROP_BARRIER,
@@ -42,6 +32,14 @@ import {
 } from '../sim/pieces';
 import { boxMesh, fillBoxes, type Box } from './boxes';
 import { createRubbleView } from './rubble';
+import {
+  asphaltMaterial,
+  backdropFacadeMaterial,
+  courtyardMaterial,
+  outskirtsMaterial,
+  pavementMaterial,
+  roadMarkings,
+} from './surfaces';
 
 const M = 1 / 1000; // millimetres to metres
 
@@ -181,15 +179,8 @@ export function buildBlockView(block: Block): BlockView {
   group.add(rubble.mesh);
 
   // Ground: road, pavement, courtyard, and the earth beyond.
-  const groundMats = [
-    material(0x3c3d3e, 0.93, 0.16, 0.25),
-    material(0x8e8b85, 0.9, 0.1, 0.6),
-    material(0x77705f, 0.97, 0.2, 0.3),
-  ];
-  const earth = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400),
-    material(0x5d5848, 0.98, 0.22, 0.08),
-  );
+  const groundMats = [asphaltMaterial(), pavementMaterial(), courtyardMaterial()];
+  const earth = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), outskirtsMaterial());
   earth.rotation.x = -Math.PI / 2;
   earth.position.y = -0.02;
   earth.receiveShadow = true;
@@ -203,6 +194,20 @@ export function buildBlockView(block: Block): BlockView {
     g.receiveShadow = true;
     group.add(g);
   }
+
+  // Faded centre lines on the roads, none across the crossing.
+  const roads = block.ground.filter((g) => g[4] === 0).map((g) => g.slice(0, 4).map((v) => v * M));
+  const crossings = roads.flatMap((a, i) =>
+    roads
+      .slice(i + 1)
+      .map((b) => [
+        Math.max(a[0], b[0]),
+        Math.max(a[1], b[1]),
+        Math.min(a[2], b[2]),
+        Math.min(a[3], b[3]),
+      ]),
+  );
+  group.add(roadMarkings(roads as [number, number, number, number][], crossings));
 
   group.add(buildSurroundings());
 
@@ -334,19 +339,7 @@ function buildProps(block: Block): THREE.Group {
 /** Neighbouring blocks beyond the streets: solid volumes with painted window rows, enough to
  * close the horizon and frame the slice block. Never entered, never destroyed. */
 function buildSurroundings(): THREE.InstancedMesh {
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
-  // Facade pattern in world space: 3 m bays and storeys, a dark window in each.
-  const along = mix(positionWorld.x, positionWorld.z, step(0.5, abs(normalWorld.x)));
-  const u = fract(along.div(3));
-  const v = fract(positionWorld.y.div(3));
-  const win = step(0.22, u).mul(step(u, 0.78)).mul(step(0.3, v)).mul(step(v, 0.73));
-  const wall = mx_noise_float(positionWorld.mul(0.3)).mul(0.1).add(1);
-  const facade = mix(
-    color(0xc4bcae).mul(wall),
-    color(0x2b2c2d),
-    win.mul(float(1).sub(step(0.5, abs(normalWorld.y)))),
-  );
-  mat.colorNode = facade;
+  const mat = backdropFacadeMaterial();
   const boxes: Box[] = [];
   const blocks: [number, number, number, number][] = [
     [-120, -120, -50, -50],

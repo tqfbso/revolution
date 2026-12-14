@@ -49,6 +49,20 @@ function yieldTask(): Promise<void> {
   });
 }
 
+type FrameInternals = { _nodes: { nodeFrame: { update(): void; frameId: number } } };
+
+/**
+ * What the renderer's animation loop does before each frame. Without it every pass whose
+ * update is once per frame (the scene passes of the pipeline, AO, TAAU) renders only once
+ * and later bench frames draw a single full-screen quad: the M1 numbers measured that.
+ */
+function beginFrame(renderer: THREE.WebGPURenderer): void {
+  renderer.info.reset();
+  const nodes = (renderer as unknown as FrameInternals)._nodes;
+  nodes.nodeFrame.update();
+  (renderer.info as { frame: number }).frame = nodes.nodeFrame.frameId;
+}
+
 /**
  * Renders each view for a fixed number of frames. On WebGPU each frame is timed from its
  * start until the GPU has finished it, independent of vsync and of whether the page is
@@ -74,6 +88,7 @@ export async function runBench(
     camera.lookAt(...v.look);
     camera.updateMatrixWorld();
     for (let i = 0; i < 20; i++) {
+      beginFrame(renderer);
       render();
       if (gpu) await renderer.resolveTimestampsAsync('render');
       await yieldTask();
@@ -89,7 +104,7 @@ export async function runBench(
     const gpuTimes: number[] = [];
     let t = performance.now();
     for (let i = 0; i < 60; i++) {
-      renderer.info.reset();
+      beginFrame(renderer);
       const t0 = performance.now();
       render();
       if (device) {
