@@ -1,10 +1,10 @@
 // The readability layer in the world: a ring on the ground under each of the player's men
 // whose colour says his state (steady, shaken, pinned, broken, down), a mark under each enemy
 // one of them has in his sights, a line to where each man is going and a line to the point
-// he is suppressing. Flat colours, no glow: it reads on top of the picture without lighting
-// it up.
+// he is suppressing, and the enemies who shoot at your men, with a short line to the man.
+// Flat colours, no glow: it reads on top of the picture without lighting it up.
 import * as THREE from 'three/webgpu';
-import { INFO, type Snapshot } from '../worker/protocol';
+import { INFO, SHOT_STRIDE, type Snapshot } from '../worker/protocol';
 
 export const MORALE_COLOURS = [0xd8d2b8, 0xd9a441, 0xd06a2a, 0xa8403a];
 const DOWN = 0x7d2a26;
@@ -73,6 +73,12 @@ export function createMarks(): Marks {
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
   const c = new THREE.Color();
+  // Enemies who fire at your men show for a while, with a line to the man they shot at, so
+  // you can see where the fire is coming from.
+  const REVEAL_MS = 4000;
+  const LINE_MS = 1200;
+  const shotAt = new Map<number, { at: number; man: number }>();
+  let lastTick = -1;
 
   return {
     group,
@@ -82,6 +88,16 @@ export function createMarks(): Marks {
       let f = 0;
       let l = 0;
       const seen = new Set<number>();
+      const now = performance.now();
+      if (snap.tick !== lastTick) {
+        lastTick = snap.tick;
+        for (let k = 0; k < snap.shots.length; k += SHOT_STRIDE) {
+          const who = snap.shots[k + 7];
+          if (mine.has(who) || who >= snap.count) continue;
+          const man = snap.target[who];
+          if (mine.has(man)) shotAt.set(who, { at: now, man });
+        }
+      }
       const line = (
         ax: number,
         ay: number,
@@ -127,6 +143,23 @@ export function createMarks(): Marks {
           );
         if (!Number.isNaN(snap.aim[i * 3]))
           line(x, y + 1.3, z, snap.aim[i * 3], snap.aim[i * 3 + 1], snap.aim[i * 3 + 2], FIRE);
+      }
+      for (const [who, r] of shotAt) {
+        if (now - r.at > REVEAL_MS || snap.info[who * INFO + 1] === 2) {
+          shotAt.delete(who);
+          continue;
+        }
+        seen.add(who);
+        if (now - r.at < LINE_MS && snap.info[r.man * INFO + 1] !== 2)
+          line(
+            snap.pos[who * 3],
+            snap.pos[who * 3 + 1] + 1.3,
+            snap.pos[who * 3 + 2],
+            snap.pos[r.man * 3],
+            snap.pos[r.man * 3 + 1] + 1.1,
+            snap.pos[r.man * 3 + 2],
+            ENEMY,
+          );
       }
       for (const t of seen) {
         if (f >= MAX || snap.info[t * INFO + 1] === 2) continue;

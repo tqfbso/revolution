@@ -26,6 +26,7 @@ import {
   PHASE_WON,
 } from '../sim/mission';
 import { FLAG_TREATED, INFO, type Snapshot } from '../worker/protocol';
+import { say } from './news';
 
 export const TICK_HZ = 20;
 
@@ -172,20 +173,9 @@ function createFull(block: Block, myTeam: number): Mission {
   const hud = document.createElement('div');
   hud.id = 'objectives';
   document.body.appendChild(hud);
-  const feed = document.createElement('div');
-  feed.id = 'news';
-  document.body.appendChild(feed);
   let done: Debrief | null = null;
   let shown = 0;
   let start = -1;
-  const say = (text: string, tone = '') => {
-    const line = document.createElement('div');
-    line.className = `item ${tone}`;
-    line.textContent = text;
-    feed.prepend(line);
-    setTimeout(() => line.classList.add('old'), 7000);
-    setTimeout(() => line.remove(), 9000);
-  };
   const name = (b: number) => LETTER[b] ?? '?';
   return {
     roomsCleared: () => 0,

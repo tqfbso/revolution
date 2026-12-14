@@ -21,6 +21,7 @@ import { createAudio } from './audio';
 import { createSmokeView } from './smoke';
 import { createMarks } from './marks';
 import { createCards } from './cards';
+import { createBadges } from './badges';
 import { PROP_CAR, WALL } from '../sim/block';
 import type { Damage } from '../sim/pieces';
 import { createMeasure } from './measure';
@@ -257,6 +258,7 @@ async function start(): Promise<void> {
   scene.add(marks.group);
   const cards =
     params.has('bench') || params.has('viewer') ? null : createCards((t) => orders.setTeam(t));
+  const badges = params.has('bench') || params.has('viewer') ? null : createBadges();
 
   const show = createOverlay();
   let frames = 0;
@@ -298,6 +300,7 @@ async function start(): Promise<void> {
     if (session.mode !== 'watch') {
       marks.update(snap, new Set(session.myMen), new Set(orders.selected()));
       cards?.update(snap, session.myMen, orders.team());
+      badges?.update(snap, session.myMen, camera, performance.now());
     }
     orders.tick(performance.now());
     view.tick(performance.now());
