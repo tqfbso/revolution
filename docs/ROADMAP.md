@@ -146,6 +146,16 @@ Fabio accepted M1 on 14 December 2026 and asked for three things first (they lea
   and suppression, men go to cover and return fire, accuracy falls under fire and over
   distance, and a fight lasts minutes, not seconds. Close Combat and Company of Heroes
   pacing, not a shooter's.
+  - Built (step 1): a man has to watch an enemy before he opens fire (longer far off and
+    when the enemy keeps low, shorter when the enemy fires or moves, halved when a mate
+    already engages him); his first rounds go wide and his aim settles over three
+    seconds; moving targets are harder to hit; rounds coming in are answered with fire
+    back at where they came from; suppressed men fire less; a hit wounds more often than
+    it kills; men in the open under fire get down. 100 men over ten minutes: 601 rounds
+    and 67 hits before, 2,784 rounds and 99 hits after.
+  - Next: cover seeking on contact, a defence that watches its approaches, and slower,
+    less one-sided room clearing (the scripted assault is still decided inside a minute
+    once the attackers are in the building).
 - Sound: rifle and machine gun reports with distance (crack and thump, echo off the
   buildings), impacts, suppression cracks overhead, grenades and charges, callouts by the
   men (contact, reloading, man down), and a quiet city ambience. Mixed so the fight reads
