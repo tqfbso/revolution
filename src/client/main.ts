@@ -2,6 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createOverlay } from './overlay';
+import { createFrameGraph } from './graph';
+import { createGovernor } from './governor';
 import { INFO, type Snapshot } from '../worker/protocol';
 import { STATE_DEAD } from '../sim/world';
 import { startSession, wantsBriefing } from './session';
@@ -149,7 +151,24 @@ async function start(): Promise<void> {
   let snap: Snapshot | null = null;
   let prev: Snapshot | null = null;
   let receivedAt = 0;
+  // The frame-time graph (` shows and hides it; ?graph=0 starts it hidden).
+  const graph = createFrameGraph(renderer, params.get('graph') !== '0' && !params.has('bench'));
+  // Resolution follows the GPU's pace unless ?scale fixes it (?adapt=0 turns it off).
+  const baseScale = look.scale;
+  const governor =
+    params.has('scale') ||
+    params.get('adapt') === '0' ||
+    params.has('bench') ||
+    params.has('measure')
+      ? null
+      : createGovernor(
+          baseScale,
+          () => look.scale,
+          (s) => look.setScale(s),
+        );
+  let lastBusy = 0;
   const session = startSession(params, (next) => {
+    const handled = performance.now();
     prev = snap;
     snap = next;
     receivedAt = performance.now();
@@ -177,6 +196,7 @@ async function start(): Promise<void> {
         fx.dust((sl.x0 + sl.x1) / 2000, sl.y / 1000 - WALL / 1000, (sl.z0 + sl.z1) / 2000, 2.6);
       }
     }
+    graph.snapshot(performance.now() - handled);
   });
   // The mission: briefing first, debrief when it ends (the scripted ?watch fight too).
   const mission = createMission(block, 0);
@@ -246,6 +266,11 @@ async function start(): Promise<void> {
     debris.tick(performance.now());
     fx.tick(performance.now());
     look.render();
+    const frameEnd = performance.now();
+    governor?.frame(frameStart, dt * 1000, lastBusy);
+    lastBusy = frameEnd - frameStart;
+    graph.scale = look.scale;
+    graph.frame(frameStart, frameEnd);
     if (measure && snap) {
       measure.frame(snap.tick, frameStart, performance.now(), debris.stats(), rebuildMs);
       rebuildMs = 0;
