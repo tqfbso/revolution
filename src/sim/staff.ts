@@ -74,7 +74,7 @@ import {
 } from './map';
 import { structDist2 } from './sim';
 import { fortified } from './urban';
-import { KINDS, KIND_ARTILLERY } from './units';
+import { KINDS, KIND_ARTILLERY, wide } from './units';
 import {
   FLAG_AMOVE,
   FLAG_BOARD,
@@ -143,16 +143,16 @@ const JOIN_WAIT = 45 * TICK_RATE;
  * from the middle, which in a town is among the houses: the body stood waiting for its
  * stragglers in the enemy's sights.
  */
-const STAND_OFF = fx(75);
+const STAND_OFF = wide(75);
 /** No known enemy this close to the place where it closes up, or it closes up further back. */
-const STAND_CLEAR = fx(60);
+const STAND_CLEAR = wide(60);
 /**
  * A commander that breaks off falls back this far past the edge of its objective (a town's
  * edge, or the point itself), and FALL_STEP further at a time, FALL_STEPS times at most,
  * while a known enemy stands on the place.
  */
-const FALL_BACK = fx(110);
-const FALL_STEP = fx(40);
+const FALL_BACK = wide(110);
+const FALL_STEP = wide(40);
 const FALL_STEPS = 3;
 /** A commander that fell back and is not reinforced goes in again after this, the odds allowing. */
 const REGROUP_WAIT = 60 * TICK_RATE;
@@ -164,13 +164,13 @@ const MARCH_WAIT = 30 * TICK_RATE;
  * shoot); inside it, it attack-moves, so the last stretch is fought. Guns stop FOCUS_GUNS
  * short of the spot, from where they reach everything round it.
  */
-const FOCUS_FIGHT = fx(70);
-const FOCUS_GUNS = fx(70);
+const FOCUS_FIGHT = wide(70);
+const FOCUS_GUNS = wide(70);
 /** It reports itself massed when this share of it is on the spot, or after this long. */
 const FOCUS_MASSED = 75;
 const FOCUS_WAIT = 4 * MINUTE;
 /** Squads mount for a concentration only from further away than this, and never in contact. */
-const FOCUS_MOUNT = fx(200);
+const FOCUS_MOUNT = wide(200);
 
 /** One commander, as its staff sees it. */
 export interface Post {
@@ -337,7 +337,7 @@ function run(st: Staff, w: World, out: Command[], c: number): void {
   } else if (p.fresh.length > 0) {
     const [bx, by] = centre(w, units);
     for (const i of p.fresh) {
-      if (dist(w.posX[i], w.posY[i], bx, by) < fx(50)) {
+      if (dist(w.posX[i], w.posY[i], bx, by) < wide(50)) {
         st.body[i] = c;
         units.push(i);
       } else p.joining.push(i);
@@ -438,7 +438,7 @@ function core(st: Staff, w: World, p: Post): void {
   for (let a = 0; a < pool.length; a += stride) {
     const i = pool[a];
     let n = 0;
-    for (const j of pool) if (dist(w.posX[i], w.posY[i], w.posX[j], w.posY[j]) < fx(45)) n++;
+    for (const j of pool) if (dist(w.posX[i], w.posY[i], w.posX[j], w.posY[j]) < wide(45)) n++;
     if (n > most) {
       most = n;
       seed = i;
@@ -448,7 +448,7 @@ function core(st: Staff, w: World, p: Post): void {
   const sy = w.posY[seed];
   const keep: number[] = [];
   for (const i of units) {
-    if (dist(w.posX[i], w.posY[i], sx, sy) < fx(50)) keep.push(i);
+    if (dist(w.posX[i], w.posY[i], sx, sy) < wide(50)) keep.push(i);
     else {
       st.body[i] = -1;
       p.joining.push(i);
@@ -496,20 +496,20 @@ function rally(st: Staff, w: World, out: Command[], c: number, cx: number, cy: n
     if (f.obj) {
       ox = f.obj.x;
       oy = f.obj.y;
-      inner = dist(x, y, ox, oy) + fx(20);
+      inner = dist(x, y, ox, oy) + wide(20);
     }
   } else if (f.obj) {
     x = f.obj.x;
     y = f.obj.y;
   }
-  const near = dist(cx, cy, x, y) < fx(120);
+  const near = dist(cx, cy, x, y) < wide(120);
   const go: number[] = [];
   for (const i of p.joining) {
     const d = dist(w.posX[i], w.posY[i], x, y);
-    if (d < fx(45) && near) st.body[i] = c;
+    if (d < wide(45) && near) st.body[i] = c;
     else if (inner > 0 && dist(w.posX[i], w.posY[i], ox, oy) < inner) continue;
     else if (
-      d > fx(30) &&
+      d > wide(30) &&
       // Under new orders even those on the move turn round: they were going somewhere else.
       (turn || ((w.flags[i] & FLAG_MOVING) === 0 && w.attack[i] === NO_TARGET))
     )
@@ -598,14 +598,14 @@ function begin(
   } else {
     // Scattered troops form up first; an attack then closes up once more short of the
     // objective, so that it arrives as one body.
-    if (d > fx(60) && scattered(w, units, cx, cy)) f.wps.push(...ground(map, cx, cy));
+    if (d > wide(60) && scattered(w, units, cx, cy)) f.wps.push(...ground(map, cx, cy));
     if (mission === M_ATTACK) {
       // Close up out of the enemy's sight and reach, on the side it comes from; further
       // back still if the enemy is known to stand there. From too near to do that, it
       // goes straight in.
       const od = dist(cx, cy, f.obj.x, f.obj.y);
       let stand = (f.obj.kind === OBJ_TOWN ? map.townR[f.obj.id] : 0) + STAND_OFF;
-      if (od > stand + fx(40)) {
+      if (od > stand + wide(40)) {
         let sx: number;
         let sy: number;
         for (let tries = 0; ; tries++) {
@@ -619,12 +619,12 @@ function begin(
               break;
             }
           }
-          if (clear || tries === 3 || od <= stand + fx(70)) break;
-          stand += fx(30);
+          if (clear || tries === 3 || od <= stand + wide(70)) break;
+          stand += wide(30);
         }
         f.wps.push(...ground(map, sx, sy));
       }
-    } else if (d > fx(50)) f.wps.push(...ground(map, f.obj.x, f.obj.y));
+    } else if (d > wide(50)) f.wps.push(...ground(map, f.obj.x, f.obj.y));
   }
   if (f.wps.length === 0) {
     f.state = F_ASSAULT;
@@ -633,13 +633,13 @@ function begin(
   f.state = F_MARCH;
   // Nobody walks to a carrier and waits for it to fill under fire: it goes as it stands.
   const contact = units.some((i) => w.attack[i] !== NO_TARGET);
-  const busy = d > fx(200) && !contact ? mount(w, out, f, units) : undefined;
+  const busy = d > wide(200) && !contact ? mount(w, out, f, units) : undefined;
   marchOrders(ai, w, out, f, units, true, busy);
   disengage(w, out, units, f.wps[0], f.wps[1], busy);
 }
 
 /** How far troops in a fight walk without stopping to shoot when they are ordered elsewhere. */
-const BREAK_CONTACT = fx(70);
+const BREAK_CONTACT = wide(70);
 
 /**
  * New orders reach troops that are in a fight. On an attack-move they would stand and
@@ -664,7 +664,7 @@ function disengage(
     if (!LINE[w.kind[i]] || busy?.has(i)) continue;
     const e = w.attack[i];
     const d = dist(w.posX[i], w.posY[i], tx, ty);
-    if (d < fx(50)) continue;
+    if (d < wide(50)) continue;
     if (e !== NO_TARGET) {
       if (dist(w.posX[e], w.posY[e], tx, ty) < d) continue;
       behind++;
@@ -706,7 +706,7 @@ function housesAt(ai: Ai, w: World, obj: Objective): number[] {
   const list: number[] = [];
   for (let s = 0; s < map.structCount; s++) {
     if (map.sKind[s] !== S_BUILDING) continue;
-    if (dist(structX(map, s), structY(map, s), obj.x, obj.y) < fx(55)) list.push(s);
+    if (dist(structX(map, s), structY(map, s), obj.x, obj.y) < wide(55)) list.push(s);
   }
   return list.sort(
     (a, b) =>
@@ -733,14 +733,14 @@ function anchor(
   ty: number,
 ): [number, number] {
   const map = w.map;
-  let bx = ai.homeX + ai.fwd * fx(40);
+  let bx = ai.homeX + ai.fwd * wide(40);
   let by = ai.homeY;
   let best = dist(cx, cy, bx, by);
   for (let t = 0; t < map.townCount; t++) {
     if (w.townOwner[t] !== ai.team) continue;
     const x = map.townX[t];
     const y = map.townY[t];
-    if (dist(x, y, tx, ty) < fx(90) || expect(ai, w, x, y, 1, 0) > 20) continue;
+    if (dist(x, y, tx, ty) < wide(90) || expect(ai, w, x, y, 1, 0) > 20) continue;
     const d = dist(cx, cy, x, y);
     if (d < best) {
       best = d;
@@ -782,7 +782,7 @@ function anchor(
 /** Fewer than half of them stand together. */
 function scattered(w: World, units: readonly number[], cx: number, cy: number): boolean {
   let near = 0;
-  for (const i of units) if (dist(w.posX[i], w.posY[i], cx, cy) < fx(45)) near++;
+  for (const i of units) if (dist(w.posX[i], w.posY[i], cx, cy) < wide(45)) near++;
   return near * 2 < units.length;
 }
 
@@ -805,7 +805,7 @@ function breakOff(ai: Ai, w: World, out: Command[], p: Post, cx: number, cy: num
   p.status = ST_FALLBACK;
   fallBack(ai, w, out, units, p.backX, p.backY);
   let foe = -1;
-  let foeD = fx(120);
+  let foeD = wide(120);
   for (const e of ai.seen) {
     if (kindOf(w, e).cls === CLASS_AIR) continue;
     const d = dist(w.posX[e], w.posY[e], cx, cy);
@@ -830,7 +830,7 @@ function fallingBack(ai: Ai, w: World, out: Command[], p: Post): void {
   const units = p.units;
   p.status = ST_FALLBACK;
   let home = 0;
-  for (const i of units) if (dist(w.posX[i], w.posY[i], p.backX, p.backY) < fx(45)) home++;
+  for (const i of units) if (dist(w.posX[i], w.posY[i], p.backX, p.backY) < wide(45)) home++;
   if (home * 10 >= units.length * 6 || w.tick - f.since > 2 * MINUTE) {
     f.state = F_IDLE;
     f.since = w.tick;
@@ -843,7 +843,7 @@ function fallingBack(ai: Ai, w: World, out: Command[], p: Post): void {
     (i) =>
       (w.flags[i] & FLAG_MOVING) === 0 &&
       !(smoking && (w.flags[i] & FLAG_BOMBARD) !== 0) &&
-      dist(w.posX[i], w.posY[i], p.backX, p.backY) > fx(40),
+      dist(w.posX[i], w.posY[i], p.backX, p.backY) > wide(40),
   );
   fallBack(ai, w, out, lost, p.backX, p.backY);
 }
@@ -880,7 +880,7 @@ function regrouping(
   if (waited > 90 * TICK_RATE) {
     there = 0;
     for (const e of ai.seen) {
-      if (dist(w.posX[e], w.posY[e], obj.x, obj.y) < fx(110)) there += POWER[w.kind[e]] + 1;
+      if (dist(w.posX[e], w.posY[e], obj.x, obj.y) < wide(110)) there += POWER[w.kind[e]] + 1;
     }
   }
   const fit =
@@ -899,7 +899,7 @@ function regrouping(
     (i) =>
       (w.flags[i] & FLAG_MOVING) === 0 &&
       w.attack[i] === NO_TARGET &&
-      dist(w.posX[i], w.posY[i], p.backX, p.backY) > fx(45),
+      dist(w.posX[i], w.posY[i], p.backX, p.backY) > wide(45),
   );
   order(out, CMD_MOVE, far, p.backX, p.backY);
 }
@@ -932,11 +932,11 @@ function march(
     for (const i of units) {
       if (pass === 0 && !LINE[w.kind[i]]) continue;
       line++;
-      if (dist(w.posX[i], w.posY[i], tx, ty) < fx(38)) there++;
+      if (dist(w.posX[i], w.posY[i], tx, ty) < wide(38)) there++;
     }
   }
   const waited = w.tick - f.since;
-  const close = dist(cx, cy, tx, ty) < fx(55);
+  const close = dist(cx, cy, tx, ty) < wide(55);
   const half = there * 2 >= line;
   if (gather && last && !loop && waited <= 5 * MINUTE) {
     // A large body does not fit in the small circle that counts as "there".
@@ -951,7 +951,7 @@ function march(
     // Those making their own way here count too, and are given a little longer.
     let coming = 0;
     for (const i of p.joining) {
-      if (LINE[w.kind[i]] && dist(w.posX[i], w.posY[i], tx, ty) < fx(300)) coming++;
+      if (LINE[w.kind[i]] && dist(w.posX[i], w.posY[i], tx, ty) < wide(300)) coming++;
     }
     all += coming;
     if (half && p.gather < 0) p.gather = w.tick;
@@ -984,7 +984,7 @@ function advance(ai: Ai, w: World, out: Command[], p: Post, all: boolean): void 
   const tx = f.wps[2 * f.wp];
   const ty = f.wps[2 * f.wp + 1];
   const go = units.filter(
-    (i) => (all || (w.flags[i] & FLAG_MOVING) === 0) && dist(w.posX[i], w.posY[i], tx, ty) > fx(30),
+    (i) => (all || (w.flags[i] & FLAG_MOVING) === 0) && dist(w.posX[i], w.posY[i], tx, ty) > wide(30),
   );
   order(out, CMD_MOVE, go, tx, ty);
 }
@@ -1085,7 +1085,7 @@ function focus(
     const d = dist(w.posX[i], w.posY[i], x, y);
     if (kindOf(w, i).indirect) {
       // A gun does not drive into the crowd: it comes within easy reach and shells from there.
-      if (d < FOCUS_GUNS + fx(30)) up++;
+      if (d < FOCUS_GUNS + wide(30)) up++;
       else if (fresh || !moving) {
         const gx = x + Math.trunc(((w.posX[i] - x) * FOCUS_GUNS) / d);
         const gy = y + Math.trunc(((w.posY[i] - y) * FOCUS_GUNS) / d);
@@ -1132,7 +1132,7 @@ function attack(
   const f = p.f;
   const obj = f.obj!;
   const units = p.units;
-  const reach = obj.kind === OBJ_TOWN ? map.townR[obj.id] + fx(30) : fx(70);
+  const reach = obj.kind === OBJ_TOWN ? map.townR[obj.id] + wide(30) : wide(70);
   let foes = 0;
   for (const e of ai.seen) {
     if (kindOf(w, e).cls !== CLASS_AIR && dist(w.posX[e], w.posY[e], obj.x, obj.y) < reach) foes++;
@@ -1363,9 +1363,9 @@ function station(
 }
 
 /** The element held back keeps this far behind the one that leads. */
-const BOUND = fx(25);
+const BOUND = wide(25);
 /** The leading element this close to the place: the rest come in. */
-const CLOSED_UP = fx(22);
+const CLOSED_UP = wide(22);
 
 /**
  * The line of a body by attack style: who leads and who keeps a bound behind. Whoever has
@@ -1434,15 +1434,15 @@ function muster(w: World, out: Command[], units: readonly number[], x: number, y
     (i) =>
       (w.flags[i] & (FLAG_MOVING | FLAG_BOMBARD)) === 0 &&
       w.attack[i] === NO_TARGET &&
-      dist(w.posX[i], w.posY[i], x, y) > fx(30),
+      dist(w.posX[i], w.posY[i], x, y) > wide(30),
   );
   order(out, CMD_MOVE, go, x, y);
 }
 
 /** Enemies this near one another are one contact. */
-const CONTACT = fx(40);
+const CONTACT = wide(40);
 /** A vehicle on its way to a contact is turned when the contact has moved this far. */
-const CONTACT_MOVED = fx(20);
+const CONTACT_MOVED = wide(20);
 
 /**
  * Defend a place: hold it like `station`, but go out to meet an enemy seen anywhere
@@ -1473,7 +1473,7 @@ function defend(
   for (const e of ai.seen) {
     const kind = w.kind[e];
     if (KINDS[kind].cls === CLASS_AIR) continue;
-    if (dist(w.posX[e], w.posY[e], obj.x, obj.y) > fx(110)) continue;
+    if (dist(w.posX[e], w.posY[e], obj.x, obj.y) > wide(110)) continue;
     const t = Math.trunc((POWER[kind] * w.hp[e]) / kindOf(w, e).hp) + 1;
     threat += t;
     let c = contacts.find((k) => dist(w.posX[e], w.posY[e], k[0], k[1]) < CONTACT);

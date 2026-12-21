@@ -33,6 +33,7 @@ import {
   canPlace,
   findCell,
 } from './map';
+import { LARGE } from './size';
 import { markTopology, sendTo, spawnUnit, structDist2, validUnits } from './sim';
 import {
   KINDS,
@@ -131,7 +132,7 @@ export const BUILDINGS: readonly Building[] = [
     hp: 3000,
     floors: 3,
     dropOff: true,
-    cap: 60,
+    cap: LARGE ? 200 : 60,
     supplies: 600,
     fuel: 0,
     credits: 300,
@@ -145,7 +146,7 @@ export const BUILDINGS: readonly Building[] = [
     hp: 900,
     floors: 2,
     dropOff: true,
-    cap: 40,
+    cap: LARGE ? 80 : 40,
     supplies: 150,
     fuel: 0,
     credits: 0,
@@ -222,7 +223,15 @@ const price = (
   fuel: number,
   credits: number,
   seconds: number,
-): UnitPrice => ({ from, tier, supplies, fuel, credits, ticks: seconds * TICK_RATE });
+): UnitPrice => ({
+  from,
+  tier,
+  supplies,
+  fuel,
+  credits,
+  // The large ground takes bigger armies, and they are raised faster.
+  ticks: LARGE ? Math.trunc((seconds * TICK_RATE * 6) / 10) : seconds * TICK_RATE,
+});
 
 /** Per unit type (KIND_*): what it costs, how long it takes, where and from which tier. */
 export const UNIT_PRICE: readonly UnitPrice[] = (() => {
@@ -263,9 +272,9 @@ export const TIER_ITEM = 255;
 
 /** What a truck carries per trip and how long it takes to load. */
 export const TRUCK_LOAD = 40;
-export const LOAD_TICKS = 100;
+export const LOAD_TICKS = LARGE ? 180 : 100;
 /** A well pumps this much a second into a tank this big; trucks take what is in it. */
-export const WELL_RATE = 6;
+export const WELL_RATE = LARGE ? 12 : 6;
 export const WELL_TANK = 600;
 /** No army fields more than this many army points (see POINTS), however many depots it builds. */
 export const POP_MAX = 800;
@@ -276,7 +285,7 @@ const REPAIR_RATE = 2;
 const SITE_REACH = fx(6);
 const DROP_REACH = fx(5);
 /** A truck whose stockpile ran dry looks this far for another. */
-const SITE_SEARCH = fx(160);
+const SITE_SEARCH = LARGE ? fx(260) : fx(160);
 
 const builders = new Uint8Array(MAX_STRUCTS);
 const IS_HELI = KINDS.map((_, k) => k === KIND_HELI || k === KIND_LIFT);

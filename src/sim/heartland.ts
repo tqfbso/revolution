@@ -155,17 +155,17 @@ const BASE_CLEAR = 24;
 /** Supplies and fuel: kind, stock, cell. */
 const sitePlan = (): readonly (readonly [number, number, number, number])[] => [
   // Red's own, then its side of the river.
-  [SITE_SUPPLIES, 9000, 80, 234],
-  [SITE_SUPPLIES, 9000, 112, 262],
-  [SITE_FUEL, 260, 82, 268],
+  [SITE_SUPPLIES, 12000, 86, 240],
+  [SITE_SUPPLIES, 12000, 101, 257],
+  [SITE_FUEL, 260, 86, 260],
   [SITE_SUPPLIES, 14000, 158, 300],
   [SITE_FUEL, 260, 150, 262],
   [SITE_SUPPLIES, 12000, 76, 392],
   [SITE_FUEL, 260, 122, 330],
   // Blue's own, then its side.
-  [SITE_SUPPLIES, 9000, 426, 178],
-  [SITE_SUPPLIES, 9000, 394, 204],
-  [SITE_FUEL, 260, 424, 210],
+  [SITE_SUPPLIES, 12000, 422, 184],
+  [SITE_SUPPLIES, 12000, 406, 200],
+  [SITE_FUEL, 260, 420, 203],
   [SITE_SUPPLIES, 14000, 352, 246],
   [SITE_FUEL, 260, 368, 178],
   [SITE_SUPPLIES, 12000, 392, 76],

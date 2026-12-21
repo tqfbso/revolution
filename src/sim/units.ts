@@ -2,6 +2,13 @@
 // One entity is one vehicle or one infantry squad.
 import { fx } from './fixed';
 import { CLASS_AIR, CLASS_FOOT, CLASS_VEHICLE } from './map';
+import { LARGE } from './size';
+
+/**
+ * A distance of the fight (a stand-off, the spread of a force, how near is near), as it is on
+ * this ground: weapons reach further on the large one, and so everything keeps wider.
+ */
+export const wide = (n: number): number => fx(LARGE ? 2 * n : n);
 
 export const KIND_TANK = 0;
 export const KIND_INFANTRY = 1;
@@ -595,10 +602,61 @@ const SPECS: readonly UnitSpec[] = [
   },
 ];
 
+/**
+ * The large ground (Heartland) is a real place at two metres to the unit, so weapons reach
+ * and men see as far as they do there, within what still reads on a screen: a rifle squad
+ * 80 metres, a tank 200, a missile 270, a gun across half the map. What a shot does falls
+ * off with the distance (see falloff in the simulation), so the reach opens a fight and
+ * closing in ends it. Vehicles keep to the pace of a road march.
+ */
+interface Field {
+  range?: number;
+  minRange?: number;
+  sight: number;
+  /** Percent of the speed in the table. */
+  pace: number;
+  blast?: number;
+  jam?: number;
+  hp?: number;
+}
+const FIELD: readonly Field[] = (() => {
+  const t = new Array<Field>(KIND_COUNT);
+  t[KIND_TANK] = { range: 100, sight: 82, pace: 140 };
+  t[KIND_INFANTRY] = { range: 42, sight: 92, pace: 125 };
+  t[KIND_ATGM] = { range: 135, sight: 100, pace: 125 };
+  t[KIND_IFV] = { range: 78, sight: 86, pace: 135 };
+  t[KIND_ARTILLERY] = { range: 480, minRange: 70, sight: 60, pace: 140, blast: 7 };
+  t[KIND_RECON] = { sight: 190, pace: 130 };
+  t[KIND_DRONE] = { sight: 140, pace: 150 };
+  t[KIND_STRIKE] = { range: 1.5, sight: 80, pace: 150 };
+  t[KIND_AD] = { range: 130, sight: 130, pace: 140 };
+  t[KIND_EW] = { sight: 70, pace: 140, jam: 95 };
+  t[KIND_TRUCK] = { sight: 50, pace: 160 };
+  t[KIND_ENGINEER] = { range: 34, sight: 80, pace: 125 };
+  t[KIND_HELI] = { range: 88, sight: 120, pace: 140 };
+  t[KIND_LIFT] = { sight: 90, pace: 140 };
+  t[KIND_PARA] = { range: 45, sight: 92, pace: 125 };
+  t[KIND_PLANE] = { sight: 40, pace: 180 };
+  t[KIND_MORTAR] = { range: 190, minRange: 30, sight: 70, pace: 120, blast: 5 };
+  return t;
+})();
+
 /** The table with every row's damage spread out over the kinds it can be fired at. */
-const BASE_KINDS: readonly UnitKind[] = SPECS.map(({ vs, ...kind }) => {
+const BASE_KINDS: readonly UnitKind[] = SPECS.map(({ vs, ...kind }, k) => {
   if (vs.length !== PROFILE_COUNT) throw new Error(`${kind.name}: a damage per profile`);
-  return { ...kind, damage: SPECS.map((target) => vs[target.profile]) };
+  const damage = SPECS.map((target) => vs[target.profile]);
+  if (!LARGE) return { ...kind, damage };
+  const f = FIELD[k];
+  return {
+    ...kind,
+    damage,
+    range: f.range === undefined ? kind.range : fx(f.range),
+    minRange: f.minRange === undefined ? kind.minRange : fx(f.minRange),
+    sight: fx(f.sight),
+    blast: f.blast === undefined ? kind.blast : fx(f.blast),
+    jam: f.jam === undefined ? kind.jam : fx(f.jam),
+    speed: Math.trunc((kind.speed * f.pace) / 100),
+  };
 });
 
 /**
@@ -644,7 +702,7 @@ export const POINTS: readonly number[] = (() => {
 export const ENGINEER_REACH = fx(7);
 
 /** Sensors (recon teams, drones) find concealed troops from this far, others from CONCEAL_RANGE. */
-export const DETECT_RANGE = fx(24);
+export const DETECT_RANGE = LARGE ? fx(60) : fx(24);
 /** A jammer that is jamming something is located by its own emissions for this long. */
 export const JAM_REVEAL_TICKS = 100;
 /** A jammed strike drone loses one point of health every this many ticks, until it crashes. */
@@ -657,7 +715,7 @@ export const JAM_DRAIN_TICKS = 3;
  * STRIKE_DIVE_TICKS before the wait is over. A turn nobody takes within
  * STRIKE_WINDOW_TICKS is lost, and the lining up starts again.
  */
-export const STRIKE_RING = fx(13);
+export const STRIKE_RING = LARGE ? fx(22) : fx(13);
 export const STRIKE_ARM_TICKS = 50;
 export const STRIKE_GAP_TICKS = 100;
 export const STRIKE_WINDOW_TICKS = 40;
@@ -670,8 +728,8 @@ export const STRIKE_DIVE_TICKS = 16;
  */
 export const CAMERA_LIMIT = 12;
 export const CAMERA_COST = 20;
-export const CAMERA_SIGHT = fx(38);
-export const CAMERA_SPACING = fx(14);
+export const CAMERA_SIGHT = LARGE ? fx(90) : fx(38);
+export const CAMERA_SPACING = LARGE ? fx(30) : fx(14);
 export const CAMERA_PULL = fx(5);
 export const CAMERA_HEIGHT = fx(2);
 /** A camera a jammer has found stays known to the enemy for this long after it drives off. */
@@ -681,8 +739,8 @@ export const CAMERA_REVEAL_TICKS = 600;
  * knows of within HUNT_GROUND of where it was left, or any enemy helicopter within HUNT_AIR,
  * and comes back when there is nothing left. Told to hold, it stays.
  */
-export const HUNT_GROUND = fx(110);
-export const HUNT_AIR = fx(220);
+export const HUNT_GROUND = LARGE ? fx(240) : fx(110);
+export const HUNT_AIR = LARGE ? fx(420) : fx(220);
 /** How often a hunting helicopter looks again, in ticks. */
 export const HUNT_PERIOD = 20;
 /**
@@ -690,7 +748,7 @@ export const HUNT_PERIOD = 20;
  * rockets 28. Hunting helicopters and the computer's gunships both leave alone what stands
  * under such guns.
  */
-export const AA_AVOID = fx(52);
+export const AA_AVOID = LARGE ? fx(148) : fx(52);
 /** Helicopters an army can keep per finished helipad: landing space is what limits them. */
 export const HELIS_PER_PAD = 3;
 /** Paratroop squads that can wait in reserve, and the most one plane takes. */
@@ -728,15 +786,15 @@ export const SPOT_TICKS = 30;
 export const COUNTER_BATTERY_TICKS = 240;
 /** A shell flies this many ticks plus one per two units of distance. */
 export const SHELL_BASE_TICKS = 30;
-export const SHELL_TICKS_SHIFT = 11;
+export const SHELL_TICKS_SHIFT = LARGE ? 12 : 11;
 /** Shells land within this of the aim point, plus 1/32 of the distance flown. */
 export const SCATTER_MIN = fx(1.5);
-export const SCATTER_SHIFT = 5;
+export const SCATTER_SHIFT = LARGE ? 6 : 5;
 /** A smoke shell fills the cells within this many cells of where it lands, for this long. */
 export const SMOKE_CELLS = 2;
 export const SMOKE_TICKS = 600;
 /** Guns do not fire by themselves at a target with friendly troops this close to it. */
-export const DANGER_CLOSE = fx(9);
+export const DANGER_CLOSE = LARGE ? fx(14) : fx(9);
 
 /** A hit within 60 degrees of the nose is frontal, within 60 of the tail a rear hit (Q10 cosine). */
 export const FACING_COS = 512;
@@ -744,36 +802,36 @@ export const FACING_COS = 512;
 export const BOARD_DIST = fx(3.5);
 
 /** Units standing in forest are only noticed from this close: the ambush distance. */
-export const CONCEAL_RANGE = fx(13);
+export const CONCEAL_RANGE = LARGE ? fx(30) : fx(13);
 
 /**
  * How far a unit engages enemies the army knows about. Its own eyes reach `sight`, which is
  * shorter. Must stay within ACQUIRE_CELLS coarse grid cells.
  */
-export const ACQUIRE_RANGE = fx(44);
+export const ACQUIRE_RANGE = LARGE ? fx(150) : fx(44);
 
 /** Eye height above the ground, for line of sight. */
-export const EYE_HEIGHT = fx(0.7);
+export const EYE_HEIGHT = LARGE ? fx(1.1) : fx(0.7);
 /** Firing from upper floors reaches a little further. */
-export const GARRISON_RANGE_BONUS = fx(3);
+export const GARRISON_RANGE_BONUS = LARGE ? fx(8) : fx(3);
 /** A garrison that fires gives its position away for this many ticks. */
 export const REVEAL_TICKS = 100;
 /** Squads a building holds per cell of floor plan, and the most any building holds. */
 export const GARRISON_MAX = 8;
 /** Range gained (or lost) per unit of height above (or below) the target, as a shift. */
 export const HEIGHT_RANGE_SHIFT = 1;
-export const HEIGHT_RANGE_MAX = fx(5);
-export const HEIGHT_RANGE_MIN = fx(-2);
+export const HEIGHT_RANGE_MAX = LARGE ? fx(20) : fx(5);
+export const HEIGHT_RANGE_MIN = LARGE ? fx(-6) : fx(-2);
 /** Capture points a town needs to change hands; a unit adds one per second, up to ten. */
 export const CAPTURE_POINTS = 60;
 /** Credits a held town pays per second. */
-export const TOWN_INCOME = 5;
+export const TOWN_INCOME = LARGE ? 8 : 5;
 /**
  * Supplies and fuel a held town pays per second (decision 098): a flag is worth about two
  * trucks, never runs dry, and is lost with the ground.
  */
-export const TOWN_SUPPLIES = 2;
-export const TOWN_FUEL = 1;
+export const TOWN_SUPPLIES = LARGE ? 5 : 2;
+export const TOWN_FUEL = LARGE ? 2 : 1;
 
 // Night (decision 113).
 /** Out of 100: how far ground troops see in the dark. Recon teams and drones see as by day. */
@@ -788,7 +846,7 @@ export const WEATHER_NAMES = ['clear', 'rain', 'fog', 'snow'] as const;
 /** How far everyone sees in each weather, percent of a clear day (and of a clear night). */
 export const WEATHER_SIGHT_PCT = [100, 85, 55, 80];
 /** A flare lights this far round where it bursts, for this long. */
-export const FLARE_RADIUS = fx(42);
+export const FLARE_RADIUS = LARGE ? fx(80) : fx(42);
 export const FLARE_TICKS = 30 * 20;
 /** A weapon that has fired within this many ticks gives its owner away. */
 export const FLASH_TICKS = 50;
@@ -802,7 +860,7 @@ export const BURN_RADIUS = fx(14);
  * does on the ground, and sees ROOF_SIGHT_PCT percent as far (squared: of its sight
  * squared). Its eyes are a man's height above the top floor.
  */
-export const ROOF_RANGE_BONUS = fx(6);
+export const ROOF_RANGE_BONUS = LARGE ? fx(14) : fx(6);
 export const ROOF_SIGHT_PCT = 144;
 /**
  * From a roof a rocket meets a vehicle's top, the thinnest plate: percent of the damage that
@@ -828,3 +886,38 @@ export const AMBUSH_MIN = fx(6);
 export const AMBUSH_MAX = fx(40);
 /** How often (ticks) a waiting ambush looks at its circle. */
 export const AMBUSH_PERIOD = 4;
+
+// The large ground: distance, nerve and the edge of what men will stand.
+/** A shot does all its damage within this percent of its range, and FALL_TO percent at the end of it. */
+export const FALL_FROM = 30;
+export const FALL_TO = 35;
+/**
+ * Nerve. Fire that hits men on foot, or lands near them, wears it down (`stress`); time
+ * without fire gives it back. At STRESS_PIN a squad is pinned: head down, half the pace,
+ * slower fire. At STRESS_BREAK it breaks: it stops shooting and gets out of there for
+ * BREAK_TICKS, to cover if there is any on the way, and then rallies, shaken. A squad that
+ * breaks is out of the fight and alive; one that is chased down is not.
+ */
+export const STRESS_MAX = 250;
+export const STRESS_PIN = 90;
+export const STRESS_BREAK = 200;
+export const STRESS_RALLIED = 70;
+export const BREAK_TICKS = 180;
+/** What comes back every half second out of the fire, and of that for men in cover. */
+export const STRESS_EASE = 4;
+export const STRESS_EASE_COVER = 7;
+/** How much one shot of each weapon frightens the squad it is meant for (KIND_*). */
+export const SCARE: readonly number[] = (() => {
+  const t = new Array<number>(KIND_COUNT).fill(0);
+  t[KIND_TANK] = 50;
+  t[KIND_INFANTRY] = 9;
+  t[KIND_ATGM] = 40;
+  t[KIND_IFV] = 6;
+  t[KIND_ARTILLERY] = 80;
+  t[KIND_STRIKE] = 70;
+  t[KIND_ENGINEER] = 8;
+  t[KIND_HELI] = 45;
+  t[KIND_PARA] = 10;
+  t[KIND_MORTAR] = 45;
+  return t;
+})();

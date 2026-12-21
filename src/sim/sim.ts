@@ -1,4 +1,3 @@
-import { ROW_SHIFT } from './size';
 import { ON_OTHER, book } from './spend';
 import { FACTIONS, FACTION_COUNT, SIGHT_SQ, kindFor, kindOf } from './factions';
 import { amongFolk, isRebel, townPace, updateRebels } from './rebels';
@@ -218,7 +217,10 @@ import {
   ROOF_SIGHT_PCT,
   ROOF_TOP_PCT,
   ROOF_DEAD,
+  SCARE,
 } from './units';
+import { broken, falloff, flight, run, scare, share, updateNerve } from './nerve';
+import { LARGE, ROW_SHIFT } from './size';
 import { applyAmbushCommand, callOff, lurking, onRoof, updateAmbush } from './ambush';
 import {
   CHASE_FIELDS,
@@ -315,11 +317,18 @@ const GRID_CELLS = GRID_DIM * GRID_DIM;
 const COARSE_SHIFT = FP_SHIFT + 4;
 const COARSE_DIM = MAP_SIZE >> 4;
 const COARSE_CELLS = COARSE_DIM * COARSE_DIM;
-const ACQUIRE_CELLS = 3;
+const ACQUIRE_CELLS = LARGE ? 10 : 3;
 const ACQUIRE_RANGE_SQ = ACQUIRE_RANGE * ACQUIRE_RANGE;
 /** An ordered target is followed much further than the nearest enemy is looked for. */
 const FOCUS_RANGE_SQ = ACQUIRE_RANGE_SQ * 9;
 const CONCEAL_RANGE_SQ = CONCEAL_RANGE * CONCEAL_RANGE;
+/**
+ * How far each kind looks for something to shoot at. On the large ground that is a little
+ * beyond its own reach: riflemen do not set off after a tank a quarter of a mile away.
+ */
+const NOTICE_SQ = KINDS.map((k) =>
+  LARGE ? Math.min(ACQUIRE_RANGE, k.range + (k.range >> 2) + fx(26)) ** 2 : ACQUIRE_RANGE_SQ,
+);
 // Units without a target look for one every 4 ticks; everyone re-evaluates every 16 so a
 // closer threat replaces a distant one. Staggered by id so the work is spread evenly.
 const SEARCH_IDLE_MASK = 3;
@@ -353,7 +362,7 @@ const ARMED = KINDS.map((k) => k.damage.some((d) => d > 0));
  * blank: against a vehicle within CLOSE_ROCKET of them they do CLOSE_ROCKET_MULT times
  * their damage. A tank that drives into a town or a wood without infantry of its own pays.
  */
-const CLOSE_ROCKET_SQ = fx(8) * fx(8);
+const CLOSE_ROCKET_SQ = LARGE ? fx(14) * fx(14) : fx(8) * fx(8);
 const CLOSE_ROCKET_MULT = 4;
 /**
  * Target priority, added to the squared distance of a candidate: a unit shoots at drones
@@ -372,12 +381,12 @@ const EFFECTIVE_SHOTS = 45;
 export const EFFECTIVE = KINDS.flatMap((a) =>
   KINDS.map((b, k) => (a.damage[k] * EFFECTIVE_SHOTS >= b.hp ? 1 : 0)),
 );
-const POOR_PRIORITY = fx(24) * fx(24);
+const POOR_PRIORITY = LARGE ? fx(70) * fx(70) : fx(24) * fx(24);
 /** What a helicopter adds to a ground target: one in the air wins unless it is much further. */
-const HELI_GROUND = fx(30) * fx(30);
+const HELI_GROUND = LARGE ? fx(80) * fx(80) : fx(30) * fx(30);
 /** Men with shoulder-fired rockets, how near a vehicle must come for them to rush it, and how near they get. */
 const ROCKETS = KINDS.map((_, k) => k === KIND_INFANTRY || k === KIND_PARA);
-const ROCKET_RUSH_SQ = fx(18) * fx(18);
+const ROCKET_RUSH_SQ = LARGE ? fx(26) * fx(26) : fx(18) * fx(18);
 const ROCKET_CLOSE_SQ = fx(6) * fx(6);
 const PRIORITY = KINDS.flatMap((a, ka) =>
   KINDS.map((b, kb) => {
@@ -498,6 +507,7 @@ export function step(w: World, commands: readonly Command[]): void {
   updateSpotters(w);
   updateCameras(w);
   if (w.night !== 0) updateLit(w);
+  if (LARGE) updateNerve(w);
   acquireTargets(w);
   huntHelis(w);
   armStrikes(w);
@@ -1799,6 +1809,8 @@ function initUnit(w: World, id: number, kindId: number, teamId: number): void {
   w.lead[id] = -1;
   w.ration[id] = RATION_MAX;
   w.pinned[id] = 0;
+  w.stress[id] = 0;
+  w.broken[id] = 0;
   w.roof[id] = 0;
   w.cmdr[id] = -1;
 }
@@ -2019,6 +2031,7 @@ function acquireTargets(w: World): void {
     const t = w.attack[i];
     const phase = tick + i;
     const dmgTable = kindOf(w, i).damage;
+    const notice2 = NOTICE_SQ[ki];
     let day2 = SIGHT_SQ[w.faction[w.team[i]]][ki];
     // In the dark it sees less far, except what is lit (decision 113).
     let sight2 = night ? NIGHT_SQ[w.faction[w.team[i]]][ki] : day2;
@@ -2051,7 +2064,7 @@ function acquireTargets(w: World): void {
         d2 <= (night && w.lit[t] !== 0 ? day2 : sight2) &&
         (d2 <= CONCEAL_RANGE_SQ || !concealed(w, t));
       valid =
-        d2 <= (focus ? FOCUS_RANGE_SQ : ACQUIRE_RANGE_SQ) &&
+        d2 <= (focus ? FOCUS_RANGE_SQ : notice2) &&
         (mine || w.spotted[t] > tick) &&
         !underEaves(w, i, t, d2);
       if (valid && (phase & SIGHT_RECHECK_MASK) === 0) {
@@ -2091,7 +2104,7 @@ function acquireTargets(w: World): void {
     // up, which saves most of the sight tests in a standing fight.
     const keep = valid && w.los[i] !== 0;
     let best = keep ? t : NO_TARGET;
-    let bestKey = keep ? targetKey : ACQUIRE_RANGE_SQ + LOW_PRIORITY + 1;
+    let bestKey = keep ? targetKey : notice2 + LOW_PRIORITY + 1;
     let bestMine = false;
     let budget = MAX_TARGET_TESTS;
     let sightTests = MAX_SIGHT_TESTS;
@@ -2108,7 +2121,7 @@ function acquireTargets(w: World): void {
         const dy = w.posY[j] - y;
         const d2 = dx * dx + dy * dy;
         // Most candidates are simply further away than the best so far: reject them first.
-        if (d2 > bestKey || d2 > ACQUIRE_RANGE_SQ) continue;
+        if (d2 > bestKey || d2 > notice2) continue;
         const kj = w.kind[j];
         // Nothing this unit carries can hurt it, or (a tank) it cannot be reached (I6).
         if (dmgTable[kj] === 0 || underEaves(w, i, j, d2)) continue;
@@ -2722,6 +2735,7 @@ function resolveShells(w: World): void {
     blastStructures(w, x, y, kind.siege, (kind.blast * 3) >> 1, w.team[owner]);
     blastWorks(w, x, y, kind.siege, kind.blast);
     civiliansShelled(w, x, y, kind.blast, w.team[owner]);
+    if (LARGE) scareNear(w, x, y, kind.blast * 3, SCARE[shellGun(packed)], -1);
     const R = kind.blast;
     const r = (R >> CELL_SHIFT) + 1;
     const cx = x >> CELL_SHIFT;
@@ -2753,7 +2767,7 @@ function resolveShells(w: World): void {
           if (under === T_RUBBLE || under === T_SANDBAG) dmg >>= 1;
           else if (under === T_TRENCH) dmg >>= 2;
           // A mortar bomb among men in the open puts them on their faces (I6).
-          else if (mortar && !isCover(under) && w.team[j] !== w.team[owner]) {
+          else if (mortar && !LARGE && !isCover(under) && w.team[j] !== w.team[owner]) {
             w.pinned[j] = w.tick + PIN_TICKS;
           }
         }
@@ -2778,6 +2792,7 @@ function bombLands(w: World, x: number, y: number, type: number, team: number, b
   blastStructures(w, x, y, bomb.siege, bomb.radius, team);
   blastWorks(w, x, y, bomb.siege, bomb.radius);
   civiliansShelled(w, x, y, bomb.radius, team);
+  if (LARGE) scareNear(w, x, y, bomb.radius * 2, 120, -1);
   const R = bomb.radius;
   const r = (R >> CELL_SHIFT) + 1;
   const cx = x >> CELL_SHIFT;
@@ -2957,6 +2972,40 @@ function burstMen(w: World, i: number, t: number, kind: UnitKind): void {
   }
 }
 
+/** Something bursts at (x, y): every squad within `R` but those of army `spare` feels it, less toward the rim. */
+function scareNear(w: World, x: number, y: number, R: number, amount: number, spare: number): void {
+  const r = (R >> CELL_SHIFT) + 1;
+  const cx = x >> CELL_SHIFT;
+  const cy = y >> CELL_SHIFT;
+  const y1 = Math.min(GRID_DIM - 1, cy + r);
+  const x0 = Math.max(0, cx - r);
+  const x1 = Math.min(GRID_DIM - 1, cx + r);
+  for (let gy = Math.max(0, cy - r); gy <= y1; gy++) {
+    const to = cellStart[gy * GRID_DIM + x1 + 1];
+    for (let s = cellStart[gy * GRID_DIM + x0]; s < to; s++) {
+      const j = sorted[s];
+      if (KIND_CLASS[w.kind[j]] !== CLASS_FOOT || w.team[j] === spare) continue;
+      const dx = w.posX[j] - x;
+      const dy = w.posY[j] - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= R * R) continue;
+      scare(w, j, Math.trunc((amount * (R - isqrt(d2))) / R), x, y);
+    }
+  }
+}
+
+/** A shot by `i` at squad `t`: the squad feels it, and so do the men beside a heavy round. */
+function scareAround(w: World, i: number, t: number, amount: number): void {
+  const x = w.posX[i];
+  const y = w.posY[i];
+  if (kindOf(w, i).burst > 0) {
+    scareNear(w, w.posX[t], w.posY[t], kindOf(w, i).burst * 3, amount, w.team[i]);
+  } else scare(w, t, amount, x, y);
+  // They run from the gun, not from where its round came down.
+  w.threatX[t] = x;
+  w.threatY[t] = y;
+}
+
 function fire(w: World): void {
   const n = w.count;
   for (let i = 0; i < n; i++) {
@@ -2965,6 +3014,8 @@ function fire(w: World): void {
       w.cooldown[i]--;
       continue;
     }
+    // Men on the run do not stop to shoot.
+    if (LARGE && broken(w, i)) continue;
     const kind = kindOf(w, i);
     if (kind.indirect) {
       // A gun fires standing still: at the point it was given, or at its spotted target.
@@ -3058,6 +3109,10 @@ function fire(w: World): void {
     }
     const cover = w.inside[t];
     const footTarget = KIND_CLASS[w.kind[t]] === CLASS_FOOT;
+    if (LARGE) {
+      dmg = share(w, i, dmg, falloff(w.kind[i], isqrt(d2), range));
+      if (footTarget) scareAround(w, i, t, SCARE[w.kind[i]]);
+    }
     if (kind.gunner && footTarget) {
       // The squad's machine gun from a rest: a window, a ruin, sandbags, a trench.
       const at = w.map.type[cellOfPos(w.posX[i], w.posY[i])];
@@ -3082,7 +3137,7 @@ function fire(w: World): void {
       // Men on a roof (I6) have a parapet, not walls, and machine guns pin them there.
       // What a gun does not do to them it does to the top of the house, as at a window.
       dmg = Math.trunc((dmg * ROOF_EXPOSED_PCT) / 100) || 1;
-      if (kind.gunner) w.pinned[t] = w.tick + PIN_TICKS;
+      if (kind.gunner && !LARGE) w.pinned[t] = w.tick + PIN_TICKS;
       if (!kind.engineer && kind.siege > 0) shootStructure(w, cover, i, kind.siege);
     } else if (cover >= 0) {
       // Walls stop most of it, less as the house comes apart, and a breached wall is one
@@ -3099,7 +3154,9 @@ function fire(w: World): void {
       // Rubble halves what reaches the men in it; a trench or sandbags stop two thirds.
       const under = w.map.type[cellOfPos(w.posX[t], w.posY[t])];
       // Caught in the open by a machine gun, they go to ground.
-      if (kind.gunner && under !== T_RUBBLE && !isCover(under)) w.pinned[t] = w.tick + PIN_TICKS;
+      if (kind.gunner && !LARGE && under !== T_RUBBLE && !isCover(under)) {
+        w.pinned[t] = w.tick + PIN_TICKS;
+      }
       if (under === T_RUBBLE) {
         // A ruin halves what reaches the men in it; a ruin dug in is a strongpoint.
         const ruin = w.map.structAt[cellOfPos(w.posX[t], w.posY[t])];
@@ -3429,6 +3486,13 @@ function steer(w: World): void {
     let vx = 0;
     let vy = 0;
     let busy = false;
+    if (LARGE && broken(w, i)) {
+      // Out of there: orders wait until it has rallied.
+      flight(w, i, cls, s);
+      w.velX[i] = run.vx;
+      w.velY[i] = run.vy;
+      continue;
+    }
     if ((flags & FLAG_SIEGE) !== 0) {
       // Close enough to shell the structure and able to see it: stop here.
       const st = w.orderStruct[i];

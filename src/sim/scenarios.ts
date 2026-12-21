@@ -4,6 +4,8 @@ import { clampInt, fx } from './fixed';
 import { CELL_SHIFT, MAP_CELLS, type GameMap } from './map';
 import {
   KIND_AD,
+  KIND_ENGINEER,
+  KIND_MORTAR,
   KIND_ARTILLERY,
   KIND_ATGM,
   KIND_DRONE,
@@ -15,6 +17,7 @@ import {
   KIND_TANK,
   KIND_TRUCK,
 } from './units';
+import { LARGE } from './size';
 import { MAP_SIZE, MAX_TEAMS } from './world';
 
 /** Opening commands for the roaming test: `total` wandering units split across three teams. */
@@ -184,6 +187,19 @@ export function skirmishCommands(map: GameMap, armies = 2): Command[] {
         radius: fx(1),
         wander: false,
       });
+    if (LARGE) {
+      // A battalion on the march: enough to have two or three things going from the first
+      // minute, armour included.
+      add(KIND_TRUCK, 10, 0, 26);
+      add(KIND_INFANTRY, 24, 60, 0);
+      add(KIND_ATGM, 4, 48, -26);
+      add(KIND_MORTAR, 4, 36, -34);
+      add(KIND_ENGINEER, 2, 30, 34);
+      add(KIND_IFV, 8, 62, 30);
+      add(KIND_TANK, 4, 78, 12);
+      add(KIND_RECON, 4, 84, -24);
+      continue;
+    }
     add(KIND_TRUCK, 6, 0, 24);
     add(KIND_INFANTRY, 12, 34, 0);
     add(KIND_IFV, 4, 34, 22);
