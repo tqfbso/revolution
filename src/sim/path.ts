@@ -2,6 +2,7 @@
 // cell its travel cost to the goal; any number of units then find their way by stepping to
 // the cheapest neighbouring cell. Cost of a field is independent of how many units use it,
 // which is what makes thousand-unit orders affordable.
+import { ROW_SHIFT } from './size';
 import { CELL_COUNT, CELL_SHIFT, MAP_CELLS, type GameMap } from './map';
 
 /** Cell offset of each of the eight directions. */
@@ -124,7 +125,7 @@ export function growField(
       const c = entryCell[e];
       if (dist[c] !== d) continue;
       const x = c & (W - 1);
-      const y = c >> 8;
+      const y = c >> ROW_SHIFT;
       // Away from the edge of the map no neighbour needs a bounds check.
       const inside = x > 0 && y > 0 && x < W - 1 && y < W - 1;
       for (let k = 0; k < 8; k++) {
@@ -176,7 +177,7 @@ export function flowDirection(
 ): number {
   const cost = map.cost[layer];
   const x = cell & (W - 1);
-  const y = cell >> 8;
+  const y = cell >> ROW_SHIFT;
   let best = dist[cell];
   let dir = -1;
   for (let k = 0; k < 8; k++) {

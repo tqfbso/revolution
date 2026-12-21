@@ -11,7 +11,9 @@ import {
   generateMap,
   type GameMap,
 } from './map';
+import { FP_SHIFT } from './fixed';
 import { seedRng } from './rng';
+import { ROW_SHIFT } from './size';
 import { SCAR_CELLS } from './scars';
 import { CIV_FLEEING, DANGER_DIM, MAX_CIVILIANS, placeCivilians } from './civilians';
 
@@ -246,15 +248,17 @@ export const EV_SECTION = 40;
 export const MAX_FLARES = 16;
 export const EV_CAMERA_LOST = 20; // a = camera slot, b = team: pulled down by the enemy
 
-/** A map position squeezed into one event integer, to 1/64 of a unit. */
+/** A map position squeezed into one event integer: to 1/64 of a unit (1/32 on large ground). */
+const POINT_SHIFT = ROW_SHIFT - 4;
+const POINT_UNIT = 1 << (FP_SHIFT - POINT_SHIFT);
 export function packPoint(x: number, y: number): number {
-  return (x >> 4) | ((y >> 4) << 16) | 0;
+  return (x >> POINT_SHIFT) | ((y >> POINT_SHIFT) << 16) | 0;
 }
 export function unpackX(p: number): number {
-  return (p & 0xffff) / 64;
+  return (p & 0xffff) / POINT_UNIT;
 }
 export function unpackY(p: number): number {
-  return (p >>> 16) / 64;
+  return (p >>> 16) / POINT_UNIT;
 }
 
 /**

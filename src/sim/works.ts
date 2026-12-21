@@ -1,6 +1,7 @@
 // Field works: what an army builds on the ground to hold it. One cell each. Walls and gates
 // stop everyone (a gate lets its owner through), wire stops men, obstacles stop vehicles,
 // trenches and sandbags are cover for infantry. See decisions 052 to 056.
+import { ROW_SHIFT } from './size';
 import { ON_OTHER, book } from './spend';
 import { FACTION_REBEL, kindOf } from './factions';
 import {
@@ -249,7 +250,7 @@ export function canFortify(map: GameMap, kind: number, cell: number): boolean {
   if (!Number.isInteger(cell) || cell < 0 || cell >= CELL_COUNT) return false;
   if (!Number.isInteger(kind) || kind <= 0 || kind >= WORK_COUNT) return false;
   const x = cell & (MAP_CELLS - 1);
-  const y = cell >> 8;
+  const y = cell >> ROW_SHIFT;
   if (x < 2 || y < 2 || x >= MAP_CELLS - 2 || y >= MAP_CELLS - 2) return false;
   const t = map.type[cell];
   if (t !== T_OPEN && !(t === T_FORD && WORKS[kind].ford)) return false;
@@ -381,7 +382,7 @@ export function blastWorks(w: World, x: number, y: number, siege: number, radius
 function startWork(w: World, i: number, cell: number): void {
   w.job[i] = JOB_WORK;
   w.jobCell[i] = cell;
-  sendTo(w, i, centre(cell & (MAP_CELLS - 1)), centre(cell >> 8));
+  sendTo(w, i, centre(cell & (MAP_CELLS - 1)), centre(cell >> ROW_SHIFT));
 }
 
 /** The nearest unfinished work of `team` within NEXT_REACH of (x, y), or -1. */
@@ -392,7 +393,7 @@ function nextSite(w: World, team: number, x: number, y: number): number {
     const c = w.workCells[k];
     if (w.wTeam[c] !== team || workStands(w, c)) continue;
     const dx = centre(c & (MAP_CELLS - 1)) - x;
-    const dy = centre(c >> 8) - y;
+    const dy = centre(c >> ROW_SHIFT) - y;
     // Prefer a work nobody is on yet: a crew spreads out along a line.
     const d = dx * dx + dy * dy + (crew[c] > 0 ? fx(12) * fx(12) : 0);
     if (d < bestD || (d === bestD && c < best)) {
@@ -476,7 +477,7 @@ export function applyWorkCommand(w: World, cmd: Command): boolean {
       const cell = cellOfPos(x, y);
       if (!workStands(w, cell)) return true;
       const gx = centre(cell & (MAP_CELLS - 1));
-      const gy = centre(cell >> 8);
+      const gy = centre(cell >> ROW_SHIFT);
       const units = validUnits(w, cmd.units).filter(
         (id) => w.team[id] !== w.wTeam[cell] && canBreach(kindOf(w, id), w.wKind[cell]),
       );
@@ -507,7 +508,7 @@ export function applyWorkCommand(w: World, cmd: Command): boolean {
       for (let head = 0; head < cells.length && cells.length < want; head++) {
         const c = cells[head];
         const cx = c & (MAP_CELLS - 1);
-        const cy = c >> 8;
+        const cy = c >> ROW_SHIFT;
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
             const nx = cx + dx;
@@ -529,7 +530,7 @@ export function applyWorkCommand(w: World, cmd: Command): boolean {
         const id = units[k];
         const c = cells[(k >> 1) % cells.length];
         w.targetX[id] = centre(c & (MAP_CELLS - 1)) + ((k & 1) === 0 ? -fx(0.95) : fx(0.95));
-        w.targetY[id] = centre(c >> 8);
+        w.targetY[id] = centre(c >> ROW_SHIFT);
         w.flags[id] |= FLAG_HOLD;
       }
       return true;
@@ -569,7 +570,7 @@ export function updateWorks(w: World): void {
       startWork(w, i, c);
     }
     const dx = centre(c & (MAP_CELLS - 1)) - x;
-    const dy = centre(c >> 8) - y;
+    const dy = centre(c >> ROW_SHIFT) - y;
     if (dx * dx + dy * dy > WORK_REACH * WORK_REACH) {
       if ((w.tick + i) % TICK_RATE === 0 && (w.flags[i] & FLAG_MOVING) === 0) startWork(w, i, c);
       continue;

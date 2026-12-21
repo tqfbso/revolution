@@ -1,3 +1,4 @@
+import { ROW_SHIFT } from './size';
 import { ON_OTHER, book } from './spend';
 import { FACTIONS, FACTION_COUNT, SIGHT_SQ, kindFor, kindOf } from './factions';
 import { amongFolk, isRebel, townPace, updateRebels } from './rebels';
@@ -108,6 +109,7 @@ import {
   layerOf,
   S_BRIDGE,
   S_BUILDING,
+  OPEN_COST,
   T_BRIDGE,
   T_BUILDING,
   T_FOREST,
@@ -535,7 +537,7 @@ export function step(w: World, commands: readonly Command[]): void {
         if (map.cost[layer][c] !== 0) continue;
         const to = map.snap[layer][c];
         w.posX[i] = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-        w.posY[i] = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+        w.posY[i] = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
       }
     }
   }
@@ -995,7 +997,7 @@ function unload(w: World, c: number, follow: boolean): void {
     if (cost[cell] === 0) {
       const to = map.snap[layer][cell];
       x = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-      y = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+      y = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
     }
     w.posX[j] = x;
     w.posY[j] = y;
@@ -1356,7 +1358,7 @@ function leaveBuilding(w: World, i: number): void {
   const layer = layerOf(w.team[i], KIND_CLASS[w.kind[i]]);
   const to = w.map.snap[layer][cellOfPos(w.posX[i], w.posY[i])];
   w.posX[i] = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-  w.posY[i] = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+  w.posY[i] = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
 }
 
 /** Carry out garrison orders that have arrived and drop orders whose structure is gone. */
@@ -1592,7 +1594,7 @@ function routeUnits(w: World, units: readonly number[], gx: number, gy: number):
     if (map.cost[cls][cell] === 0) {
       const to = map.snap[cls][cell];
       tx = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-      ty = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+      ty = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
     }
     w.targetX[id] = tx;
     w.targetY[id] = ty;
@@ -1677,15 +1679,15 @@ function routeGoal(map: GameMap, cls: number, goal: number): number {
   const snap = map.snap[cls];
   const own = snap[goal];
   const gx = goal & (MAP_CELLS - 1);
-  const gy = goal >> 8;
+  const gy = goal >> ROW_SHIFT;
   const mx = ((gx >> ROUTE_BLOCK_SHIFT) << ROUTE_BLOCK_SHIFT) + (ROUTE_BLOCK >> 1);
   const my = ((gy >> ROUTE_BLOCK_SHIFT) << ROUTE_BLOCK_SHIFT) + (ROUTE_BLOCK >> 1);
   const mid = snap[my * MAP_CELLS + mx];
   if (mid === own) return own;
   const ox = own & (MAP_CELLS - 1);
-  const oy = own >> 8;
+  const oy = own >> ROW_SHIFT;
   const bx = mid & (MAP_CELLS - 1);
-  const by = mid >> 8;
+  const by = mid >> ROW_SHIFT;
   if (Math.abs(bx - ox) > ROUTE_BLOCK || Math.abs(by - oy) > ROUTE_BLOCK) return own;
   const half = CELL_FX >> 1;
   return clearLine(
@@ -1816,7 +1818,7 @@ export function spawnUnit(w: World, kindId: number, teamId: number, x: number, y
       cellOfPos(clampInt(x, 0, POS_MAX), clampInt(y, 0, POS_MAX))
     ];
   w.posX[id] = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-  w.posY[id] = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+  w.posY[id] = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
   initUnit(w, id, kindId, teamId);
   return id;
 }
@@ -1858,7 +1860,7 @@ function siegeReach(kind: UnitKind): number {
 function reachesWork(w: World, i: number, cell: number): boolean {
   const map = w.map;
   const cx = ((cell & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-  const cy = ((cell >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+  const cy = ((cell >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
   const dx = cx - w.posX[i];
   const dy = cy - w.posY[i];
   const reach = siegeReach(kindOf(w, i));
@@ -1906,7 +1908,7 @@ function spawn(w: World, cmd: SpawnCommand): void {
       // Not ground this unit can stand on: use the nearest cell that is.
       const to = map.snap[cls][cell];
       w.posX[id] = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (w.posX[id] & (CELL_FX - 1));
-      w.posY[id] = ((to >> 8) << CELL_SHIFT) + (w.posY[id] & (CELL_FX - 1));
+      w.posY[id] = ((to >> ROW_SHIFT) << CELL_SHIFT) + (w.posY[id] & (CELL_FX - 1));
     }
     initUnit(w, id, kindId, teamId);
     w.group[id] = group;
@@ -2831,7 +2833,7 @@ function updateBombs(w: World): void {
     }
     if (!set) continue;
     const x = ((cell & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-    const y = ((cell >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+    const y = ((cell >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
     removeWork(w, cell, false);
     w.events.push(EV_IMPACT, packPoint(x, y), 0);
     civiliansShelled(w, x, y, BOMB_RADIUS, team);
@@ -3624,7 +3626,7 @@ function steer(w: World): void {
                 w.stance[i] === STANCE_FREE
               ) {
                 w.aimX[i] = ((next & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-                w.aimY[i] = ((next >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+                w.aimY[i] = ((next >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
                 w.flags[i] = flags | FLAG_BREACH;
               } else {
                 vx = 0;
@@ -3639,7 +3641,7 @@ function steer(w: World): void {
         }
       }
     }
-    if (map.cost[cls][cell] > 1) {
+    if (map.cost[cls][cell] > OPEN_COST) {
       // Slow ground (infantry in forest).
       vx = Math.trunc(vx / 2);
       vy = Math.trunc(vy / 2);

@@ -20,6 +20,7 @@ import * as THREE from 'three/webgpu';
 import { CMD_AIRSTRIKE, CMD_ASSIGN, CMD_PARADROP, CMD_SPAWN, type Command } from './sim/commands';
 import { fx } from './sim/fixed';
 import { generateMap, MAX_TEAMS } from './sim/map';
+import { LARGE, LARGE_MAPS, LARGE_WORKER } from './sim/size';
 import { MAP_SIZE, M_FOCUS, M_NONE, TICK_RATE } from './sim/world';
 import { ALERT_NOTE, Alerts } from './client/alerts';
 import { SAY_NORMAL, SAY_URGENT } from './client/voice';
@@ -130,6 +131,14 @@ async function start(): Promise<void> {
   // that needs to know the map, the armies or the players reads it from here, and the sim
   // is built from the same object.
   const match = coop ? coop.match : matchFromParams(params);
+  // A host's battle on the other size of ground than this page was loaded for: load it again
+  // with the map in the address (see src/sim/size.ts), and join the same way.
+  if (LARGE_MAPS.includes(match.map) !== LARGE) {
+    const again = new URLSearchParams(location.search);
+    again.set('map', match.map);
+    location.search = again.toString();
+    return;
+  }
   const seat = coop ? coop.seat : 0;
   // Versus (decision 114): red against blue, each seeing only its own side.
   const versus = isVersus(match);
@@ -294,6 +303,8 @@ async function start(): Promise<void> {
 
   const worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), {
     type: 'module',
+    // The worker reads how large the ground is from its name (src/sim/size.ts).
+    name: LARGE ? LARGE_WORKER : 'sim',
   });
   const post = (msg: ToWorker) => worker.postMessage(msg);
   // Pause (Space): the sim stands still; orders wait and all start when play resumes.

@@ -15,7 +15,7 @@ import {
   CMD_UNLOAD,
   type Command,
 } from '../sim/commands';
-import { S_BUILDING } from '../sim/map';
+import { MAP_CELLS, S_BUILDING } from '../sim/map';
 import { KINDS } from '../sim/units';
 import type { CommandCard } from './card';
 import type { StructureView } from './structures';
@@ -561,8 +561,8 @@ export class Input {
       const u = this.units;
       const cover = work.kind === WORK_TRENCH || work.kind === WORK_SANDBAG;
       const foot = ids.filter((id) => KINDS[u.kindOf(id)].garrison);
-      const gx = fx((work.cell % 256) * 4 + 2);
-      const gy = fx(Math.floor(work.cell / 256) * 4 + 2);
+      const gx = fx((work.cell % MAP_CELLS) * 4 + 2);
+      const gy = fx(Math.floor(work.cell / MAP_CELLS) * 4 + 2);
       if (cover && foot.length > 0 && !shell) {
         this.send({ type: CMD_OCCUPY, units: foot, x: gx, y: gy });
         const rest = ids.filter((id) => !foot.includes(id));

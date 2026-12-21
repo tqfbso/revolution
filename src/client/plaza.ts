@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Terrain } from './terrain';
-import { T_WATER } from '../sim/map';
+import { MAP_CELLS, T_WATER } from '../sim/map';
 
 // Local paving, weathered lane markings and inlaid stone plaza. One shared map for all fronts.
 function paving() {
@@ -105,7 +105,7 @@ export function plaza(terrain: Terrain, scene: THREE.Scene, route: number[]) {
       pos.setXYZ(
         j,
         a,
-        terrain.heightAt(a, b) + (map.type[(b >> 2) * 256 + (a >> 2)] === T_WATER ? -1 : 0.055),
+        terrain.heightAt(a, b) + (map.type[(b >> 2) * MAP_CELLS + (a >> 2)] === T_WATER ? -1 : 0.055),
         b,
       );
     }

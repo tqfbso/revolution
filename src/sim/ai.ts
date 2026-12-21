@@ -11,6 +11,7 @@
 //   production what to build next, from the army it wants and the enemy it has seen
 //   military   town garrisons, scouts, a reserve that answers alarms, and a field army
 //              that picks an objective, picks the crossing to reach it by, and assaults
+import { ROW_SHIFT } from './size';
 import { FACTIONS, FACTION_REBEL, kindOf, pointsOf } from './factions';
 import { hungryPoints } from './logistics';
 import { AIR_STICK, AIR_SWARM, STRIKE_READY, strikeOf, strikeStatus } from './air';
@@ -1949,7 +1950,9 @@ function roadBombs(ai: Ai, w: World, out: Command[], free: number[], purse: numb
   for (let n = 0; n < want * 4 && cells.length < want; n++) {
     const c = roads[nextInt(ai.rng, roads.length)];
     // Not two side by side: one vehicle would set off both.
-    if (cells.every((o) => Math.abs((o & 255) - (c & 255)) + Math.abs((o >> 8) - (c >> 8)) > 3))
+    if (cells.every((o) => Math.abs((o & (MAP_CELLS - 1)) - (c & (MAP_CELLS - 1))) +
+          Math.abs((o >> ROW_SHIFT) - (c >> ROW_SHIFT)) >
+        3))
       cells.push(c);
   }
   // Whichever idle squad is nearest the town.

@@ -1,0 +1,39 @@
+// How large the battlefield of this game is (Heartland). Every table of the simulation is
+// sized by the map when its module loads, and a page or a worker only ever plays one battle
+// (the menu loads the page again), so the size is settled once, here, before anything else:
+// the small ground of the first Revolution (1,024 units) or the large one (2,048 units,
+// four times the area) of the maps in LARGE_MAPS.
+//
+// It is read from where the code runs: the address of the page, the name the page gave its
+// worker, or, in tests and tools, a flag set before the simulation is imported.
+
+/** Maps played on the large ground. */
+export const LARGE_MAPS: readonly string[] = ['heartland'];
+/** The map played when an address names none. */
+export const DEFAULT_MAP = 'heartland';
+/** What the page calls a worker that is to simulate the large ground. */
+export const LARGE_WORKER = 'sim-large';
+
+interface Where {
+  __largeGround?: boolean;
+  name?: unknown;
+  document?: unknown;
+  location?: { search?: string };
+}
+
+function readLarge(): boolean {
+  const here = globalThis as Where;
+  if (typeof here.__largeGround === 'boolean') return here.__largeGround;
+  if (here.document !== undefined) {
+    const params = new URLSearchParams(here.location?.search ?? '');
+    // The operations of the campaign are fought on the maps of the first game.
+    if (params.has('chapter')) return false;
+    return LARGE_MAPS.includes(params.get('map') ?? DEFAULT_MAP);
+  }
+  return here.name === LARGE_WORKER;
+}
+
+/** True on the large ground: a real place at true scale, and fighting to match it. */
+export const LARGE = readLarge();
+/** Cells along a side of the map, as a power of two: a cell is `y << ROW_SHIFT | x`. */
+export const ROW_SHIFT = LARGE ? 9 : 8;

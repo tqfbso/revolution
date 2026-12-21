@@ -35,6 +35,7 @@ import {
 import {
   CLASS_AIR,
   CLASS_FOOT,
+  MAP_CELLS,
   T_BRIDGE,
   T_FORD,
   T_RUBBLE,
@@ -1296,8 +1297,8 @@ export class UnitView {
         if (KINDS[this.kind[a]].engineer) this.sound?.at(SND_IMPACT, ax, az, this.fog.sees(ax, az));
         else this.report(a);
         if (this.lodOf[a] === LOD_HIDDEN) continue;
-        const px = ((b % 256) + 0.5) * 4;
-        const pz = (Math.floor(b / 256) + 0.5) * 4;
+        const px = ((b % MAP_CELLS) + 0.5) * 4;
+        const pz = (Math.floor(b / MAP_CELLS) + 0.5) * 4;
         const py = this.terrain.heightAt(px, pz) + 1;
         fx.thin = this.lodOf[a] >= 2 ? 1 : 0;
         if (KINDS[this.kind[a]].engineer) fx.shellImpact(px, py - 0.8, pz);
@@ -1337,9 +1338,9 @@ export class UnitView {
         if (foot && KINDS[this.kind[a]].gunner) {
           // The squad's machine gun: men caught in the open go to ground.
           const map = this.terrain.map;
-          const cx = Math.min(255, Math.max(0, this.curr[2 * b] >> 2));
-          const cy = Math.min(255, Math.max(0, this.curr[2 * b + 1] >> 2));
-          const t = map.type[cy * 256 + cx];
+          const cx = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * b] >> 2));
+          const cy = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * b + 1] >> 2));
+          const t = map.type[cy * MAP_CELLS + cx];
           if (t !== T_RUBBLE && t !== T_TRENCH && t !== T_SANDBAG) {
             this.pinnedUntil[b] = seconds + PIN_TICKS / 20;
           }
@@ -1433,9 +1434,9 @@ export class UnitView {
   insideOf(id: number): number {
     if ((this.info[id] & INFO_INSIDE) === 0) return -1;
     const map = this.terrain.map;
-    const cx = Math.min(255, Math.max(0, this.curr[2 * id] >> 2));
-    const cy = Math.min(255, Math.max(0, this.curr[2 * id + 1] >> 2));
-    return map.structAt[cy * 256 + cx];
+    const cx = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * id] >> 2));
+    const cy = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * id + 1] >> 2));
+    return map.structAt[cy * MAP_CELLS + cx];
   }
 
   kindOf(id: number): number {
@@ -1948,9 +1949,9 @@ export class UnitView {
           if (this.moving[i] === 1) {
             walkers++;
             if (Math.random() < dt * dustRate) {
-              const ci = Math.min(255, Math.max(0, x >> 2));
-              const cj = Math.min(255, Math.max(0, z >> 2));
-              const c = cj * 256 + ci;
+              const ci = Math.min(MAP_CELLS - 1, Math.max(0, x >> 2));
+              const cj = Math.min(MAP_CELLS - 1, Math.max(0, z >> 2));
+              const c = cj * MAP_CELLS + ci;
               const ground = tmap.type[c];
               if (ground !== T_WATER && ground !== T_FORD && ground !== T_BRIDGE) {
                 fx.thin = 0;

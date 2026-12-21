@@ -6,6 +6,7 @@
 // near, then runs for the nearest edge of the map and is gone. On the way a round that
 // passes close, a shell that lands near, or a shell on the house it has not yet left can
 // kill it. No gore: the client lets it fall and fades it out. The army that fired pays.
+import { ROW_SHIFT } from './size';
 import { kindOf } from './factions';
 import { clampInt, fx, isqrt } from './fixed';
 import {
@@ -160,7 +161,7 @@ function leave(w: World, k: number): void {
   let c = (w.civY[k] >> CELL_SHIFT) * MAP_CELLS + (w.civX[k] >> CELL_SHIFT);
   if (map.cost[FOOT_LAYER][c] === 0) c = map.snap[FOOT_LAYER][c];
   w.civX[k] = ((c & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-  w.civY[k] = ((c >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+  w.civY[k] = ((c >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
   w.civState[k] = CIV_FLEEING;
 }
 
@@ -241,7 +242,7 @@ export function updateCivilians(w: World): void {
     for (let d = 0; d < 8; d++) {
       const to = c + DIR_CELL[d];
       const tx = to & (MAP_CELLS - 1);
-      const ty = to >> 8;
+      const ty = to >> ROW_SHIFT;
       if (to < 0 || ty >= MAP_CELLS || tx - cx > 1 || cx - tx > 1) continue;
       // Never across the corner of a wall.
       if ((d & 1) !== 0 && (hard[cy * MAP_CELLS + tx] === 0 || hard[ty * MAP_CELLS + cx] === 0))
@@ -257,7 +258,7 @@ export function updateCivilians(w: World): void {
     // Each keeps a little to one side of the middle of the street, so a crowd is a crowd.
     const gx =
       ((c & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1) + (((k * 37) % 9) - 4) * fx(0.3);
-    const gy = ((c >> 8) << CELL_SHIFT) + (CELL_FX >> 1) + (((k * 53) % 9) - 4) * fx(0.3);
+    const gy = ((c >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1) + (((k * 53) % 9) - 4) * fx(0.3);
     const dx = gx - x;
     const dy = gy - y;
     const d = isqrt(dx * dx + dy * dy);
