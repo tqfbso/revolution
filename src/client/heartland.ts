@@ -335,7 +335,15 @@ export class HeartlandLand {
     }
     for (const p of HV_PITCHES) {
       const clay = hash(p[0], p[1], 3) < 0.4 && p.length <= 10;
-      this.paint(p, 0, 0.25, clay ? 0x96624a : 0x587040, 0.9, clay ? G_HARD : G_MOWN, 0);
+      this.paint(
+        p,
+        0,
+        0.25,
+        clay ? 0x83695a : 0x587040,
+        clay ? 0.75 : 0.9,
+        clay ? G_HARD : G_MOWN,
+        0,
+      );
     }
   }
 
