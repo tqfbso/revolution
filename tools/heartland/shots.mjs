@@ -33,7 +33,7 @@ await page.waitForFunction(
 console.log('started after', ((Date.now() - from) / 1000).toFixed(1), 's');
 await page.addStyleTag({
   content: process.env.BARE
-    ? 'body > *:not(#game):not(canvas){display:none!important}'
+    ? 'body > *:not(#game):not(canvas), #minimap{display:none!important}'
     : '#paused{display:none!important}',
 });
 await page.waitForTimeout(1000 * Number(process.env.WAIT ?? 4));

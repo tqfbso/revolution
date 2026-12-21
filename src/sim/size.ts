@@ -17,6 +17,9 @@ export const DEFAULT_MAP = HEARTLAND ? 'heartland' : 'city';
 /** What the page calls a worker that is to simulate the large ground. */
 export const LARGE_WORKER = 'sim-large';
 
+/** Metres to the unit of the map, for whatever is read out to the player. */
+export const metres = (units: number): number => Math.round(units * (LARGE ? 2 : 1));
+
 interface Where {
   __largeGround?: boolean;
   name?: unknown;

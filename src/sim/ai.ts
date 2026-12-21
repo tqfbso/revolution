@@ -12,6 +12,7 @@
 //   military   town garrisons, scouts, a reserve that answers alarms, and a field army
 //              that picks an objective, picks the crossing to reach it by, and assaults
 import { LARGE, ROW_SHIFT } from './size';
+import { holder } from './hold';
 import { FACTIONS, FACTION_REBEL, kindOf, pointsOf } from './factions';
 import { hungryPoints } from './logistics';
 import { AIR_STICK, AIR_SWARM, STRIKE_READY, strikeOf, strikeStatus } from './air';
@@ -699,21 +700,23 @@ export function tuningFor(level: AiLevel, humans: number): Tuning {
 function forLargeGround(t: Tuning): Tuning {
   return {
     ...t,
-    trucks: Math.trunc((t.trucks * 3) / 2),
+    trucks: Math.trunc((t.trucks * 5) / 4),
     factories: t.factories + 1,
-    size: Math.min(POP_MAX, 2 * t.size),
-    queue: t.queue + 1,
+    size: Math.min(POP_MAX, Math.trunc((t.size * 3) / 2)),
+    queue: t.queue,
     garrison: t.garrison + 1,
-    slow: Math.max(1, t.slow - 1),
-    firstAttack: Math.trunc((t.firstAttack * 6) / 10),
-    minArmy: Math.trunc((t.minArmy * 13) / 10),
-    probes: t.probes === 0 ? 0 : t.probes + 1,
-    probeFrom: Math.trunc(t.probeFrom / 2),
+    firstAttack: Math.trunc((t.firstAttack * 3) / 10),
+    minArmy: t.minArmy >> 1,
+    ratio: Math.trunc((t.ratio * 8) / 10),
+    reach: t.reach + 2,
+    probes: t.probes === 0 ? 0 : t.probes + 2,
+    probeFrom: Math.trunc(t.probeFrom / 3),
+    probeEvery: Math.trunc((t.probeEvery * 6) / 10),
     probeSize: t.probeSize + 3,
     raidParty: t.raidParty + 2,
     eyes: t.eyes + 1,
     drones: t.drones === 0 ? 0 : t.drones + 1,
-    rest: Math.trunc((t.rest * 6) / 10),
+    rest: Math.trunc((t.rest * 35) / 100),
   };
 }
 
@@ -811,6 +814,7 @@ export function aiThink(ai: Ai, w: World, out: Command[]): void {
   if (w.sHp[ai.hq] <= 0 || w.sTeam[ai.hq] !== ai.team) return;
   const period = ai.tune.period;
   const phase = (w.tick + 3 * ai.team) % period;
+  if (LARGE && w.tick % MINUTE === 0 && w.tick >= PRESS_FROM) pressOn(ai, w);
   if (phase === 0) {
     perceive(ai, w);
     economy(ai, w, out);
@@ -820,6 +824,27 @@ export function aiThink(ai: Ai, w: World, out: Command[]): void {
     perceive(ai, w);
     military(ai, w, out);
   }
+}
+
+/** Large ground: from here on a commander takes more and more of a chance each minute. */
+const PRESS_FROM = 14 * MINUTE;
+
+/**
+ * Both armies are as big as they will get, and waiting makes nobody stronger: it attacks at
+ * poorer odds, stays in the fight longer and rests less. With the enemy holding most of the
+ * country (see hold.ts) it has no time left at all.
+ */
+function pressOn(ai: Ai, w: World): void {
+  const t = ai.tune;
+  const last = holder(w) === ai.enemy;
+  ai.tune = {
+    ...t,
+    ratio: Math.max(110, t.ratio - (last ? 40 : 6)),
+    breakOff: Math.max(30, t.breakOff - 1),
+    odds: Math.min(26, t.odds + (w.tick % (3 * MINUTE) === 0 ? 1 : 0)),
+    rest: Math.trunc((t.rest * (last ? 50 : 95)) / 100),
+    sulk: Math.trunc((t.sulk * (last ? 50 : 95)) / 100),
+  };
 }
 
 // ---------------------------------------------------------------- geography

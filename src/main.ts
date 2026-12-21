@@ -21,6 +21,8 @@ import { CMD_AIRSTRIKE, CMD_ASSIGN, CMD_PARADROP, CMD_SPAWN, type Command } from
 import { fx } from './sim/fixed';
 import { generateMap, MAX_TEAMS } from './sim/map';
 import { LARGE, LARGE_MAPS, LARGE_WORKER } from './sim/size';
+import { HOLD_SECONDS, holdFlags } from './sim/hold';
+import { UPKEEP_FREE, UPKEEP_HEAVY } from './sim/logistics';
 import { MAP_SIZE, M_FOCUS, M_NONE, TICK_RATE } from './sim/world';
 import { ALERT_NOTE, Alerts } from './client/alerts';
 import { SAY_NORMAL, SAY_URGENT } from './client/voice';
@@ -29,7 +31,7 @@ import { Civilians } from './client/civilians';
 import { Debrief } from './client/debrief';
 import { CIVILIAN_SUPPLIES } from './sim/civilians';
 import { RtsCamera } from './client/camera';
-import { CommandCard } from './client/card';
+import { CommandCard, SUPPLY_M } from './client/card';
 import { Governor, ratioFor, type Levers } from './client/governor';
 import { PerfTest } from './client/perftest';
 import { makePost } from './client/post';
@@ -400,6 +402,7 @@ async function start(): Promise<void> {
     }
   }
   let ended = false;
+  let holdNow: Snapshot['hold'] | null = null;
   worker.onmessage = (e: MessageEvent<Snapshot>) => {
     seenTick = e.data.tick;
     structures.applySnapshot(e.data, performance.now() / 1000);
@@ -410,6 +413,14 @@ async function start(): Promise<void> {
     units.applySnapshot(e.data, performance.now());
     card.applySnapshot(e.data);
     updateRace?.record(e.data);
+    const kept = e.data.hold;
+    holdNow = kept && kept.seconds > 0 ? kept : null;
+    if (kept && kept.winner >= 0 && !ended && debrief) {
+      debrief.result =
+        kept.winner === myTeam
+          ? 'You held most of the country, and the other side asked for terms.'
+          : 'The enemy held most of the country for too long.';
+    }
     const race = e.data.race;
     if (race && race.winner >= 0 && !ended && debrief) {
       debrief.result =
@@ -834,6 +845,11 @@ async function start(): Promise<void> {
       html +=
         `<span title="Each flag you hold pays ${TOWN_INCOME} credits a second${rebel ? `. A town of yours with people still at home sends a band of volunteers every ${VOLUNTEER_TICKS / 20} seconds` : ''}">Flags <b>${held}</b> of ${map.townCount}</span>` +
         `<span class="flags">${squares}</span>`;
+      if (holdNow) {
+        const left = HOLD_SECONDS - holdNow.seconds;
+        const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        html += `<span style="color:${TEAM_CSS[holdNow.team]}" title="Whoever holds ${holdFlags(map.townCount)} flags for ${HOLD_SECONDS / 60} minutes has won. Below that the clock runs back">${holdNow.team === me ? 'Victory' : 'Defeat'} in <b>${clock}</b></span>`;
+      }
       if (taking.length > 0) html += tickHtml('taking', taking.join(' · '));
     }
     if (civilians.total > 0) {
@@ -1009,6 +1025,21 @@ async function start(): Promise<void> {
     });
   }
   const helpEl = document.getElementById('help');
+  if (LARGE && helpEl) {
+    const supplyHelp = document.getElementById('help-supply');
+    if (supplyHelp)
+      supplyHelp.innerHTML =
+        'The top bar shows <b>Net</b>: supplies a minute coming in (trucks and flags) less upkeep. ' +
+        `Troops are in supply within ${SUPPLY_M[0]} m of a depot or HQ, a little past a town you hold, and within ${SUPPLY_M[1]} m of a truck that is itself within ${SUPPLY_M[2]} m of one of those. Beyond it they have two minutes of rations, then fire at half rate and vehicles crawl. In supply and out of the fight, troops mend. ` +
+        `Every army point above ${UPKEEP_FREE} costs upkeep, and above ${UPKEEP_HEAVY} three times as much.`;
+    const first = document.createElement('details');
+    first.open = true;
+    first.innerHTML =
+      '<summary>How a battle here is won</summary>' +
+      `<p>Hold ${holdFlags(map.townCount)} of the ${map.townCount} flags for ${HOLD_SECONDS / 60} minutes, or take the enemy headquarters. The enemy can win the same way.</p>` +
+      '<p>Weapons reach as far as the ground lets them see: open fields kill, so use the woods, the banks and the houses. Fire does most from close by. Men under fire go to ground (<b>pinned</b>: slow and shooting badly), and with too much of it they <b>break</b> and run back until they rally. So pin them with machine guns, mortars and shells, then send someone round the side. Smoke hides a crossing.</p>';
+    helpEl.querySelector('details')?.before(first);
+  }
   const toggleHelp = () => {
     if (helpEl) helpEl.style.display = helpEl.style.display === 'block' ? 'none' : 'block';
   };

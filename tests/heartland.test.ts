@@ -10,6 +10,7 @@ import { play } from '../tools/golden';
 import { CMD_SPAWN, type Command } from '../src/sim/commands';
 import { fx } from '../src/sim/fixed';
 import { HL_BRIDGES } from '../src/sim/heartland-data';
+import { HOLD_SECONDS, Hold, holdFlags } from '../src/sim/hold';
 import {
   CLASS_FOOT,
   CLASS_VEHICLE,
@@ -26,7 +27,7 @@ import { falloff } from '../src/sim/nerve';
 import { step } from '../src/sim/sim';
 import { LARGE } from '../src/sim/size';
 import { KIND_ATGM, KIND_INFANTRY, KIND_TANK } from '../src/sim/units';
-import { STATE_ALIVE, createWorld, hashWorld, type World } from '../src/sim/world';
+import { STATE_ALIVE, TICK_RATE, createWorld, hashWorld, type World } from '../src/sim/world';
 
 /** Every cell that can be walked or driven to from `from`. */
 function flood(cost: ArrayLike<number>, from: number): Uint8Array {
@@ -105,6 +106,34 @@ describe('the Heartland map', () => {
   });
 });
 
+describe('holding the country', () => {
+  it('seven flags of ten for long enough win it, and the clock runs back without them', () => {
+    const w = createWorld(3, generateMap(1, 'heartland'));
+    const hold = new Hold();
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t++) {
+        w.tick += TICK_RATE;
+        hold.advance(w);
+      }
+    };
+    expect(holdFlags(w.map.townCount)).toBe(7);
+    for (let t = 0; t < 6; t++) w.townOwner[t] = 1;
+    run(60);
+    expect(hold.seconds).toBe(0);
+    w.townOwner[6] = 1;
+    run(60);
+    expect([hold.team, hold.seconds]).toEqual([1, 60]);
+    w.townOwner[6] = 0;
+    run(20);
+    expect([hold.team, hold.seconds]).toEqual([1, 40]);
+    run(50);
+    expect([hold.team, hold.seconds]).toEqual([-1, 0]);
+    w.townOwner[6] = 1;
+    run(HOLD_SECONDS);
+    expect(hold.winner).toBe(1);
+  });
+});
+
 describe('fighting on the large ground', () => {
   const field = (cmds: Command[], ticks: number): World => {
     const w = createWorld(3, generateMap(1, 'heartland'));
@@ -159,6 +188,6 @@ describe('fighting on the large ground', () => {
     const { marks, alive } = play('heartland', 2, 3);
     expect(alive).toBeGreaterThan(250);
     // (Three minutes: the same game in tools/crossbrowser.mjs would need its own page.)
-    expect(marks).toEqual(['e73c149b', '4c4d2c9a', 'f4899fb7']);
+    expect(marks).toEqual(['5bc13a55', '603f751d', '7cd8600b']);
   });
 });

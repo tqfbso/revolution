@@ -1,4 +1,6 @@
 import { ControlRace } from '../sim/campaign';
+import { Hold } from '../sim/hold';
+import { LARGE } from '../sim/size';
 // Runs the deterministic simulation at a fixed tick rate, off the main thread, so rendering
 // never waits on game logic and game logic never waits on rendering.
 import { FELL_PANCAKE, FIRE_OUT, floorsAlight } from '../sim/collapse';
@@ -81,6 +83,8 @@ const MAX_CATCH_UP_TICKS = 4;
  * from the one description of it the page sends (src/sim/match.ts).
  */
 let race: ControlRace | undefined;
+/** The clock of whoever holds most of the flags (large ground only; see hold.ts). */
+let hold: Hold | undefined;
 let game: Game | null = null;
 /**
  * Co-op (client/net.ts). The host runs on its own clock like a game alone, and reports the
@@ -123,6 +127,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   if (msg.type === 'init') {
     game = createGame(msg.match);
     race = msg.chapter === undefined ? undefined : new ControlRace(msg.chapter);
+    hold = LARGE && msg.match.scenario === 'skirmish' ? new Hold() : undefined;
     worksSent = -1;
     felledSent = 0;
     seat = msg.seat;
@@ -184,6 +189,7 @@ function tick(g: Game, orders: Command[], quiet = false): number {
   race?.orders(g.world, orders);
   g.tick(orders);
   race?.advance(g.world);
+  hold?.advance(g.world);
   const w = g.world;
   if (!quiet && mode !== 'solo' && w.tick % HASH_EVERY === 0) hashes.push(w.tick, hashWorld(w));
   return performance.now() - t0;
@@ -431,6 +437,7 @@ function postSnapshot(w: World, simMs: number): void {
   w.events.length = 0;
   const snapshot: Snapshot = {
     race: race?.state,
+    hold: hold && { team: hold.team, seconds: hold.seconds, winner: hold.winner },
     type: 'snapshot',
     tick: w.tick,
     count: n,

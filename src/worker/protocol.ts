@@ -111,6 +111,8 @@ export const STRUCT_PANCAKE = 32;
 /** Simulation worker -> main thread, once per simulated tick batch. */
 export interface Snapshot {
   race?: import('../sim/campaign').FrontState;
+  /** Large ground: whose hold on the country is being timed, how long, and who won by it. */
+  hold?: { team: number; seconds: number; winner: number };
   type: 'snapshot';
   tick: number;
   count: number;

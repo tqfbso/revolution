@@ -129,7 +129,8 @@ export const BUILDINGS: readonly Building[] = [
     name: 'Headquarters',
     w: 3,
     h: 3,
-    hp: 3000,
+    // The large ground: taking it is a battle of its own, not a dash past the defenders.
+    hp: LARGE ? 9000 : 3000,
     floors: 3,
     dropOff: true,
     cap: LARGE ? 200 : 60,

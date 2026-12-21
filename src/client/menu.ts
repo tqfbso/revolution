@@ -14,7 +14,7 @@ import { esc } from './wire';
 declare const __BUILD__: string;
 
 /** The version this build is, shown on the main menu. Bump it with each milestone. */
-export const VERSION = '1.5';
+export const VERSION = HEARTLAND ? '0.1' : '1.5';
 
 /** What's new, newest first: one short entry per milestone, in plain words. */
 const RELEASES: { version: string; notes: string[] }[] = [
@@ -24,10 +24,11 @@ const RELEASES: { version: string; notes: string[] }[] = [
           version: 'Heartland 0.1',
           notes: [
             'One real battlefield, four kilometres on a side: a river town in Bohemia with its 3,200 buildings, roads, railway, fields and woods where they truly stand. Five crossings, ten flags.',
-            'Armies of hundreds. The fight starts with a battalion on each side and grows to three hundred units and more.',
+            'Armies of hundreds. The fight starts with a battalion on each side and grows into the hundreds.',
             'Real distances. Tanks open fire at two hundred metres and more, missiles reach further, and fire loses its bite with range.',
             'Troops have nerve. Under fire they go to ground, then break and run for cover, and rally out of danger. Win by breaking them, not only by killing them.',
             'The whole land is on your map from the start. Only the enemy is hidden.',
+            'Two ways to win: hold seven of the ten flags for seven minutes, or take the enemy headquarters.',
           ],
         },
       ]

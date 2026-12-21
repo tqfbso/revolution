@@ -42,6 +42,9 @@ const MEND_SECONDS = 150;
 /** Army points that cost nothing to keep, and supplies per point above that per minute. */
 export const UPKEEP_FREE = LARGE ? 160 : 60;
 export const UPKEEP_PER_MINUTE = LARGE ? 3 : 4;
+/** On the large ground, points above this cost this much more each: a big army needs flags. */
+export const UPKEEP_HEAVY = LARGE ? 400 : Infinity;
+export const UPKEEP_HEAVY_PER_MINUTE = 6;
 /** Upkeep is charged this often. */
 export const UPKEEP_TICKS = 3 * TICK_RATE;
 
@@ -50,7 +53,9 @@ export const NEEDS_SUPPLY = KINDS.map((k, i) => k.cls !== CLASS_AIR && i !== KIN
 
 /** What an army of `pop` points costs per minute. */
 export function upkeepPerMinute(pop: number): number {
-  return pop > UPKEEP_FREE ? (pop - UPKEEP_FREE) * UPKEEP_PER_MINUTE : 0;
+  if (pop <= UPKEEP_FREE) return 0;
+  const heavy = pop > UPKEEP_HEAVY ? (pop - UPKEEP_HEAVY) * UPKEEP_HEAVY_PER_MINUTE : 0;
+  return (pop - UPKEEP_FREE) * UPKEEP_PER_MINUTE + heavy;
 }
 
 /** Mark the squares of `out` (one team's SUPPLY_CELLS) within `r` of (x, y). */

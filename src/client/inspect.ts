@@ -15,6 +15,7 @@ import {
   STAGE_INTACT,
   type GameMap,
 } from '../sim/map';
+import { metres } from '../sim/size';
 import { GARRISON_MAX } from '../sim/units';
 import { factionOf, kindIn } from './army';
 import type { StructureView } from './structures';
@@ -142,11 +143,11 @@ export class Inspector {
     if (k.range > 0) {
       facts.push(
         k.minRange > 0
-          ? `Reach ${Math.round(k.minRange / FX)} to ${Math.round(k.range / FX)} m`
-          : `Reach ${Math.round(k.range / FX)} m`,
+          ? `Reach ${metres(k.minRange / FX)} to ${metres(k.range / FX)} m`
+          : `Reach ${metres(k.range / FX)} m`,
       );
     }
-    facts.push(`Sees ${Math.round(k.sight / FX)} m`);
+    facts.push(`Sees ${metres(k.sight / FX)} m`);
     return (
       `<b>${esc(k.name)}</b><span>${this.army(team)}</span>` +
       `<span class="bar"><i style="width:${hp}%"></i></span>` +

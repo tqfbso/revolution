@@ -2,6 +2,15 @@ import type { UiSound } from './sound';
 import { factionOf, myKinds, myPoints, myPrices } from './army';
 import { FACTION_REBEL } from '../sim/factions';
 import { ME } from './me';
+import { HOLD_SECONDS, holdFlags } from '../sim/hold';
+import { LARGE, metres } from '../sim/size';
+import {
+  SUPPLY_BASE,
+  SUPPLY_LINK,
+  SUPPLY_TRUCK,
+  UPKEEP_FREE,
+  UPKEEP_HEAVY,
+} from '../sim/logistics';
 import * as THREE from 'three/webgpu';
 import {
   CMD_ASSIST,
@@ -142,8 +151,18 @@ const REBEL_HINT: Record<number, string> = {
   9: "Jammer van. Enemy drones in its ring crash, enemy cameras in it are blinded. A smaller ring than any army's jammer.",
   11: "Sappers. Build field works, blow up the enemy's, leave cameras (V), and lay roadside bombs: hidden from the enemy, one goes off under his first vehicle to cross it.",
 };
-const hintOf = (kind: number): string =>
-  (factionOf(ME) === FACTION_REBEL ? REBEL_HINT[kind] : undefined) ?? HINT[kind];
+/** The distances in these texts are the first game's; the large ground has its own. */
+const LARGE_HINT: Record<number, string> = {
+  1: 'Infantry squad. Cheap and fast to raise. Holds buildings, trenches and woods. Under fire it goes to ground, and with too much of it it breaks and runs back to rally: support it.',
+  16: `Mortar team. Lobs bombs over the houses at anything your army has spotted from ${metres(KINDS[16].minRange / 1024)} to ${metres(KINDS[16].range / 1024)} m away: they pin men in the open, barely scratch armour or walls. Ctrl + right click: shell a spot. F: smoke. Fires from a roof (Roof order) but not from inside a house. Helpless up close.`,
+};
+const hintOf = (kind: number): string => {
+  const own = factionOf(ME) === FACTION_REBEL ? REBEL_HINT[kind] : undefined;
+  if (!LARGE) return own ?? HINT[kind];
+  return (own ?? LARGE_HINT[kind] ?? HINT[kind])
+    .replace(' out to 70 m', '')
+    .replace(' within 8 m', ' up close');
+};
 const shortOf = (kind: number): string =>
   (factionOf(ME) === FACTION_REBEL ? REBEL_SHORT[kind] : undefined) ?? SHORT[kind];
 const HINT = [
@@ -165,6 +184,10 @@ const HINT = [
   'Transport plane.',
   'Mortar team. Lobs bombs over the houses at anything your army has spotted within 65 m (not closer than 12): bombs pin men in the open, barely scratch armour or walls. Ctrl + right click: shell a spot. F: smoke. Fires from a roof (Roof order) but not from inside a house. Helpless up close.',
 ];
+/** Supply reaches this far from a depot, round a truck, and from a depot to a truck, in metres. */
+export const SUPPLY_M = LARGE
+  ? [SUPPLY_BASE, SUPPLY_TRUCK, SUPPLY_LINK].map((r) => metres(r / 1024))
+  : [150, 50, 260];
 /** The tool after the kinds of field work: take works down. */
 export const TOOL_REMOVE = WORK_COUNT;
 
@@ -247,6 +270,8 @@ export class CommandCard {
    */
   armed: '' | 'attack' | 'smoke' | 'flare' = '';
   private over = false;
+  private holdSaid = 0;
+  private holdTeam = -1;
   /** The game is decided (true: won). Without it, a banner says so. */
   /** The game is decided: whether we won, and where the headquarters that decided it stood. */
   onOver: ((won: boolean, x: number, z: number) => void) | null = null;
@@ -385,6 +410,7 @@ export class CommandCard {
       }
     }
     const lost = fallen && !standing[ME];
+    this.applyHold(s);
     if (out >= 0 && foes > 0 && !lost && !this.over) {
       // One enemy down, others still in the field: say so, and carry on.
       this.bannerEl.textContent = `The ${['red', 'blue', 'gold', 'green'][out]} headquarters has fallen: ${foes} ${foes === 1 ? 'army' : 'armies'} left to beat`;
@@ -408,6 +434,37 @@ export class CommandCard {
       }
     }
     if (this.building >= 0 && this.structures.hp[this.building] === 0) this.select(-1);
+  }
+
+  /** The clock of whoever holds most of the country: said when it starts, a minute from its end, and at its end. */
+  private applyHold(s: Snapshot): void {
+    const h = s.hold;
+    if (!h || this.over) return;
+    const mine = h.team === ME;
+    if (h.winner >= 0) {
+      this.over = true;
+      if (this.onOver) this.onOver(mine, NaN, NaN);
+      return;
+    }
+    const left = HOLD_SECONDS - h.seconds;
+    const said = h.seconds > this.holdSaid && this.holdTeam === h.team;
+    if (h.seconds === 0) {
+      this.holdSaid = 0;
+      this.holdTeam = -1;
+    } else if (!said || (left <= 60 && this.holdSaid < HOLD_SECONDS - 60)) {
+      this.holdTeam = h.team;
+      this.holdSaid = h.seconds;
+      const need = holdFlags(s.townOwner.length);
+      const time = left > 60 ? `${Math.ceil(left / 60)} minutes` : 'one minute';
+      this.bannerEl.textContent = mine
+        ? `You hold ${need} flags. Keep them for ${time} and the country is yours`
+        : `The enemy holds ${need} flags. Take one back within ${time} or the war is lost`;
+      this.bannerEl.style.display = 'block';
+      this.uiSound(mine ? 'gain' : 'loss');
+      setTimeout(() => {
+        if (!this.over) this.bannerEl.style.display = 'none';
+      }, 8000);
+    }
   }
 
   arm(mode: '' | 'attack' | 'smoke' | 'flare'): void {
@@ -1022,7 +1079,7 @@ export class CommandCard {
       `<i class="sep"></i>` +
       `<span title="Army points in the field, and the most your depots allow"><b>${this.pop}</b>/${this.popCap} army</span>` +
       `<span>Tier ${this.tier}</span>` +
-      `<span class="${this.net < 0 ? 'bad' : 'good'}" title="Supplies a minute: what came in over the last minute (trucks unloading and flags paying), less upkeep (${this.upkeep} a minute: every army point above 60 costs supplies). Spending is not counted."><b>Net ${this.net > 0 ? '+' : this.net < 0 ? '−' : ''}${Math.abs(this.net)}</b>/min</span>` +
+      `<span class="${this.net < 0 ? 'bad' : 'good'}" title="Supplies a minute: what came in over the last minute (trucks unloading and flags paying), less upkeep (${this.upkeep} a minute: every army point above ${UPKEEP_FREE} costs supplies${Number.isFinite(UPKEEP_HEAVY) ? `, and above ${UPKEEP_HEAVY} three times as much` : ''}). Spending is not counted."><b>Net ${this.net > 0 ? '+' : this.net < 0 ? '−' : ''}${Math.abs(this.net)}</b>/min</span>` +
       `<span${this.flags > 0 ? ' class="cred"' : ''} title="What the flags you hold pay, in supplies a minute. Each flag also pays ${TOWN_FUEL * 60} fuel and ${TOWN_INCOME * 60} credits a minute. Lose the flag and you lose the income.">Flags +${this.flags * TOWN_SUPPLIES * 60}/min</span>` +
       `</span>`;
     const idle = this.idle().length;
@@ -1107,7 +1164,7 @@ export class CommandCard {
         html +=
           this.placing >= 0
             ? `<div class="hint">Click to place the ${BUILDINGS[this.placing].name.toLowerCase()} (Shift: place several, built one after the other) · right click or Esc: cancel</div>`
-            : `<div class="hint">Right click a stockpile or a well: haul from it · right click one of your buildings: build or repair it<br />Supply: a depot feeds troops within 150 m, a held town a little past its edge, and a truck the 50 m around it while it is within 260 m of a depot or town of yours. The lighter ground on the minimap is your supply.</div>`;
+            : `<div class="hint">Right click a stockpile or a well: haul from it · right click one of your buildings: build or repair it<br />Supply: a depot feeds troops within ${SUPPLY_M[0]} m, a held town a little past its edge, and a truck the ${SUPPLY_M[1]} m around it while it is within ${SUPPLY_M[2]} m of a depot or town of yours. The lighter ground on the minimap is your supply.</div>`;
       }
       if (mine && this.builders().length > 0) {
         html += '<div class="row works">';
@@ -1150,7 +1207,7 @@ export class CommandCard {
           html +=
             n > 0
               ? `<div class="hint">${n} × ${what}: <i class="sup">${this.dragCost}</i> · release to order · right click: cancel</div>`
-              : `<div class="hint">Drag on the ground to draw a line of ${what} (price is per 4 m) · Shift: keep drawing · right click or Esc: done</div>`;
+              : `<div class="hint">Drag on the ground to draw a line of ${what} (price is per ${metres(4)} m) · Shift: keep drawing · right click or Esc: done</div>`;
         }
       } else if (this.tool !== 0) this.cancelTool();
       const held = ids.every((id) => (this.units.task[id] & TASK_HOLD_FIRE) !== 0);
@@ -1243,7 +1300,7 @@ export class CommandCard {
           null,
           this.demolish ? 'right click a target' : 'then right click',
           this.demolish,
-          'Right click what the engineers should bring down. A building or a bridge: they walk up and lay charges (a house takes two squads about ten seconds). A wood: they fell a patch about 20 m across, which opens a lane for vehicles and a field of fire. A wall, wire, obstacle or street rubble: charges and cutters. People still inside a house that comes down are killed, and your army pays for them: charges give no warning.',
+          'Right click what the engineers should bring down. A building or a bridge: they walk up and lay charges (a house takes two squads about ten seconds). A wood: they fell a patch about ${metres(20)} m across, which opens a lane for vehicles and a field of fire. A wall, wire, obstacle or street rubble: charges and cutters. People still inside a house that comes down are killed, and your army pays for them: charges give no warning.',
           'O',
         );
       } else this.demolish = false;
