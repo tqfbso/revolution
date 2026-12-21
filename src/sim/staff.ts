@@ -984,7 +984,8 @@ function advance(ai: Ai, w: World, out: Command[], p: Post, all: boolean): void 
   const tx = f.wps[2 * f.wp];
   const ty = f.wps[2 * f.wp + 1];
   const go = units.filter(
-    (i) => (all || (w.flags[i] & FLAG_MOVING) === 0) && dist(w.posX[i], w.posY[i], tx, ty) > wide(30),
+    (i) =>
+      (all || (w.flags[i] & FLAG_MOVING) === 0) && dist(w.posX[i], w.posY[i], tx, ty) > wide(30),
   );
   order(out, CMD_MOVE, go, tx, ty);
 }

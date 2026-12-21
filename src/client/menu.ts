@@ -7,6 +7,7 @@ import './dawn.css';
 // the address, exactly as the links and the test flags always did.
 import { FACTIONS, factionByName } from '../sim/factions';
 import { MAPS, mapInfo } from '../sim/map';
+import { DEFAULT_MAP, HEARTLAND, LARGE_MAPS } from '../sim/size';
 import { FREE_MAP, MATCH_KEYS, matchFromParams, matchToParams } from './setup';
 import { esc } from './wire';
 
@@ -17,6 +18,20 @@ export const VERSION = '1.5';
 
 /** What's new, newest first: one short entry per milestone, in plain words. */
 const RELEASES: { version: string; notes: string[] }[] = [
+  ...(HEARTLAND
+    ? [
+        {
+          version: 'Heartland 0.1',
+          notes: [
+            'One real battlefield, four kilometres on a side: a river town in Bohemia with its 3,200 buildings, roads, railway, fields and woods where they truly stand. Five crossings, ten flags.',
+            'Armies of hundreds. The fight starts with a battalion on each side and grows to three hundred units and more.',
+            'Real distances. Tanks open fire at two hundred metres and more, missiles reach further, and fire loses its bite with range.',
+            'Troops have nerve. Under fire they go to ground, then break and run for cover, and rally out of danger. Win by breaking them, not only by killing them.',
+            'The whole land is on your map from the start. Only the enemy is hidden.',
+          ],
+        },
+      ]
+    : []),
   {
     version: '2.0',
     notes: [
@@ -94,7 +109,7 @@ interface Setup {
 }
 
 const DEFAULTS: Setup = {
-  map: 'city',
+  map: DEFAULT_MAP,
   armies: '2',
   time: 'day',
   weather: 'clear',
@@ -109,7 +124,12 @@ function rollSeed(): string {
   return String(1 + Math.floor(Math.random() * 9999));
 }
 
-const MAP_CHOICES: Choice[] = MAPS.map((m) => [m.id, m.name, m.blurb]);
+// Heartland has the one battlefield it is about; the first game keeps the ones it had.
+const MAP_CHOICES: Choice[] = MAPS.filter((m) => LARGE_MAPS.includes(m.id) === HEARTLAND).map(
+  (m) => [m.id, m.name, m.blurb],
+);
+/** Where the choices of the last battle are kept: both games may live on one site. */
+const SAVED_SETUP = HEARTLAND ? 'heartland.setup' : 'revolution.setup';
 const ARMIES: Choice[] = [
   ['2', 'Two', 'You against one computer.'],
   [
@@ -210,7 +230,7 @@ function seg(name: string, label: string, choices: Choice[], value: string): str
 
 function backdrop() {
   const el = document.createElement('div');
-  el.className = 'backdrop';
+  el.className = HEARTLAND ? 'backdrop heartland' : 'backdrop';
   el.innerHTML =
     '<i class="on"></i>' +
     Array.from(
@@ -221,7 +241,7 @@ function backdrop() {
   return el;
 }
 
-const actions = [
+const ACTIONS = [
   ['campaign', 'Campaign', 'M4 21V4L12 2L20 4V12L12 10L4 12'],
   ['skirmish', 'Skirmish', 'M3 3L7 4L20 17M15 19L21 13M21 3L17 4L4 17M9 19L3 13'],
   [
@@ -235,6 +255,9 @@ const actions = [
   ['howto', 'How to play', 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20'],
   ['news', "What's new", 'M3 4H21V20H3ZM7 9H17M7 14H13'],
 ];
+
+/** The campaign is fought on the maps of the first game. */
+const actions = ACTIONS.filter(([id]) => !HEARTLAND || id !== 'campaign');
 
 function campaign() {
   return (
@@ -256,7 +279,7 @@ export function openMenu(params: URLSearchParams): void {
 
   const setup: Setup = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(read('revolution.setup') ?? '{}') as Partial<Setup>;
+    const saved = JSON.parse(read(SAVED_SETUP) ?? '{}') as Partial<Setup>;
     for (const k of Object.keys(DEFAULTS) as (keyof Setup)[]) {
       if (typeof saved[k] === 'string') setup[k] = saved[k];
     }
@@ -267,7 +290,7 @@ export function openMenu(params: URLSearchParams): void {
   let mode: Mode = 'skirmish';
 
   const start = (): void => {
-    write('revolution.setup', JSON.stringify(setup));
+    write(SAVED_SETUP, JSON.stringify(setup));
     // The choices as a Match (decision 140), written into the address the battle loads
     // with: the same reading and writing as every link and test flag goes through.
     const asked = new URLSearchParams({
@@ -301,7 +324,7 @@ export function openMenu(params: URLSearchParams): void {
       // no last battle
     }
     return (
-      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION</h1></div><nav>` +
+      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION</h1>${HEARTLAND ? '<h2>HEARTLAND</h2>' : ''}</div><nav>` +
       actions
         .map(
           ([id, label, path]) =>
@@ -317,7 +340,7 @@ export function openMenu(params: URLSearchParams): void {
     const title =
       mode === 'skirmish' ? 'New battle' : mode === 'coop' ? 'Co-op with friends' : 'Versus';
     let left = seg('map', 'Map', MAP_CHOICES, free ? FREE_MAP : setup.map);
-    if (mode !== 'versus') left += seg('armies', 'Armies', ARMIES, setup.armies);
+    if (mode !== 'versus' && !HEARTLAND) left += seg('armies', 'Armies', ARMIES, setup.armies);
     left +=
       seg('time', 'Time', TIMES, setup.time) + seg('weather', 'Weather', WEATHERS, setup.weather);
     let right =
@@ -327,11 +350,12 @@ export function openMenu(params: URLSearchParams): void {
       right += `<p class="small">The third and fourth armies take the powers that follow the enemy's.</p>`;
     }
     if (mode !== 'versus') right += seg('ai', 'Opponent', OPPONENTS, setup.ai);
-    right +=
-      `<div class="opt"><span>Layout</span><div class="seg seed">` +
-      `<input data-seed type="text" inputmode="numeric" maxlength="6" value="${esc(setup.seed)}" aria-label="Layout number">` +
-      `<button data-go="reroll">Randomise</button></div>` +
-      `<p>The same number gives the same ground, blocks and heights: tell a friend to fight on yours.</p></div>`;
+    if (!HEARTLAND)
+      right +=
+        `<div class="opt"><span>Layout</span><div class="seg seed">` +
+        `<input data-seed type="text" inputmode="numeric" maxlength="6" value="${esc(setup.seed)}" aria-label="Layout number">` +
+        `<button data-go="reroll">Randomise</button></div>` +
+        `<p>The same number gives the same ground, blocks and heights: tell a friend to fight on yours.</p></div>`;
     if (mode === 'coop') {
       right += `<p class="small">Two to four of you command one army against the computer. The next screen gives you one link to send to everyone.</p>`;
     } else if (mode === 'versus') {

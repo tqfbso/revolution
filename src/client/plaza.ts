@@ -105,7 +105,8 @@ export function plaza(terrain: Terrain, scene: THREE.Scene, route: number[]) {
       pos.setXYZ(
         j,
         a,
-        terrain.heightAt(a, b) + (map.type[(b >> 2) * MAP_CELLS + (a >> 2)] === T_WATER ? -1 : 0.055),
+        terrain.heightAt(a, b) +
+          (map.type[(b >> 2) * MAP_CELLS + (a >> 2)] === T_WATER ? -1 : 0.055),
         b,
       );
     }

@@ -4,6 +4,7 @@
 import type { AiLevel } from '../sim/ai';
 import { FACTIONS, factionByName } from '../sim/factions';
 import { MAPS, mapInfo, type Layout } from '../sim/map';
+import { DEFAULT_MAP } from '../sim/size';
 import { AI_LEVELS, isVersus, type ArmySetup, type Match, type Scenario } from '../sim/match';
 import { WEATHER_NAMES } from '../sim/units';
 import { MAX_TEAMS, MAX_UNITS } from '../sim/world';
@@ -15,6 +16,7 @@ export const FREE_MAP: Layout = (MAPS.find((m) => m.armies >= MAX_TEAMS) ?? MAPS
 export const MATCH_KEYS = [
   'seed',
   'map',
+  'ground',
   'scenario',
   'units',
   'demo',
@@ -50,13 +52,13 @@ export function matchFromParams(params: URLSearchParams): Match {
   // `?armies=3|4`: a free-for-all (decision 124), every army for itself, on the map with
   // four corners.
   const n = skirmish ? Math.min(Math.max(Number(params.get('armies') ?? 2) | 0, 2), MAX_TEAMS) : 2;
-  // The skirmish is fought in the city unless another map is asked for; the other
+  // The skirmish is fought in the city (on the Heartland, in its build) unless another map is asked for; the other
   // scenarios are laid out for the river.
   const map: Layout = !skirmish
     ? 'river'
     : n > 2
       ? FREE_MAP
-      : (mapInfo(params.get('map'))?.id ?? MAPS[0].id);
+      : (mapInfo(params.get('map'))?.id ?? DEFAULT_MAP);
   // Only the skirmish has factions and weather: the measuring scenarios keep the plain
   // table and the clear day their numbers were taken on (`none` gives the table here too).
   const pick = (key: string, fallback: string): number =>

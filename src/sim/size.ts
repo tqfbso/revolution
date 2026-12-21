@@ -9,8 +9,11 @@
 
 /** Maps played on the large ground. */
 export const LARGE_MAPS: readonly string[] = ['heartland'];
+declare const __HEARTLAND__: boolean;
+/** This build is Revolution: Heartland (see vite.config.ts) and not the first game. */
+export const HEARTLAND = typeof __HEARTLAND__ === 'boolean' && __HEARTLAND__;
 /** The map played when an address names none. */
-export const DEFAULT_MAP = 'heartland';
+export const DEFAULT_MAP = HEARTLAND ? 'heartland' : 'city';
 /** What the page calls a worker that is to simulate the large ground. */
 export const LARGE_WORKER = 'sim-large';
 
@@ -26,6 +29,9 @@ function readLarge(): boolean {
   if (typeof here.__largeGround === 'boolean') return here.__largeGround;
   if (here.document !== undefined) {
     const params = new URLSearchParams(here.location?.search ?? '');
+    // Said outright, when a page had to be loaded again for its size (main.ts).
+    const ground = params.get('ground');
+    if (ground !== null) return ground === 'large';
     // The operations of the campaign are fought on the maps of the first game.
     if (params.has('chapter')) return false;
     return LARGE_MAPS.includes(params.get('map') ?? DEFAULT_MAP);

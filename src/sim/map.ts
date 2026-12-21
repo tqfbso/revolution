@@ -266,13 +266,6 @@ export interface MapInfo {
  */
 export const MAPS: readonly MapInfo[] = [
   {
-    id: 'heartland',
-    name: 'Heartland',
-    blurb:
-      'A real river town and its country, 4 km across at true scale: hills, fields, five crossings. Map data © OpenStreetMap contributors.',
-    armies: 2,
-  },
-  {
     id: 'city',
     name: 'City',
     blurb: 'A dense modern city of nine districts: street fighting from the first minute.',
@@ -308,6 +301,13 @@ export const MAPS: readonly MapInfo[] = [
     name: 'Four corners',
     blurb: 'An army in each corner and nine towns between them.',
     armies: 4,
+  },
+  {
+    id: 'heartland',
+    name: 'Heartland',
+    blurb:
+      'A real river town and its country, 4 km across at true scale: hills, fields, five crossings. Map data © OpenStreetMap contributors.',
+    armies: 2,
   },
 ];
 

@@ -248,7 +248,6 @@ interface Tuning {
 
 export const MINUTE = 60 * TICK_RATE;
 
-
 export const AI_TUNING: Readonly<Record<AiLevel, Tuning>> = {
   // A sparring partner for learning the game: a small economy, a long quiet opening,
   // and an attack only with overwhelming numbers.
@@ -1771,7 +1770,11 @@ function military(ai: Ai, w: World, out: Command[]): void {
   ai.stageX = ai.homeX + ai.fwd * wide(40);
   ai.stageY = ai.homeY;
   if (tc < map.townCount && w.townOwner[tc] !== ai.enemy) {
-    const [sx, sy] = ground(map, map.townX[tc] - ai.fwd * (map.townR[tc] + wide(22)), map.townY[tc]);
+    const [sx, sy] = ground(
+      map,
+      map.townX[tc] - ai.fwd * (map.townR[tc] + wide(22)),
+      map.townY[tc],
+    );
     if (expect(ai, w, sx, sy, 2, 0) < 30) {
       ai.stageX = sx;
       ai.stageY = sy;
@@ -1978,9 +1981,14 @@ function roadBombs(ai: Ai, w: World, out: Command[], free: number[], purse: numb
   for (let n = 0; n < want * 4 && cells.length < want; n++) {
     const c = roads[nextInt(ai.rng, roads.length)];
     // Not two side by side: one vehicle would set off both.
-    if (cells.every((o) => Math.abs((o & (MAP_CELLS - 1)) - (c & (MAP_CELLS - 1))) +
-          Math.abs((o >> ROW_SHIFT) - (c >> ROW_SHIFT)) >
-        3))
+    if (
+      cells.every(
+        (o) =>
+          Math.abs((o & (MAP_CELLS - 1)) - (c & (MAP_CELLS - 1))) +
+            Math.abs((o >> ROW_SHIFT) - (c >> ROW_SHIFT)) >
+          3,
+      )
+    )
       cells.push(c);
   }
   // Whichever idle squad is nearest the town.
@@ -2560,7 +2568,8 @@ function route(ai: Ai, w: World, x: number, y: number, obj: Objective, raid: boo
   if (!raid) ai.armyLane = best;
   // The way points end short of the objective: the last leg is the assault itself. A
   // town that is its own bridgehead is assaulted straight from the near bank.
-  if (dist(c.bankX[to], c.bankY[to], obj.x, obj.y) < wide(60)) return [c.bankX[from], c.bankY[from]];
+  if (dist(c.bankX[to], c.bankY[to], obj.x, obj.y) < wide(60))
+    return [c.bankX[from], c.bankY[from]];
   return [c.bankX[from], c.bankY[from], c.bankX[to], c.bankY[to]];
 }
 
@@ -2835,7 +2844,10 @@ function airborne(ai: Ai, w: World, out: Command[]): void {
   const units = ai.airborne;
   if (units.length === 0) return;
   const [cx, cy] = centre(w, units);
-  if (dist(cx, cy, ai.dropX, ai.dropY) < wide(26) && expect(ai, w, ai.dropX, ai.dropY, 1, 0) === 0) {
+  if (
+    dist(cx, cy, ai.dropX, ai.dropY) < wide(26) &&
+    expect(ai, w, ai.dropX, ai.dropY, 1, 0) === 0
+  ) {
     // Nobody left here. If it is a flag, stay until it is taken.
     let taking = false;
     for (let t = 0; t < w.map.townCount; t++) {

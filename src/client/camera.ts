@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { MAP_SIZE } from '../sim/world';
+import { LARGE } from '../sim/size';
 import type { Terrain } from './terrain';
 
 const MIN_DIST = 14;
-const MAX_DIST = 900;
+const MAX_DIST = LARGE ? 1300 : 900;
 /**
  * The camera looks down steeply from far off, where the map matters, and tilts toward the
  * horizontal as it closes in, where the things on it do: walls, hulls and men are seen from
@@ -23,7 +24,7 @@ const EDGE_PX = 6;
 /** Classic RTS camera: looks at a point on the ground, pans, zooms and rotates around it. */
 export class RtsCamera {
   cinema = false;
-  readonly camera = new THREE.PerspectiveCamera(40, 1, 1, 4000);
+  readonly camera = new THREE.PerspectiveCamera(40, 1, 1, LARGE ? 9000 : 4000);
   private goal = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 + 8, dist: 260, yaw: 0 };
   private cur = { ...this.goal };
   private keys = new Set<string>();

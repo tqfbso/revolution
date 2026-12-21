@@ -272,13 +272,23 @@ export function generateHeartland(): GameMap {
     const w = B[k + 2];
     const h = B[k + 3];
     if (clear[y * N + x] !== 0) continue;
-    const s = addStructure(map, S_BUILDING, x, y, w, h, flagAt(x + (w >> 1), y + (h >> 1)), B[k + 9]);
+    const s = addStructure(
+      map,
+      S_BUILDING,
+      x,
+      y,
+      w,
+      h,
+      flagAt(x + (w >> 1), y + (h >> 1)),
+      B[k + 9],
+    );
     if (s < 0) break;
     map.sStyle[s] = B[k + 10];
     // On a slope the ground floor is let into the hill half way.
     let hi = map.sBase[s];
     for (let j = y; j <= y + h; j++)
-      for (let i = x; i <= x + w; i++) if (heights[j * MAP_VERTS + i] > hi) hi = heights[j * MAP_VERTS + i];
+      for (let i = x; i <= x + w; i++)
+        if (heights[j * MAP_VERTS + i] > hi) hi = heights[j * MAP_VERTS + i];
     map.sBase[s] += (hi - map.sBase[s]) >> 1;
     for (let q = 0; q < 5; q++) shapes[s * SHAPE + q] = B[k + 4 + q];
     shapes[s * SHAPE + 5] = B[k + 11];

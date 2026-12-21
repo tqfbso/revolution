@@ -24,6 +24,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LARGE } from '../sim/size';
 import { fromFx } from '../sim/fixed';
 import { BUILDINGS, B_BARRACKS, B_DEPOT, B_DRONES, B_HELIPAD, B_HQ, B_WORKS } from '../sim/economy';
 import {
@@ -62,6 +63,8 @@ import {
 } from '../worker/protocol';
 import { Batch } from './batch';
 import { blockMass, flatStuff } from './blocks';
+import { bridgePiece, brokenParts, houseParts, riseOf, wallOf, type House } from './czech';
+import { standing as standingOf } from './heartland';
 import type { Effects } from './effects';
 import type { Fog } from './fog';
 import type { Look } from './look';
@@ -167,7 +170,7 @@ const BASE_SIGHT = 7;
  * Buildings are merged into one mesh per CHUNK x CHUNK m square. When one changes, its
  * square is merged again and uploaded: 64 m keeps that to about a megabyte.
  */
-const CHUNK = 64;
+const CHUNK = LARGE ? 128 : 64;
 const CHUNKS = Math.ceil(MAP_SIZE / CHUNK);
 
 function rand(seed: number, k: number): number {
@@ -1146,6 +1149,9 @@ function streetFront(
 /** How far the roof of the building last drawn stands above its counted floors. */
 let crest = 0.9;
 
+/** What a building of the Heartland map is made of, while a ruin of it is being built. */
+let made: { color: number; surf: number } | null = null;
+
 /** A house: foundation, walls, rows of windows, a flat roof with a parapet and clutter. */
 export function buildingParts(
   id: number,
@@ -1180,20 +1186,24 @@ export function buildingParts(
   const brick = !hk && cls === BUILD_HOUSE && rand(id, 41) < 0.42;
   const style = hkStyle ? hkStyle[id] : 0;
   const styleWalls = HK_STYLE_WALLS[style];
-  const wall = styleWalls
-    ? styleWalls[Math.floor(rand(id, 1) * styleWalls.length)]
-    : hk && cls !== BUILD_HALL
-      ? HK_WALLS[Math.floor(rand(id, 1) * HK_WALLS.length)]
-      : brick
-        ? BRICKS[Math.floor(rand(id, 1) * BRICKS.length)]
-        : cls === BUILD_HOUSE
-          ? WALLS[Math.floor(rand(id, 1) * WALLS.length)]
-          : [0x8a8a84, 0x7c7d78, 0x93908a][Math.floor(rand(id, 1) * 3)];
-  const wsurf = brick
-    ? SURF_BRICK
-    : cls !== BUILD_HOUSE && rand(id, 42) < 0.7
-      ? SURF_PANEL
-      : SURF_PLASTER;
+  const wall = made
+    ? made.color
+    : styleWalls
+      ? styleWalls[Math.floor(rand(id, 1) * styleWalls.length)]
+      : hk && cls !== BUILD_HALL
+        ? HK_WALLS[Math.floor(rand(id, 1) * HK_WALLS.length)]
+        : brick
+          ? BRICKS[Math.floor(rand(id, 1) * BRICKS.length)]
+          : cls === BUILD_HOUSE
+            ? WALLS[Math.floor(rand(id, 1) * WALLS.length)]
+            : [0x8a8a84, 0x7c7d78, 0x93908a][Math.floor(rand(id, 1) * 3)];
+  const wsurf = made
+    ? made.surf
+    : brick
+      ? SURF_BRICK
+      : cls !== BUILD_HOUSE && rand(id, 42) < 0.7
+        ? SURF_PANEL
+        : SURF_PLASTER;
   // Things fixed to a face: `t` along it from its middle, `y` up, `out` proud of the wall.
   const faceX = (f: number): boolean => f === FACE_NORTH || f === FACE_SOUTH;
   const faceLen = (f: number): number => (faceX(f) ? w : d);
@@ -2979,7 +2989,7 @@ export function rubbleParts(
   const parts: Part[] = [];
   const cx = x0 + w / 2;
   const cz = z0 + d / 2;
-  const wall = WALLS[Math.floor(rand(id, 1) * WALLS.length)];
+  const wall = made?.color ?? WALLS[Math.floor(rand(id, 1) * WALLS.length)];
   // How hard the ground under (x, z) was hit, 0..1 (decision 157).
   const hitAt = (x: number, z: number): number =>
     ruin ? ruin.hit[sectionAt(ruin, x0, z0, w, d, x, z)] : 0;
@@ -3318,6 +3328,17 @@ function squareBridgeParts(
   return parts;
 }
 
+/** A building of the survey: where it stands, the way there from its own frame, its look. */
+interface Surveyed {
+  x: number;
+  z: number;
+  l: number;
+  w: number;
+  turn: number;
+  place: THREE.Matrix4;
+  house: House;
+}
+
 export class StructureView {
   readonly landmarks = new Map<number, Landmark>();
   private readonly debris: Debris;
@@ -3642,6 +3663,11 @@ export class StructureView {
     const c = this.crest[s];
     const eaves = this.topOf(s) - c;
     if (c <= 1) return eaves + 0.05;
+    const own = standingOf(m, s);
+    if (own) {
+      const v = Math.abs((z - own.z) * Math.cos(own.turn) - (x - own.x) * Math.sin(own.turn));
+      return eaves + 0.1 + c * Math.max(0, 1 - v / (own.w / 2));
+    }
     const x0 = m.sX[s] * CELL;
     const z0 = m.sY[s] * CELL;
     const x1 = x0 + m.sW[s] * CELL;
@@ -3654,6 +3680,16 @@ export class StructureView {
   /** Keeps a point on the roof of building `s`, half a metre in from its edges. */
   onRoof(s: number, x: number, z: number): [number, number] {
     const m = this.map;
+    const own = standingOf(m, s);
+    if (own) {
+      const cos = Math.cos(own.turn);
+      const sin = Math.sin(own.turn);
+      const a = Math.max(0, own.l / 2 - 0.5);
+      const b = Math.max(0, own.w / 2 - 0.5);
+      const u = Math.min(a, Math.max(-a, (x - own.x) * cos + (z - own.z) * sin));
+      const v = Math.min(b, Math.max(-b, (z - own.z) * cos - (x - own.x) * sin));
+      return [own.x + cos * u - sin * v, own.z + sin * u + cos * v];
+    }
     const x0 = m.sX[s] * CELL + 0.5;
     const z0 = m.sY[s] * CELL + 0.5;
     const x1 = (m.sX[s] + m.sW[s]) * CELL - 0.5;
@@ -3663,6 +3699,8 @@ export class StructureView {
 
   centreOf(s: number): { x: number; z: number } {
     const m = this.map;
+    const own = standingOf(m, s);
+    if (own) return { x: own.x, z: own.z };
     return { x: (m.sX[s] + m.sW[s] / 2) * CELL, z: (m.sY[s] + m.sH[s] / 2) * CELL };
   }
 
@@ -3725,6 +3763,101 @@ export class StructureView {
   }
 
   /**
+   * How a building or a length of bridge of the survey stands (`map.shapes`), or null: the
+   * way from its own frame to the world, and what to draw it as.
+   */
+  private surveyed(s: number): Surveyed | null {
+    const m = this.map;
+    const f = m.sKind[s] === S_BASE ? null : standingOf(m, s);
+    if (!f) return null;
+    const place = new THREE.Matrix4().makeRotationY(-f.turn).setPosition(f.x, 0, f.z);
+    const house: House = {
+      id: s,
+      l: f.l,
+      w: f.w,
+      base: fromFx(m.sBase[s]),
+      floors: m.sFloors[s],
+      style: m.sStyle[s],
+      ends: f.ends,
+    };
+    return { ...f, place, house };
+  }
+
+  private surveyParts(
+    s: number,
+    own: Surveyed,
+    state: number,
+    holes: number,
+    fort: boolean,
+    low: boolean,
+  ): Part[] {
+    const m = this.map;
+    const { l, w, house } = own;
+    const { base, floors } = house;
+    if (m.sKind[s] === S_BRIDGE) {
+      const bed = this.terrain.groundAt(own.x, own.z);
+      const slope = this.terrain.deckSlope(s);
+      return bridgePiece(s, l, w, base, Math.atan(slope), bed, state === 2, s % 2 === 0);
+    }
+    // From the four faces and the sections of the map's grid to those of the building.
+    const quarter = Math.round(own.turn / (Math.PI / 2));
+    let faces = 0;
+    for (let f = 0; f < 4; f++) if (holes & (1 << f)) faces |= 1 << ((f - quarter + 8) % 4);
+    const r = this.ruins[s];
+    let ruin: Ruin | null = null;
+    if (r) {
+      const [gx, gz] = quarter % 2 === 1 ? [r.gz, r.gx] : [r.gx, r.gz];
+      const loss: number[] = [];
+      const hit: number[] = [];
+      const cos = Math.cos(own.turn);
+      const sin = Math.sin(own.turn);
+      for (let j = 0; j < gz; j++) {
+        for (let i = 0; i < gx; i++) {
+          const u = ((i + 0.5) / gx - 0.5) * l;
+          const v = ((j + 0.5) / gz - 0.5) * w;
+          const k = sectionAt(
+            r,
+            m.sX[s] * CELL,
+            m.sY[s] * CELL,
+            m.sW[s] * CELL,
+            m.sH[s] * CELL,
+            own.x + cos * u - sin * v,
+            own.z + sin * u + cos * v,
+          );
+          loss.push(r.loss[k]);
+          hit.push(r.hit[k]);
+        }
+      }
+      ruin = { gx, gz, loss, hit };
+    }
+    made = wallOf(house);
+    try {
+      if (state === 2) return rubbleParts(s, -l / 2, -w / 2, l, w, base, floors, low, ruin);
+      if (state === 4)
+        return buildingParts(
+          s,
+          -l / 2,
+          -w / 2,
+          l,
+          w,
+          base,
+          floors,
+          STAGE_GUTTED,
+          faces,
+          m.sClass[s],
+          fort,
+          ruin ?? 0,
+          low,
+        );
+    } finally {
+      made = null;
+    }
+    if (state === 1 && ruin && ruin.loss.some((v) => v > 0))
+      return brokenParts(house, ruin, faces, fort);
+    return houseParts(house, state === 1 || low, faces, fort);
+  }
+
+  /**
    * Build the look of structure `s` for `shown` key `key` (state, breached faces, fort,
    * broken level, scorched ground floor or pancake).
    */
@@ -3762,30 +3895,44 @@ export class StructureView {
     const d = m.sH[s] * CELL;
     const base = fromFx(m.sBase[s]);
     const bridge = m.sKind[s] === S_BRIDGE;
-    const parts = bridge
-      ? w === d
-        ? squareBridgeParts(x0, z0, w, base, state === 2)
-        : bridgeParts(x0, z0, w, d, base, fromFx(m.sEast[s]), state === 2)
-      : m.sKind[s] === S_BASE && state !== 2
-        ? baseParts(s, this.baseType[s], this.baseTeam[s], x0, z0, w, d, base, state)
-        : state === 2
-          ? rubbleParts(s, x0 + 0.5, z0 + 0.5, w - 1, d - 1, base, m.sFloors[s], low, this.ruins[s])
-          : buildingParts(
-              s,
-              x0 + 0.5,
-              z0 + 0.5,
-              w - 1,
-              d - 1,
-              base,
-              m.sFloors[s],
-              state === 4 ? STAGE_GUTTED : state === 1 ? STAGE_DAMAGED : 0,
-              holes,
-              m.sClass[s],
-              fort === 1,
-              (state === 1 || state === 4) && this.ruins[s] ? this.ruins[s]! : level,
-              low,
-            );
+    const own = this.surveyed(s);
+    const parts = own
+      ? this.surveyParts(s, own, state, holes, fort === 1, low)
+      : bridge
+        ? w === d
+          ? squareBridgeParts(x0, z0, w, base, state === 2)
+          : bridgeParts(x0, z0, w, d, base, fromFx(m.sEast[s]), state === 2)
+        : m.sKind[s] === S_BASE && state !== 2
+          ? baseParts(s, this.baseType[s], this.baseTeam[s], x0, z0, w, d, base, state)
+          : state === 2
+            ? rubbleParts(
+                s,
+                x0 + 0.5,
+                z0 + 0.5,
+                w - 1,
+                d - 1,
+                base,
+                m.sFloors[s],
+                low,
+                this.ruins[s],
+              )
+            : buildingParts(
+                s,
+                x0 + 0.5,
+                z0 + 0.5,
+                w - 1,
+                d - 1,
+                base,
+                m.sFloors[s],
+                state === 4 ? STAGE_GUTTED : state === 1 ? STAGE_DAMAGED : 0,
+                holes,
+                m.sClass[s],
+                fort === 1,
+                (state === 1 || state === 4) && this.ruins[s] ? this.ruins[s]! : level,
+                low,
+              );
     if (m.sKind[s] === S_BUILDING) {
+      if (own) crest = Math.max(0.9, riseOf(own.house));
       this.crest[s] = level > 0 ? 0.6 : state === 0 || state === 1 ? Math.max(0.9, crest) : 0.9;
       const k = this.chunkAt(s);
       const old = this.fresh.get(s);
@@ -3794,10 +3941,18 @@ export class StructureView {
         old.far?.dispose();
       } else if (this.near[4 * s + 1] === 0) this.chunkOf[k].push(s);
       const far = farParts(parts);
-      this.fresh.set(s, { near: build(parts), far: far.length > 0 ? build(far) : null });
+      const near = build(parts);
+      const wide = far.length > 0 ? build(far) : null;
+      if (own) {
+        near.applyMatrix4(own.place);
+        wide?.applyMatrix4(own.place);
+      }
+      this.fresh.set(s, { near, far: wide });
       this.dirty.add(k);
     } else {
-      const mesh = this.mesh(build(parts));
+      const geometry = build(parts);
+      if (own) geometry.applyMatrix4(own.place);
+      const mesh = this.mesh(geometry);
       this.meshes[s] = mesh;
       this.group.add(mesh);
     }

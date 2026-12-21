@@ -136,6 +136,7 @@ async function start(): Promise<void> {
   if (LARGE_MAPS.includes(match.map) !== LARGE) {
     const again = new URLSearchParams(location.search);
     again.set('map', match.map);
+    again.set('ground', LARGE ? 'small' : 'large');
     location.search = again.toString();
     return;
   }
@@ -181,8 +182,8 @@ async function start(): Promise<void> {
   scene.background = skyColour;
   scene.fog = new THREE.Fog(
     skyColour,
-    Math.min(night ? 380 : 260, sky?.fogNear ?? 1e9),
-    Math.min(night ? 1700 : 2100, sky?.fogFar ?? 1e9),
+    Math.min((night ? 380 : 260) * (LARGE ? 2.2 : 1), sky?.fogNear ?? 1e9),
+    Math.min((night ? 1700 : 2100) * (LARGE ? 2.6 : 1), sky?.fogFar ?? 1e9),
   );
   // Overcast-bright sky light plus a low, warm sun: long readable shadows, muted colours.
   // With reflections on, most of the sky's light comes from the environment map instead.

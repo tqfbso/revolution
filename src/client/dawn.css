@@ -561,3 +561,18 @@
   background-image: url('/dawn.jpg');
   opacity: 0.19;
 }
+
+/* Revolution: Heartland, the same menu over its own country. */
+.screen.shots .backdrop.heartland i {
+  background-image: url('/heartland.jpg');
+}
+.screen.shots .backdrop.heartland span {
+  display: none;
+}
+.shots.home .identity h2 {
+  margin: 0.1em 0 0;
+  font-size: clamp(18px, 2.2vw, 34px);
+  font-weight: 500;
+  letter-spacing: 0.42em;
+  color: #e8c37a;
+}

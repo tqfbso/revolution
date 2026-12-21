@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACTIONS } from '../src/sim/factions';
 import { MAPS, MAX_TEAMS, generateMap, mapInfo } from '../src/sim/map';
+import { LARGE_MAPS } from '../src/sim/size';
 import { validMatch, defaultMatch } from '../src/sim/match';
 import {
   KINDS,
@@ -63,6 +64,8 @@ describe('the maps are a list', () => {
       expect(m.blurb.length).toBeGreaterThan(0);
       expect(mapInfo(m.id)).toBe(m);
       expect(validMatch({ ...defaultMatch(), map: m.id })).toBe(true);
+      // The large maps need the large ground: tests/heartland.test.ts looks at their bases.
+      if (LARGE_MAPS.includes(m.id)) continue;
       const map = generateMap(1, m.id);
       let bases = 0;
       for (let t = 0; t < MAX_TEAMS; t++) if (map.startX[t] >= 0) bases++;
