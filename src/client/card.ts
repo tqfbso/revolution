@@ -271,6 +271,7 @@ export class CommandCard {
   armed: '' | 'attack' | 'smoke' | 'flare' = '';
   private over = false;
   private holdSaid = 0;
+  private goalSaid = false;
   private holdTeam = -1;
   /** The game is decided (true: won). Without it, a banner says so. */
   /** The game is decided: whether we won, and where the headquarters that decided it stood. */
@@ -441,6 +442,17 @@ export class CommandCard {
     const h = s.hold;
     if (!h || this.over) return;
     const mine = h.team === ME;
+    if (!this.goalSaid) {
+      // What the battle is about, once, as it opens (not when coming back to one under way).
+      this.goalSaid = true;
+      if (s.tick < 20 * 20) {
+        this.bannerEl.textContent = `Hold ${holdFlags(s.townOwner.length)} of the ${s.townOwner.length} flags for ${HOLD_SECONDS / 60} minutes, or take the enemy headquarters`;
+        this.bannerEl.style.display = 'block';
+        setTimeout(() => {
+          if (!this.over && this.holdTeam < 0) this.bannerEl.style.display = 'none';
+        }, 9000);
+      }
+    }
     if (h.winner >= 0) {
       this.over = true;
       if (this.onOver) this.onOver(mine, NaN, NaN);

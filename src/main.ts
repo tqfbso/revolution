@@ -661,7 +661,7 @@ async function start(): Promise<void> {
     if (updateRace) {
       const p = structures.townPos(updateRace.target());
       rts.look(p.x, p.z, 175, 0.54);
-    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, LARGE ? 190 : 95);
+    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, LARGE ? 145 : 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
