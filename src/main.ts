@@ -60,7 +60,13 @@ import { SupplyView } from './client/supply';
 import { WorksView } from './client/works';
 import { UnitView, flareHeight } from './client/units';
 import { setMe } from './client/me';
-import { TASK_HUNGRY, type Snapshot, type ToWorker } from './worker/protocol';
+import {
+  TASK_BROKEN,
+  TASK_HUNGRY,
+  TASK_PINNED,
+  type Snapshot,
+  type ToWorker,
+} from './worker/protocol';
 import {
   KINDS,
   TOWN_INCOME,
@@ -644,7 +650,7 @@ async function start(): Promise<void> {
     if (updateRace) {
       const p = structures.townPos(updateRace.target());
       rts.look(p.x, p.z, 175, 0.54);
-    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
+    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, LARGE ? 190 : 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
@@ -910,6 +916,10 @@ async function start(): Promise<void> {
     if (aboard > 0) parts.push(`${aboard} squads aboard`);
     const starving = ids.filter((id) => (units.task[id] & TASK_HUNGRY) !== 0).length;
     if (starving > 0) parts.push(`${starving} out of supply: half fire rate`);
+    const pinned = ids.filter((id) => (units.task[id] & TASK_PINNED) !== 0).length;
+    if (pinned > 0) parts.push(`${pinned} pinned down`);
+    const running = ids.filter((id) => (units.task[id] & TASK_BROKEN) !== 0).length;
+    if (running > 0) parts.push(`${running} broken, falling back`);
     const under = new Map<number, number>();
     for (const id of ids) {
       if (units.cmdr[id] >= 0) under.set(units.cmdr[id], (under.get(units.cmdr[id]) ?? 0) + 1);

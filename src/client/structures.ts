@@ -3830,7 +3830,12 @@ export class StructureView {
       }
       ruin = { gx, gz, loss, hit };
     }
-    made = wallOf(house);
+    // Broken plaster shows the brick and mortar under it: a heap is far less colourful.
+    const whole = wallOf(house);
+    made = {
+      color: new THREE.Color(whole.color).lerp(new THREE.Color(0x857b6c), 0.6).getHex(),
+      surf: whole.surf,
+    };
     try {
       if (state === 2) return rubbleParts(s, -l / 2, -w / 2, l, w, base, floors, low, ruin);
       if (state === 4)

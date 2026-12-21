@@ -73,6 +73,8 @@ import {
 import {
   INFO_CARRIED,
   INFO_INSIDE,
+  TASK_BROKEN,
+  TASK_PINNED,
   TASK_ROOF,
   INFO_REVEALED,
   INFO_SPOTTED,
@@ -399,7 +401,7 @@ export class UnitView {
   readonly load = new Uint8Array(MAX_UNITS);
   private readonly shots = new Uint8Array(MAX_UNITS);
   /** Per unit: job | stance, see TASK_* in the protocol. */
-  readonly task = new Uint8Array(MAX_UNITS);
+  readonly task = new Uint16Array(MAX_UNITS);
   /** Per unit: how it is told to move (SHAPE_*). */
   readonly shape = new Uint8Array(MAX_UNITS);
   /** Per unit: the sub-commander it answers to, or -1. */
@@ -1707,9 +1709,12 @@ export class UnitView {
       const coatOf = factionOf(teamId) * SEEDS;
       if (iconAlpha > 0 && alive) {
         // The same size on screen at any distance; brighter than the paint, to carry far.
-        const s = Math.sqrt(d2) * 0.018;
+        // Men gone to ground show small and dark; men on the run flash white (nerve.ts).
+        const pinned = (this.task[i] & TASK_PINNED) !== 0;
+        const flash = (this.task[i] & TASK_BROKEN) !== 0 && Math.sin(seconds * 9) > -0.2 ? 0.85 : 0;
+        const s = Math.sqrt(d2) * (pinned ? 0.0145 : 0.018);
         const lift = flying ? 0 : 1.2 + s * 0.5;
-        const sel = this.selected[i] ? 1.6 : 1;
+        const sel = this.selected[i] ? 1.6 : pinned ? 0.55 : 1;
         icons.put(
           x + up.x * lift,
           y + up.y * lift,
@@ -1718,9 +1723,9 @@ export class UnitView {
           right,
           up,
           this.kind[i],
-          Math.min(1, team[0] * 1.9 * sel + 0.04),
-          Math.min(1, team[1] * 1.9 * sel + 0.04),
-          Math.min(1, team[2] * 1.9 * sel + 0.04),
+          Math.min(1, team[0] * 1.9 * sel + 0.04 + flash),
+          Math.min(1, team[1] * 1.9 * sel + 0.04 + flash),
+          Math.min(1, team[2] * 1.9 * sel + 0.04 + flash),
           iconAlpha,
         );
       }
@@ -2081,7 +2086,8 @@ export class UnitView {
               else if (role === 3) kneel = halted * (1 - fight);
               else if (role === 0) kneel = halted * fight;
               // Pinned by a machine gun, the whole squad is flat.
-              if (seconds < this.pinnedUntil[i]) prone = halted;
+              if (seconds < this.pinnedUntil[i] || (this.task[i] & TASK_PINNED) !== 0)
+                prone = halted;
             }
             const burst = since * 7 + k * 0.37;
             const climbing = out < 1;

@@ -52,7 +52,9 @@ import {
   BASE_STRIDE,
   NO_AIM,
   TASK_MOVING,
+  TASK_BROKEN,
   TASK_HUNGRY,
+  TASK_PINNED,
   TASK_HOLD_FIRE,
   TASK_AMBUSH,
   TASK_ROOF,
@@ -295,7 +297,7 @@ function postSnapshot(w: World, simMs: number): void {
   const kinds = w.kind.slice(0, n);
   const load = w.load.slice(0, n);
   const heading = new Uint8Array(n);
-  const task = new Uint8Array(n);
+  const task = new Uint16Array(n);
   const alive = new Array<number>(MAX_TEAMS).fill(0);
   for (let i = 0; i < n; i++) {
     positions[2 * i] = fromFx(w.posX[i]);
@@ -319,7 +321,8 @@ function postSnapshot(w: World, simMs: number): void {
       (w.stance[i] === STANCE_AMBUSH ? TASK_AMBUSH : 0) |
       (onRoof(w, i) ? TASK_ROOF : 0) |
       ((w.flags[i] & FLAG_MOVING) !== 0 ? TASK_MOVING : 0) |
-      (w.ration[i] === 0 && NEEDS_SUPPLY[kind] ? TASK_HUNGRY : 0);
+      (w.ration[i] === 0 && NEEDS_SUPPLY[kind] ? TASK_HUNGRY : 0) |
+      (w.broken[i] > w.tick ? TASK_BROKEN : w.pinned[i] > w.tick ? TASK_PINNED : 0);
     if (KINDS[kind].turn > 0) {
       heading[i] = Math.round((Math.atan2(w.faceX[i], w.faceY[i]) * 128) / Math.PI) & 255;
     }

@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 
 const [out = 'heart', views = 'start:0,0,0,0', extra = ''] = process.argv.slice(2);
 const URL =
-  `http://127.0.0.1:${process.env.PORT ?? 4173}/?renderer=webgl&scale=fixed&debug=1&control=all` +
+  `http://127.0.0.1:${process.env.PORT ?? 4173}/?renderer=webgl&scale=fixed&debug=1${process.env.FOG ? '' : '&control=all'}` +
   `&ai=${process.env.AI ?? 'off'}&fog=${process.env.FOG ?? 0}&seed=1&map=heartland${extra ? '&' + extra : ''}`;
 const browser = await chromium.launch({
   args: [
@@ -45,7 +45,10 @@ for (const v of views.split(' ')) {
   if (Number.isNaN(x))
     [x, z] = await page.evaluate(() => {
       const u = window.__revolution.units;
-      const p = u.positions();
+      const p = [];
+      for (let i = 0; i < u.count; i++)
+        if ((u.info[i] & 3) === 1 && (u.info[i] & 64) === 0)
+          p.push([u.curr[2 * i], u.curr[2 * i + 1], (u.info[i] >> 2) & 3]);
       let best = [1024, 1024];
       let most = 0;
       for (let i = 0; i < p.length; i++) {
