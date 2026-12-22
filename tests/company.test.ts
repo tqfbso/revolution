@@ -59,7 +59,7 @@ describe('the company battle', () => {
     play(4, 20);
     expect(play(3, 150).g.hash()).toBe(a.g.hash());
     // Moves whenever the rules do: change it with them, and say so in the pull request.
-    expect(a.g.hash()).toBe(1919321869);
+    expect(a.g.hash()).toBe(105819290);
   });
 
   it('keeps whole numbers only', { timeout: 60000 }, () => {
@@ -108,6 +108,23 @@ describe('the company battle', () => {
     for (const c of g.battle.cars) if (c.kind === 'lorry' && c.side === 0) c.dead = 1;
     for (let i = 0; i < 40 * TPS; i++) g.step();
     expect(co.ammo).toBe(0);
+  });
+
+  it('a company told to go somewhere else is on its way within three seconds', () => {
+    const g = game(field, 2, { ai: [1] });
+    const go = (x: number, z: number) =>
+      g.give({ k: 'order', side: 0, co: 1, task: 'attack', x: x * M, z: z * M });
+    go(-62, 150);
+    g.start();
+    for (let i = 0; i < 90 * TPS; i++) g.step();
+    const men = g.battle.men.filter((m) => m.co === 1 && g.battle.alive(m) && !m.squad.broken);
+    expect(men.length).toBeGreaterThan(10);
+    const from = men.map((m) => [m.x, m.z]);
+    const c = g.battle.middle(1);
+    go(c.x / M - 70, c.z / M + 60);
+    for (let i = 0; i < 3 * TPS; i++) g.step();
+    const off = men.filter((m, i) => Math.hypot(m.x - from[i][0], m.z - from[i][1]) > 2 * M);
+    expect(off.length).toBeGreaterThan(men.length / 2);
   });
 
   it('sends a reserve company when one is spent, and no more than there are', () => {

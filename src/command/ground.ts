@@ -175,23 +175,27 @@ export interface Scars {
   crater(x: number, z: number, r: number): void;
 }
 
-export function ground(town: Town): { group: THREE.Group; scars: Scars } {
+export function ground(
+  town: Town,
+  renderer: THREE.WebGPURenderer,
+): { group: THREE.Group; scars: Scars } {
   const group = new THREE.Group();
   const fine = paint(town, NEAR, 4096, 0, 0, true);
   const wide = paint(town, WIDE / 2, 2048, (1024 - 1062) * 2, (1024 - 1112) * 2, false);
 
-  // Scars: a small picture over the middle, blackened as shells fall.
+  // Scars: a small picture over the middle, blackened as shells fall. It is kept in plain numbers,
+  // and only the patch round a new hole goes to the graphics card.
   const SCAR = 2048;
-  const sc = document.createElement('canvas');
-  sc.width = sc.height = SCAR;
-  const sg = sc.getContext('2d')!;
-  sg.fillStyle = '#000';
-  sg.fillRect(0, 0, SCAR, SCAR);
-  const scarTex = new THREE.CanvasTexture(sc);
-  scarTex.flipY = false;
-  scarTex.colorSpace = THREE.NoColorSpace;
-  scarTex.generateMipmaps = false;
-  scarTex.minFilter = THREE.LinearFilter;
+  const PATCH = 64;
+  const plain = (n: number) => {
+    const t = new THREE.DataTexture(new Uint8Array(n * n * 4), n, n);
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  };
+  const scarTex = plain(SCAR);
+  const patch = plain(PATCH);
+  const corner = new THREE.Vector2();
   const SH = 400;
 
   const at = (t: ReturnType<typeof paint>, p: V2) =>
@@ -438,43 +442,53 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
     group,
     scars: {
       crater(x, z, r) {
-        const u = ((x + SH) / (SH * 2)) * SCAR;
-        const w = ((z + SH) / (SH * 2)) * SCAR;
         const k = SCAR / (SH * 2);
-        sg.globalCompositeOperation = 'lighter';
-        const blot = (rad: number, col: string, n: number) => {
+        const left = Math.round((x + SH) * k) - PATCH / 2;
+        const top = Math.round((z + SH) * k) - PATCH / 2;
+        if (Math.min(left, top) < 0 || Math.max(left, top) > SCAR - PATCH) return;
+        const all = scarTex.image.data as Uint8Array;
+        const add = (i: number, j: number, c: number, v: number) => {
+          if (i < 0 || j < 0 || i >= PATCH || j >= PATCH) return;
+          const o = ((top + j) * SCAR + left + i) * 4 + c;
+          all[o] = Math.min(255, all[o] + v);
+        };
+        const mid = PATCH / 2;
+        /** soft round stains, one over the other: 0 burnt, 1 thrown earth */
+        const blot = (rad: number, c: number, v: number, n: number) => {
           for (let i = 0; i < n; i++) {
             const a = Math.random() * 6.28;
-            const d = Math.random() * rad * 0.45;
-            const q = rad * (0.5 + Math.random() * 0.6);
-            const g = sg.createRadialGradient(
-              u + Math.cos(a) * d * k,
-              w + Math.sin(a) * d * k,
-              0,
-              u + Math.cos(a) * d * k,
-              w + Math.sin(a) * d * k,
-              q * k,
-            );
-            g.addColorStop(0, col);
-            g.addColorStop(1, 'rgba(0,0,0,0)');
-            sg.fillStyle = g;
-            sg.fillRect(u - rad * 3 * k, w - rad * 3 * k, rad * 6 * k, rad * 6 * k);
+            const d = Math.random() * rad * 0.45 * k;
+            const q = rad * (0.5 + Math.random() * 0.6) * k;
+            const [u, w] = [mid + Math.cos(a) * d, mid + Math.sin(a) * d];
+            for (let t = Math.floor(w - q); t <= w + q; t++)
+              for (let e = Math.floor(u - q); e <= u + q; e++) {
+                const f = 1 - Math.hypot(e + 0.5 - u, t + 0.5 - w) / q;
+                // Fades like a gradient to nothing: in colour and in strength both.
+                if (f > 0) add(e, t, c, v * f * f);
+              }
           }
         };
-        blot(r, 'rgba(150,0,0,1)', 5);
-        blot(r * 1.3, 'rgba(0,70,0,1)', 6);
+        blot(r, 0, 150, 5);
+        blot(r * 1.3, 1, 70, 6);
         for (let i = 0; i < 26; i++) {
           // clods and streaks thrown out
           const a = Math.random() * 6.28;
-          const d = r * (0.8 + Math.random() * 1.9);
-          sg.strokeStyle = `rgba(${60 + Math.random() * 90},${Math.random() * 60},0,0.8)`;
-          sg.lineWidth = (0.12 + Math.random() * 0.3) * k;
-          sg.beginPath();
-          sg.moveTo(u + Math.cos(a) * d * k, w + Math.sin(a) * d * k);
-          sg.lineTo(u + Math.cos(a) * d * 1.18 * k, w + Math.sin(a) * d * 1.18 * k);
-          sg.stroke();
+          const d = r * (0.8 + Math.random() * 1.9) * k;
+          const [red, green] = [60 + Math.random() * 90, Math.random() * 60];
+          const wide = Math.min(1, (0.12 + Math.random() * 0.3) * k) * 0.8;
+          for (let s = d; s <= d * 1.18; s++) {
+            const [u, w] = [Math.floor(mid + Math.cos(a) * s), Math.floor(mid + Math.sin(a) * s)];
+            add(u, w, 0, red * wide);
+            add(u, w, 1, green * wide);
+          }
         }
-        scarTex.needsUpdate = true;
+        const small = patch.image.data as Uint8Array;
+        for (let j = 0; j < PATCH; j++) {
+          const o = ((top + j) * SCAR + left) * 4;
+          small.set(all.subarray(o, o + PATCH * 4), j * PATCH * 4);
+        }
+        patch.needsUpdate = true;
+        renderer.copyTextureToTexture(patch, scarTex, null, corner.set(left, top));
       },
     },
   };

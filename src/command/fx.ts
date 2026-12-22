@@ -137,18 +137,21 @@ export async function effects(ground: (x: number, z: number) => number) {
     });
     const cs = q.x.cos();
     const sn = q.x.sin();
+    // Thin air close to the eye: a cloud you fly through would fill the whole picture at once.
+    const clear = smoothstep(1, 3.4, cameraPosition.sub(p.xyz).length().div(p.w));
+    const wide = p.w.mul(clear.greaterThan(0.01).select(1, 0));
     const R = right.mul(cs).add(up.mul(sn)) as unknown as V3;
     const U = up.mul(cs).sub(right.mul(sn)) as unknown as V3;
     m.positionNode = p.xyz
-      .add(R.mul(positionGeometry.x.mul(p.w)))
-      .add(U.mul(positionGeometry.y.mul(p.w)))
+      .add(R.mul(positionGeometry.x.mul(wide)))
+      .add(U.mul(positionGeometry.y.mul(wide)))
       // flames stand in front of the hull they come out of, not inside it
       .add(normalize(cameraPosition.sub(p.xyz)).mul(i === 2 ? 1.7 : 0));
     const vR = varying(R);
     const vU = varying(U);
     const uv0 = varying(positionGeometry.xy.add(0.5));
     const f = varying(q.y);
-    const alpha = varying(q.z);
+    const alpha = varying(q.z.mul(clear));
     const tint = varying(c);
     const at = (fr: F) =>
       vec2(fr.mod(8).add(uv0.x), fr.div(8).floor().add(uv0.y.oneMinus())).div(8);

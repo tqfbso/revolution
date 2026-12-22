@@ -140,6 +140,7 @@ export function ui(): Ui {
     for (const x of b.men) if (x.co === co.id && b.alive(x)) [fear, up] = [fear + x.fear, up + 1];
     if (up && fear / up > 550) return 'Pinned down';
     const mine = b.squads.filter((q) => q.co === co.id && q.men.some((x) => b.alive(x)));
+    if (mine.filter((q) => q.broken).length * 2 > mine.length) return 'Ran, regrouping';
     const there = mine.length
       ? mine.filter((q) => q.there && !q.broken).length > mine.length / 2
       : b.cars.every((c) => c.co !== co.id || !b.alive(c) || c.there);

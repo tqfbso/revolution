@@ -32,6 +32,8 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
   const goal = { x: 0, z: 0, dist: 150, yaw: 0 };
   const now = { x: 0, y: 2, z: 0, dist: 150, yaw: 0 };
   let top = 0;
+  let turned = -1000;
+  let fresh = false;
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (PAN[e.code] || e.code === 'KeyQ' || e.code === 'KeyE') held.add(e.code);
@@ -44,8 +46,11 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
       e.preventDefault();
       if (!self.on) return;
       const k = Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.0032));
+      // The swipe that brought you to the top runs on by itself; only a new one opens the map.
+      if (e.timeStamp - turned > 220) fresh = goal.dist >= MAX;
+      turned = e.timeStamp;
       if (goal.dist >= MAX && k > 1) {
-        top += k - 1;
+        if (fresh) top += k - 1;
         if (top > 1.4) {
           top = 0;
           self.onTop();
