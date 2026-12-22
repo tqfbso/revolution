@@ -1,7 +1,9 @@
 """Cut and level the raw ElevenLabs takes in assets/audio/elevenlabs/command/ into
-public/audio/command/: each company's take split at its long pauses into the radio lines of
-src/command/radio.ts (same order as there), the shots trimmed, the loops made seamless.
+public/audio/command/: each speaker's take split at its long pauses into the lines that takes.json
+says it holds, the shots trimmed, the loops made seamless. Only lines that src/command/radio.ts
+speaks are written; the others stay in the take.
 Run: python3 tools/command/sfx.py (needs numpy and ffmpeg)."""
+import json
 import os
 import re
 import subprocess
@@ -12,7 +14,6 @@ OUT = "public/audio/command"
 SR = 44100
 SHOTS = {"tank-gun": 4.0, "autocannon": 1.1, "mortar": 5.0, "rocket": 2.6, "smoke": 4.0}
 LOOPS = {"tracks": 1.0, "fire": 1.0, "morning": 2.0}
-TAKES = {"voice-alder": "A", "voice-birch": "B", "voice-anvil": "C", "voice-hq": "MH"}
 
 
 def read(name):
@@ -54,17 +55,35 @@ for name, over in LOOPS.items():
     write(name, a * min(0.12 / np.sqrt(np.mean(a**2)), 0.95 / np.abs(a).max()))
     print(f"{name}: {len(a) / SR:.2f} s loop")
 
-keys = re.findall(r"^  '([ABCMH]:[a-z:]+)':", open("src/command/radio.ts").read(), re.M)
-for name, who in TAKES.items():
-    want = [k for w in who for k in keys if k[0] == w]
+spoken = set(re.findall(r"^  '([A-Z]:[a-z:]+)':", open("src/command/radio.ts").read(), re.M))
+for f in os.listdir(OUT):
+    if re.match(r"[A-Z]_", f):
+        os.remove(f"{OUT}/{f}")
+for name, take in json.load(open(f"{SRC}/takes.json")).items():
+    want = list(take["lines"])
     a = read(name)
     e, n = level(a)
-    loud = np.nonzero(e > np.abs(a).max() * 0.012)[0]
-    # The longest quiet stretches are the pauses between lines.
-    gaps = sorted(range(1, len(loud)), key=lambda i: loud[i - 1] - loud[i])[: len(want) - 1]
-    cut = [0, *sorted(gaps), len(loud)]
-    for k, i, j in zip(want, cut, cut[1:]):
-        s = a[max(0, (loud[i] - 2) * n) : (loud[j - 1] + 5) * n]
+    quiet = np.abs(a).max() * 0.012
+    if "starts" in take:
+        # ElevenLabs says when each line begins; the cut goes where it is quietest just before that.
+        at = []
+        for s in take["starts"]:
+            i = int(s * SR / n)
+            at.append(max(0, i - 20) + int(np.argmin(e[max(0, i - 20) : i + 3])))
+        parts = []
+        for i, j in zip(at, [*at[1:], len(e)]):
+            on = i + np.nonzero(e[i:j] > quiet)[0]
+            parts.append((on[0], on[-1]))
+    else:
+        # The longest quiet stretches are the pauses between lines.
+        loud = np.nonzero(e > quiet)[0]
+        gaps = sorted(range(1, len(loud)), key=lambda i: loud[i - 1] - loud[i])[: len(want) - 1]
+        cut = [0, *sorted(gaps), len(loud)]
+        parts = [(loud[i], loud[j - 1]) for i, j in zip(cut, cut[1:])]
+    for k, (i, j) in zip(want, parts):
+        if k not in spoken:
+            continue
+        s = a[max(0, (i - 2) * n) : (j + 5) * n]
         s = s * min(0.1 / np.sqrt(np.mean(s**2)), 0.95 / np.abs(s).max())
         write(k.replace(":", "_"), s, "48k", 24000)
         print(f"{k}: {len(s) / SR:.2f} s")

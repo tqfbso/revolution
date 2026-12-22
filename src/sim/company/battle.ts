@@ -1056,6 +1056,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       if (chance(p)) {
         events.push({ t: 'strike', at: [x, y, z], wall: false, big: big ? 5000 : 2000 });
         smash(t, big ? span(75, 160) : t.kind === 'tank' ? 1 : 15);
+        if (t.dead && t.kind === 'tank') say(c.side, c.co, 'kill', s(45));
       } else events.push({ t: 'blast', at: [x, height(x, z), z], r: big ? 800 : 300 });
       return;
     }

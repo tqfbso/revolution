@@ -21,20 +21,24 @@ All files: MP3, 44.1 kHz, stereo. Durations from ffprobe.
 
 # Batch 2: the bridge battle (`command/`)
 
-Generated 2026-12-22 for Fabio, who approved up to 3,000 credits; about 1,500 were used. One take
+Generated 2026-12-22 for Fabio, who approved up to 3,000 credits; about 2,830 were used. One take
 each, nothing re-generated. Flow: "Revolution 2 command battle: radio and sounds"
 (`7W94vbTaW483G7XigMqG`). `tools/command/sfx.py` cuts these into `public/audio/command/`.
 
-The four `voice-*.mp3` files are `eleven_v4`. Each holds every line of one speaker in the order of
-`src/command/radio.ts`, with a long pause between lines, which is where the script cuts. Changing a
-line means a new take of that speaker.
+The `voice-*.mp3` files are `eleven_v4`. Each holds the lines of one speaker with a pause between
+them; `takes.json` says which, in order, and for the later ones where each begins. Changing a line
+means a new take of that speaker.
 
-| File            | Speaker                     | Voice ID             | Credits |
-| --------------- | --------------------------- | -------------------- | ------- |
-| voice-alder.mp3 | Alder, first rifle company  | 7rQX8r6PVq3gfJ8rZzyE | 440     |
-| voice-birch.mp3 | Birch, second rifle company | qQ6yw8h6WDUGtFoZPHRq | 344     |
-| voice-anvil.mp3 | Anvil, tanks                | kVBPcEMsUF1nsAO1oNWw | 461     |
-| voice-hq.mp3    | Mortars, then Brigade       | GLSWsaquVBsIPLPPRi2s | 180     |
+| File              | Speaker                     | Voice ID             | Credits |
+| ----------------- | --------------------------- | -------------------- | ------- |
+| voice-alder.mp3   | Alder, first rifle company  | 7rQX8r6PVq3gfJ8rZzyE | 440     |
+| voice-birch.mp3   | Birch, second rifle company | qQ6yw8h6WDUGtFoZPHRq | 344     |
+| voice-anvil.mp3   | Anvil, tanks                | kVBPcEMsUF1nsAO1oNWw | 461     |
+| voice-hq.mp3      | Mortars, then Brigade       | GLSWsaquVBsIPLPPRi2s | 180     |
+| voice-cedar.mp3   | Cedar, third rifle company  | wa4sQVgbDDzUDEzJwch3 | 380     |
+| voice-elm.mp3     | Elm, company on foot        | XbmZFeVTM7a3KdhpUyBi | 323     |
+| voice-flint.mp3   | Flint, scouts               | rjKtzJx9xv9eARrF8yjv | 310     |
+| voice-brigade.mp3 | Brigade, places and supply  | GLSWsaquVBsIPLPPRi2s | 306     |
 
 The rest are `eleven_text_to_sound_v3`, 89 credits together.
 
