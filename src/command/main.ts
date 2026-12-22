@@ -258,6 +258,7 @@ async function start() {
     let who: Who = co < 0 ? 'H' : p.who(co);
     if (key === 'shot' || key === 'smokeshot') who = 'M';
     if (key === 'convoy') [who, key] = ['H', `convoy:${p.who(co)}`];
+    if (key === 'fresh') who = 'H';
     if (key === 'lost' && b.companies[co]?.kind === 'supply') return;
     // Orders are answered at once; old news is dropped.
     if (net.length > 3) net.splice(1, 1);
