@@ -1,6 +1,10 @@
 # City of Ash and landmarks: work log from the prototype
 
-Written on the prototype branch, 12 December 2026. The plan that is followed now is [docs/v2/PLAN.md](v2/PLAN.md); the open items below are folded into its milestones V2-2 to V2-4.
+> Superseded on 14 December 2026. Revolution II is now a separate squad-scale game on the branch
+> `v2`, with its own plan. What was built from this one is part of Revolution on `main`. Kept as
+> a record: don't plan work from it.
+
+Written on the prototype branch, 12 December 2026. The open items below were folded into milestones V2-2 to V2-4 of [docs/v2/PLAN.md](v2/PLAN.md).
 
 ## City of Ash
 
