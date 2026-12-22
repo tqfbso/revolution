@@ -1,7 +1,7 @@
 # Architecture
 
 Revolution is a browser RTS built for very large battles (target: 3000+ units at 60 fps)
-and for lockstep multiplayer later. Those two goals drive every structural choice below.
+and for lockstep multiplayer. Those two goals drive every structural choice below.
 
 ## The two halves
 
@@ -50,7 +50,8 @@ later spawns, lowest index first. No per-tick allocation in the hot loops.
 
 ## The map (`src/sim/map.ts`)
 
-A 256x256 grid of 4-unit cells: an integer heightfield and a terrain type per cell,
+A square grid of 4-unit cells, 256 to a side, or 512 on the large ground of Heartland
+(`src/sim/size.ts`): an integer heightfield and a terrain type per cell,
 generated from the seed. Per movement class (vehicle, foot) it holds a cost per cell
 (0 = impassable) and, for every cell, the nearest passable one, used to move spawn points
 and order targets off ground a unit cannot stand on. The collision grid uses the same cells.
@@ -102,7 +103,8 @@ move orders live in the world, shared by goal and class and built on first use.
 4. Acquire targets: nearest living enemy within 44 units that is in line of sight and not
    concealed (forest, rubble, or a building it has not fired from). Units without a target
    look every 4 ticks, everyone re-evaluates every 16, staggered by id; sight to the current
-   target is re-checked every 4. Sight tests are the costly part, so they run last, only
+   target is re-checked every 4. On the large ground the reach is 150 units.
+   Sight tests are the costly part, so they run last, only
    for a candidate closer than the best so far, at most 8 per search.
 5. Steer: units free to fight close to weapon range and hold; plain move orders keep moving.
    Straight line if walkable, else the flowfield.
@@ -284,7 +286,7 @@ canvas ten times a second. Selection, control groups and the minimap are client 
 ## Current limits, on purpose
 
 - Your base buildings lift the fog for 28 units around them, on the client only: in the
-  sim a building spots nothing. Enemy base buildings are drawn from the start.
+  sim a building spots nothing. Enemy base buildings are drawn once you have found them.
 - A game is described by one Match (decision 140, `src/sim/match.ts`), and every order a
   player, a computer or a staff gives is signed with its army and checked against it inside
   the sim (`admit` in `src/sim/guard.ts`). The sim does not yet know which player of a
@@ -294,4 +296,3 @@ canvas ten times a second. Selection, control groups and the minimap are client 
 - If all 96 flowfield slots are in use, further units walk straight until one frees up.
 - An order says which tick's picture it was given on (`seen`), and a unit born since is left
   out of it, so an order no longer reaches whatever took a dead unit's number.
-- Models are untextured procedural geometry (see decision 011).

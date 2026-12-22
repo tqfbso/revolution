@@ -302,17 +302,16 @@ each line below needs Fabio's overlay numbers before it is believed.
 
 ## 6. Phases
 
-Weights follow the usual scale (light, medium, heavy). Models follow the agreed split:
-Fable 5.2 for core systems, Sonnet 5.5 for features, interface and balance.
+Weights follow the usual scale (light, medium, heavy).
 
-| Phase                        | What Fabio gets                                                                                                                                                                                       | Weight | Model                                                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| U1 Buildings that die slowly | Four states, building classes, wall and structural damage, ruins that cannot be destroyed further, staged collapse losses, damage looks. On the existing maps. Directly answers "too easy to destroy" | Medium | Sonnet 5.5 (the rules sit in code paths that exist); Fable 5.2 only if the per-face line of sight proves awkward |
-| U2 Hold and take a block     | Fortify, repair, barricades, linked buildings and mouseholes, "garrison this block", storming                                                                                                         | Heavy  | Fable 5.2 for storming and links; Sonnet 5.5 for commands and the command card                                   |
-| U3 Streets                   | Street and alley terrain, column movement in corridors, local map updates, rubble spill and clearing, a grey-box city generator with districts and sites. Playable but ugly                           | Heavy  | Fable 5.2                                                                                                        |
-| U4 The city's look           | Block meshes per state, the prop kit, far-distance facades, roof fade, fires and dust, performance work against the budget                                                                            | Heavy  | Fable 5.2 for the renderer structure; Sonnet 5.5 for the prop kit                                                |
-| U5 Urban AI and urban units  | AI that holds blocks, fortifies, storms, routes by street, keeps armour out of unscreened streets; marksman team; top attack; drone rules                                                             | Heavy  | Fable 5.2                                                                                                        |
-| U6 Tuning after play         | Numbers, from Fabio's games                                                                                                                                                                           | Light  | Sonnet 5.5                                                                                                       |
+| Phase                        | What Fabio gets                                                                                                                                                                                       | Weight |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| U1 Buildings that die slowly | Four states, building classes, wall and structural damage, ruins that cannot be destroyed further, staged collapse losses, damage looks. On the existing maps. Directly answers "too easy to destroy" | Medium |
+| U2 Hold and take a block     | Fortify, repair, barricades, linked buildings and mouseholes, "garrison this block", storming                                                                                                         | Heavy  |
+| U3 Streets                   | Street and alley terrain, column movement in corridors, local map updates, rubble spill and clearing, a grey-box city generator with districts and sites. Playable but ugly                           | Heavy  |
+| U4 The city's look           | Block meshes per state, the prop kit, far-distance facades, roof fade, fires and dust, performance work against the budget                                                                            | Heavy  |
+| U5 Urban AI and urban units  | AI that holds blocks, fortifies, storms, routes by street, keeps armour out of unscreened streets; marksman team; top attack; drone rules                                                             | Heavy  |
+| U6 Tuning after play         | Numbers, from Fabio's games                                                                                                                                                                           | Light  |
 
 Status 2026-11-13: U1 built (decision 074). Of U2, storming is built (decision 086); of U3,
 the city generator and its streets are built and the city is the default map (decision

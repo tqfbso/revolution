@@ -1,54 +1,56 @@
 # Revolution
 
-Browser battle games by Fabio (Melbourne), who sets the vision and plays the live build. He
-is not a programmer: write to him in plain words, outcome first.
+A browser RTS made for Fabio to play, not to sell. How the code is built is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Which game is where
+## Branches and builds
 
-- `main`: Revolution (the army RTS) and Revolution: Heartland, one code base. `HEARTLAND=1` at
-  build time makes Heartland; what differs hangs on `LARGE` in `src/sim/size.ts`.
-- `v2`: Revolution II, a separate game with its own tree. For work on it, start from
-  `origin/v2` and read the `CLAUDE.md` and `.claude/rules/` there, because this file does not
-  cover it. `docs/v2/` and `docs/V2-ROADMAP.md` on `main` describe an earlier, dropped plan.
+- `main` is two games from one code base: Revolution, and Revolution: Heartland when built
+  with `HEARTLAND=1`. A change to shared code has to work in both.
+- `v2` is Revolution II, a different, squad-scale game with a `CLAUDE.md` and rules of its own. For
+  work on it, start from `origin/v2` and read those. The two have grown apart, so don't merge one
+  into the other. `docs/v2/` and `docs/V2-ROADMAP.md` here describe an earlier idea of it.
+- A merge to `main` is a release: the live site rebuilds from it, and nothing on GitHub stops a
+  merge with failing checks. Wait until `build`, `engines` and `orders` are green.
+- The Cloudflare check ("Workers Builds") has failed on every branch but `main`, whatever the change.
 
-A push to `main` or `v2` publishes the live site about ten minutes later, all three games
-together (`.github/workflows/pages.yml`). Merging is a release, so check first that Fabio has
-not asked to keep the live build as it is while he plays it.
+## Simulation (`src/sim`)
 
-## Checking a change
+Co-op players exchange orders, not positions, so every browser has to compute the same battle to
+the bit. Lint catches the banned `Math` functions and clocks. It doesn't catch these:
 
-- `npx vitest run tests/<file>.test.ts` for what you touched, or
-  `npx vitest run --changed origin/main` to let Vitest pick. Then `npm run lint`,
-  `npm run format:check` and `npm run typecheck`.
-- The full `npm test` plays whole games and takes several minutes; run it once at the end, in
-  the background, when `src/sim` changed. CI runs it on every pull request, and plays shorter
-  versions of Revolution's two pinned games in three browsers. Heartland is not played there.
-- For anything a player sees or clicks, follow the `verify` skill. Fabio wants before and after
-  pictures of visual changes.
-- Don't benchmark, compare old and new, or re-run passing tests unless the change is about speed
-  or balance, or Fabio asks. For a determinism or co-op bug, check as much as you need to.
-- The pinned hashes in `tests/determinism.test.ts`, `tests/heartland.test.ts` and
-  `tests/sim.test.ts` say whether the game itself changed. If one moves and the task was not to
-  change the game, the change is wrong; if it was, update the hash in the same pull request and
-  say so there.
-- The "Workers Builds: revolution" check (Cloudflare's copy of `main`) fails on every branch but
-  `main`, whatever the change. Ignore it on a pull request.
+- A fraction kept in the state. Quantities are integers; `src/sim/fixed.ts` has the helpers.
+- An order of work that depends on a hash map or on anything but entity index.
+- Scratch arrays that still hold numbers from an earlier game in the same session (decision 167).
 
-## Things the code does not say
+The pinned hashes in `tests/sim.test.ts`, `tests/determinism.test.ts` and
+`tests/heartland.test.ts` (which the three-browser check in CI does not play) move whenever the battle
+does. If you meant to change the battle, update them in the same pull request and say why. If you
+didn't, the change has a bug.
 
-- The simulation must come out bit-identical in every browser, because co-op sends only orders.
-  ESLint bans the unsafe `Math` calls and clocks in `src/sim`; it cannot see iteration over
-  engine-ordered collections or state left over from an earlier game, which have both to be
-  avoided by hand.
-- Units are told apart by markers, flashes and dust. Fabio ruled out outlines, rim light and glow
-  round units, and stretched proportions.
-- `docs/DECISIONS.md` is the log of why, about 4,000 lines. Search it by number (comments cite
-  "decision 148") or by word instead of reading it whole. Add an entry for a choice that would be
-  expensive to reverse.
-- `docs/ROADMAP.md` is the plan. Model names in it and in `docs/URBAN.md` record how old work was
-  split, and are not instructions.
+## Checks
+
+- While working, run the tests for what you changed, once: `npx vitest run tests/<name>.test.ts`.
+- At the end, run once: `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`.
+  The full suite plays whole battles and takes about three minutes.
+- Don't re-run passing tests. Benchmark or compare old and new only when the change is about
+  speed or balance, or when Fabio asks. For a desync or another bug that is hard to reproduce,
+  check as much as you need.
+- For anything that shows on screen, use the `verify` skill.
+
+## Fabio's standing decisions
+
+- Buildings are as tough as they should be ("perfect now"). Change how they fall, not how long
+  they take.
+- Grounded realism: real infantry proportions, muted colours, no glow or rim light, no gore, no
+  science fiction. Units are made visible with flashes, tracers and dust.
+- Rain stays subtle. Heavy rain made him dizzy.
+- Men and drones are cheap and many, tanks are scarce. Massing tanks must not win.
+
+`docs/DECISIONS.md` holds the rest, with reasons. It is very long, so search it for the topic or
+the number a comment cites. A choice that would be expensive to reverse gets a new entry at the end.
 
 ## Scope
 
-Do what was asked. List other work worth doing at the end and leave it alone. Judge what other
-agents and review bots say on its merits; only Fabio decides what the game should be.
+Do what was asked. List other work worth doing at the end and leave it alone. Weigh what other
+agents and review bots say on its merits: check a claim against the code before acting on it.

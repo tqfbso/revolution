@@ -265,20 +265,20 @@ research behind it, the performance budget and the open questions, is in `URBAN.
   vehicles that blow up, the fight inside)
 - U2 Hold and take a block. BUILT 2026-11-13 (decision 086): storming an enemy-held
   building, with breaches and smoke taking away the defender's edge; the AI storms too.
-  Still to do (Fable 5.2 with Sonnet 5.5 for the interface): fortify, repair, barricades,
+  Still to do: fortify, repair, barricades,
   linked buildings with mouseholes, "garrison this block"
 - U3 Streets. BUILT 2026-11-13 (decision 087): the city map, generated round nine flags,
-  436 buildings, streets and street furniture, now the default map. Still to do (Fable
-  5.2): columns in corridors, local map updates, rubble that shuts streets and engineers
+  436 buildings, streets and street furniture, now the default map. Still to do:
+  columns in corridors, local map updates, rubble that shuts streets and engineers
   that clear it
 - U4 The city's look. MOSTLY BUILT 2026-11-13 (decision 091): street rubble, repair and
   fortify, fortified ruins, varied roofs and fronts, materials and signs. Still open: far
-  facades and the roof fade. The plan was: (heavy, Fable 5.2 with Sonnet 5.5 for props): block meshes per state,
+  facades and the roof fade. The plan was: block meshes per state,
   the prop kit, far facades, roof fade, against a stated budget
 - U5 Urban AI. BUILT 2026-11-14 (decision 110): the computer holds, fortifies and storms
   blocks and uses ruins. The urban units (marksman team, top attack on tanks in streets,
   drone rules) move to the factions (M10)
-- U6 Tuning after play (light, Sonnet 5.5)
+- U6 Tuning after play
 
 Order agreed with Fabio on 2026-11-13 (morning): U1, then the soldiers and the cameras,
 then co-op (if approved), then U2 to U5, then the factions, so that each faction's roster
@@ -361,22 +361,22 @@ Each item rides with the work it belongs to, in this order:
   Then: a pixel budget per graphics level, the shadow map redrawn every second frame
   below `high`, and a step down in graphics level when render scale alone is not enough
 - R4 Weather. BUILT 2026-11-15 as rain, fog and snow that also shorten sight (decision
-  125); low sun and light shafts are not built. The plan was: Light and weather presets (medium, Sonnet 5.5). After U3, so the city is lit on
+  125); low sun and light shafts are not built. The plan was: Light and weather presets. After U3, so the city is lit on
   purpose. Low sun, overcast and rain as chosen looks, with fog that takes its colour
   from the sun. Analytic fog on every level; light shafts marched through the shadow map
   on `high` only. Render-only: weather that changes sight or movement would be a sim
   feature and is not part of this
 - R5 Material sets baked on the graphics card. BUILT 2026-11-13 for the city (decision
   091): eight surfaces as layers of one array texture; the land's textures stay in
-  `textures.ts`. The plan was: (medium, Fable 5.2 for the baker, Sonnet
-  5.5 for the surfaces). With U4, the city's look. Replaces the canvas bake in
+  `textures.ts`. The plan was:
+  With U4, the city's look. Replaces the canvas bake in
   `textures.ts`: each surface (asphalt, concrete, brick, plaster, corrugated steel,
   painted metal, rust) is a small shader baked at start-up into colour, height and
   roughness, with normals derived from the height, large-scale variation to hide the
   repeat, and a wetness term the weather presets can drive. Still nothing to download
   (decision 060 stands)
 - R6 Drawn signage. BUILT 2026-11-13 (decision 091): shop fascias, street plates and
-  roof hoardings on one sheet. Road markings already existed. The plan was: (small to medium, Sonnet 5.5). With U4. Street
+  roof hoardings on one sheet. Road markings already existed. The plan was: With U4. Street
   signs, shop fronts, house numbers, lane lines and crossings drawn as canvas text and
   shapes into one atlas, then scratched and faded; placed as props that dress and never
   play
@@ -582,5 +582,6 @@ Revolution I, built with `HEARTLAND=1`, live at `/heartland/`. What it is and wh
 ## Revolution II (from 2026-12-12)
 
 Fabio, 2026-12-12: a second version on this engine, with better demolition, graphics and
-performance first, then a campaign. Its plan is [docs/v2/PLAN.md](v2/PLAN.md), which says
-where it deviates from the order above.
+performance first, then a campaign. That [plan](v2/PLAN.md) was superseded on 2026-12-14: what
+was built of it went into Revolution on `main`, and Revolution II became a separate squad-scale
+game on the branch `v2`.
