@@ -471,7 +471,8 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
   };
   const newWay = (cost: Uint8Array, x: number, z: number, need: number[]): Way => {
     const w = startWay(cost, x, z, need, spare.pop());
-    jobs.push(w);
+    // The latest first: those men are waiting for it.
+    jobs.unshift(w);
     return w;
   };
   const alive = (t: Man | Car | null): t is Man | Car =>
@@ -529,7 +530,16 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     if (!co || co.gone || co.spent) return false;
     const from = middle(id);
     if (!from.n) return false;
+    // A fresh word from the company gets men off the ground, but not twice in a breath.
+    const stir = tick - co.told > s(20);
     co.told = tick;
+    // Men who ran can be got hold of again once nobody is shooting at them.
+    if (stir)
+      for (const q of mineOf(id))
+        if (q.broken && tick - q.contact > s(4)) {
+          q.broken = false;
+          q.will = Math.max(q.will, 420);
+        }
     const mine = mineOf(id).filter((q) => !q.broken);
     const wheels = carsOf(id).filter((c) => !c.hurt || o.task === 'back');
     if (o.task === 'hold') {
@@ -569,8 +579,9 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       q.slotZ = at.z;
       q.there = false;
       q.storm = -1;
-      q.delay = tick + i * (o.task === 'attack' ? 44 : 16);
+      q.delay = tick + i * (o.task === 'attack' ? 10 : 6);
       for (const m of q.men) {
+        if (stir) m.fear = idiv(m.fear * 6, 10);
         m.going = false;
         m.into = -1;
       }
@@ -580,7 +591,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       c.slotX = at.x;
       c.slotZ = at.z;
       c.there = false;
-      c.delay = tick + i * 24;
+      c.delay = tick + i * 14;
     });
     dropWay(co.foot);
     dropWay(co.tracks);
@@ -789,14 +800,14 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     m.fell = tick;
     m.speed = 0;
     m.onBack = icos(swing(m.yaw, angle(fx - m.x, fz - m.z)) & 65535) > 0;
-    m.squad.will -= idiv(520, m.squad.full) + 40;
+    m.squad.will -= idiv(440, m.squad.full) + 30;
     for (const o of m.squad.men) o.fear = Math.min(1000, o.fear + 200);
     touch(m.squad);
   };
   const scare = (m: Man, k: number) => {
     m.fear = Math.min(1000, m.fear + (m.house >= 0 ? idiv(k * 6, 10) : k));
     touch(m.squad);
-    m.squad.will -= idiv(k * 18 + roll(1000), 1000);
+    m.squad.will -= idiv(k * 11 + roll(1000), 1000);
   };
   const smash = (c: Car, k: number) => {
     if (c.dead) return;
@@ -950,8 +961,8 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         if (o !== t && alive(o) && Math.abs(o.x - t.x) + Math.abs(o.z - t.z) < 6500)
           scare(o, idiv(near, 2));
     if (!last) return;
-    // In ten-thousandths: about one burst in thirty finds a man in the open at 75 m.
-    let p = 330;
+    // In ten-thousandths: about one burst in forty-five finds a man in the open at 75 m.
+    let p = 220;
     p = idiv(
       p * (inside ? 30 : idiv((t.low ? 32 : 100) * (100 - idiv(t.cover * 6, 10)), 100)),
       100,
@@ -961,6 +972,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     if (m.mg) p = idiv(p * 17, 10);
     // He runs from wall to wall, not down the street.
     if (t.squad.broken) p = idiv(p * 4, 10);
+    else if (t.speed > 2600) p = idiv(p * 6, 10);
     if (chance(p)) hurt(t, m.x, m.z);
   };
 
@@ -1041,7 +1053,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         breach(h, [x, y, z], [0, 0], span(1300, 1900), 800, 1200, 500, x, z + 20000);
       } else {
         events.push({ t: 'blast', at: [x, Math.max(-800, height(x, z)), z], r: 1150 });
-        burst(x, z, 7000, 5000, x, z + 1000);
+        burst(x, z, 7000, 4000, x, z + 1000);
         for (const c of cars)
           if (alive(c) && dist(c.x - x, c.z - z) < 4000) smash(c, c.kind === 'tank' ? 15 : 60);
       }
@@ -1075,7 +1087,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     const gy = height(x, z);
     if (big) events.push({ t: 'blast', at: [x, gy, z], r: 1000 });
     else events.push({ t: 'strike', at: [x, gy + 100, z], wall: false, big: 2400 });
-    burst(x, z, big ? 6000 : 2400, big ? 4500 : 2000, c.x, c.z);
+    burst(x, z, big ? 6000 : 2400, big ? 3300 : 1300, c.x, c.z);
   };
 
   // ---------------------------------------------------------------- moving
@@ -1174,7 +1186,9 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       dir.x = dir.z = 0;
       const pinned = m.fear > 720 && !q.broken;
       const mine = (idiv(tick, 110) + q.id) % 2 === m.spot % 2;
-      const bound = !contact || mine || q.broken;
+      // Told to go, all go at once; after that one half moves while the other shoots.
+      const dash = tick - co.told < s(12);
+      const bound = !contact || mine || q.broken || dash || co.order.task !== 'attack';
       if (m.going) {
         const dx = m.goX - m.x;
         const dz = m.goZ - m.z;
@@ -1196,7 +1210,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
           // Across a street straight, but round a corner by feel.
           dir.x = idiv(dx * 1024, d);
           dir.z = idiv(dz * 1024, d);
-          v = pinned ? 420 : contact || q.storm >= 0 ? 3300 : 1700;
+          v = pinned ? 420 : contact || q.storm >= 0 ? 3800 : 1700;
         }
       } else if (!q.there && tick > q.delay && !pinned && bound) {
         const tx = q.slotX + ((m.spot % 4) * 2 - 3) * 1600;
@@ -1215,15 +1229,16 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
             dir.x = x - idiv(z * o, 1024);
             dir.z = z + idiv(x * o, 1024);
           } else if (far && way && !way.done) {
-            // Still working out the way.
-            dir.x = dir.z = 0;
+            // Still working out the way: off in the right direction meanwhile.
+            dir.x = idiv(dx * 1024, d);
+            dir.z = idiv(dz * 1024, d);
           } else {
             if (far && way?.done) needWay(way, m.x, m.z);
             dir.x = idiv(dx * 1024, d);
             dir.z = idiv(dz * 1024, d);
           }
           if (dir.x || dir.z) {
-            v = q.broken || contact ? 3300 : co.order.task === 'attack' ? 2900 : 1750;
+            v = q.broken || contact || dash ? 3800 : co.order.task === 'attack' ? 3000 : 2200;
             v = idiv(v * (940 + idiv(m.luck * 12, 100)), 1000);
           }
         }
@@ -1343,7 +1358,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         for (const m of up) m.gone = true;
       return;
     }
-    if (fear < 250) q.will = Math.min(1000, q.will + 2);
+    if (fear < 250) q.will = Math.min(1000, q.will + 3);
     else if (fear > 800) q.will -= 5;
     if (q.broken) {
       // Runs until it is clear of them, gets its breath back, then goes to where it was sent.
@@ -1356,7 +1371,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         q.there = true;
         for (const m of up) shelter(m, 9000);
       }
-      if (q.there && q.will > 550 && tick - q.contact > s(12)) {
+      if (q.there && q.will > 480 && tick - q.contact > s(8)) {
         q.broken = false;
         q.there = co.order.task === 'hold';
         if (!q.there && co.foot) {
@@ -1715,7 +1730,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     step() {
       if (!live) return;
       tick++;
-      let work = 12000;
+      let work = 30000;
       while (work > 0 && jobs.length) {
         work -= workOn(jobs[0], work) || 1;
         if (jobs[0].done) jobs.shift();

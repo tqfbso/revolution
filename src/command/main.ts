@@ -63,6 +63,7 @@ async function start() {
   const renderer = new THREE.WebGPURenderer({
     forceWebGL: q.get('renderer') === 'webgl2',
     powerPreference: 'high-performance',
+    alpha: false,
   });
   document.body.prepend(renderer.domElement);
   document.body.append(build);
@@ -104,7 +105,7 @@ async function start() {
     effects(town.height),
     stand,
   ]);
-  const land = ground(town);
+  const land = ground(town, renderer);
   const build_ = houses(town);
   scene.add(await drawStreet(town, lay));
   scene.add(land.group, build_.group, green!.group, people.group, machines.group, fx.group);
