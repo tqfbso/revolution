@@ -1,5 +1,8 @@
 # Revolution II: milestones
 
+> Superseded on 14 December 2026. Revolution II started again as a squad-scale game on the `v2`
+> branch, with its own roadmap there. This plan is kept as a record.
+
 Kept in build order. A milestone is done when its "done when" line is true and Fabio has
 tried it. `docs/ROADMAP.md` remains the record of Revolution I.
 

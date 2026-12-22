@@ -1,8 +1,13 @@
-# Revolution II
+# Revolution
 
-Revolution II is built on the Revolution I engine. It adds **City of Ash**, a
-three-operation solo campaign, and is growing better demolition, graphics and performance.
-See the [vision](docs/v2/VISION.md) and the [milestones](docs/v2/PLAN.md).
+Two battle games for the browser from one code base:
+
+- **Revolution**, the army RTS: skirmish against the computer, co-op, and the City of Ash campaign.
+- **Revolution: Heartland**, the same engine on a real river town, with bigger armies and longer
+  ranges. `HEARTLAND=1` at build time makes it.
+
+Revolution II, a squad-scale tactical game, is a separate project on the `v2` branch.
+
 Run `npm ci` and `npm run dev` to play. For static hosting, run
 `npm run build` and serve the contents of `dist/` over HTTP.
 
@@ -71,7 +76,7 @@ npm run lint && npm run format:check && npm run typecheck
 npm run build      # production build in dist/
 ```
 
-Every merge to `main` runs CI and deploys to GitHub Pages.
+Every merge to `main` or `v2` runs CI and then publishes all three games to GitHub Pages.
 
 ## Docs
 
