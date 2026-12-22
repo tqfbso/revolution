@@ -19,6 +19,8 @@ Stop an older preview first, or `--strictPort` fails. Then use the script that f
   after a change to input, the command card or the interface. With no army named it tries all.
 - `VIEWS=start node tools/lookshots.mjs <out-prefix>`: pictures of the game. Other views are
   `town`, `street`, `close` and `battle`. Fabio judges the look from `start`, the first thing he sees.
+- `node tools/heartland/shots.mjs <out-prefix> "start:0,0,0,0"`: the same for Heartland. With
+  `PORT=4174` it uses a second preview on that port.
 - `tools/perfprobe.mjs`: triangles and draw calls for 3,000 units, for a change to what is drawn.
 
 For anything else, write a short Playwright script. Copy the browser flags from

@@ -7,8 +7,9 @@ A browser RTS made for Fabio to play, not to sell. How the code is built is in
 
 - `main` is two games from one code base: Revolution, and Revolution: Heartland when built
   with `HEARTLAND=1`. A change to shared code has to work in both.
-- `v2` is Revolution II, a different, squad-scale game. The two have grown apart, so don't merge
-  one into the other. `docs/v2/` and `docs/V2-ROADMAP.md` here describe an earlier idea of it.
+- `v2` is Revolution II, a different, squad-scale game with a `CLAUDE.md` and rules of its own. For
+  work on it, start from `origin/v2` and read those. The two have grown apart, so don't merge one
+  into the other. `docs/v2/` and `docs/V2-ROADMAP.md` here describe an earlier idea of it.
 - A merge to `main` is a release: the live site rebuilds from it. GitHub accepts changes to it only
   through a pull request with `build`, `engines` and `orders` green.
 - The Cloudflare check ("Workers Builds") has failed on every branch but `main`, whatever the change.
@@ -22,7 +23,8 @@ the bit. Lint catches the banned `Math` functions and clocks. It doesn't catch t
 - An order of work that depends on a hash map or on anything but entity index.
 - Scratch arrays that still hold numbers from an earlier game in the same session (decision 167).
 
-The pinned hashes in `tests/sim.test.ts` and `tests/determinism.test.ts` move whenever the battle
+The pinned hashes in `tests/sim.test.ts`, `tests/determinism.test.ts` and
+`tests/heartland.test.ts` (which the three-browser check in CI does not play) move whenever the battle
 does. If you meant to change the battle, update them in the same pull request and say why. If you
 didn't, the change has a bug.
 
