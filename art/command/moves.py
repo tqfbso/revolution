@@ -259,6 +259,16 @@ def run(t):
     return gait(t, 3.5, 0.72, 0.37, 0.865, 0.032, 1.9, 0.012, 20, 0.09, 0.20, 8, 55, 8, PORT, 0.055)
 
 
+def jog(t):
+    """The pace of an attack: a loaded man covering ground, not sprinting."""
+    return gait(t, 2.6, 0.80, 0.43, 0.862, 0.024, 2.1, 0.015, 14, 0.06, 0.12, 14, 52, 7, PORT, 0.065)
+
+
+def shift(t):
+    """Turning on the spot: small steps under him, rifle low."""
+    return gait(t, 0.12, 0.84, 0.60, 0.885, 0.008, 2.0, 0.020, 6, 0.045, 0.02, 4, 14, 2, READY, 0.12)
+
+
 def stalk(t):
     """Bent low, rifle up, moving in a fight."""
     return gait(t, 1.7, 0.92, 0.58, 0.76, 0.013, 2.4, 0.018, 34, 0.05, 0.04, 14, 42, 5, READY, 0.10, -4)
@@ -491,6 +501,86 @@ def fall(kind):
     return lambda t: keys(ks, t)
 
 
+# ---- from one to the other -----------------------------------------------------------------
+
+
+def chain(p):
+    """How the trunk and the rifle lie in the world in a posture."""
+    m = pose(p)
+    return {b: (m[i, :, :3], m[i, :, 3] + m[i, :, :3] @ BIND[b]) for b, i in IX.items()}
+
+
+def full(p):
+    """The same posture with nothing left unsaid, the rifle and hands placed in the world, so
+    that any two can be blended."""
+    q = dict(p)
+    m = chain(p)
+    R, T = m["gun"]
+    e = [math.asin(-R[1, 2]), math.atan2(R[0, 2], R[2, 2]), math.atan2(R[1, 0], R[1, 1])]
+    q["gun"] = (tuple(T), tuple(math.degrees(a) for a in e), "world")
+    for s, k in (("L", 1), ("R", -1)):
+        q["foot" + s] = (tuple(p["foot" + s]) + (0.0,))[:6]
+        q.setdefault("knee" + s, (0.12 * k, 0.05, 1.0))
+        q.setdefault("elbow" + s, (0.55 * k, -1.0, -0.25))
+        h = p.get("hand" + s)
+        if h is None or len(h) > 6:
+            hand, at = m["ha" + s]
+            d = hand @ np.array([S40 * k, -C40, 0])
+            q["hand" + s] = tuple(at) + tuple(d)
+    return q
+
+
+# Down on both knees and the left hand, the rifle held clear in the right.
+FOURS = but(
+    PRONE,
+    hips=(0.01, 0.48, -0.12),
+    hips_r=(58, -6, 0),
+    spine=(8, 0, 0),
+    chest=(4, 0, 0),
+    neck=(-14, 0, 0),
+    head=(-24, 0, 0),
+    footL=(0.17, 0.04, -0.50, 72, 8, 0),
+    footR=(-0.17, 0.04, -0.46, 72, -8, 0),
+    kneeL=(0.15, -0.5, 1),
+    kneeR=(-0.15, -0.5, 1),
+    gun=((-0.20, 0.30, 0.52), (-6, 14, 40), "world"),
+    handL=(0.24, 0.07, 0.62, 0.1, -0.5, 0.9),
+    elbowL=(0.9, -0.2, 0.2),
+    elbowR=(-0.9, -0.3, 0.2),
+)
+CROUCH = but(
+    STAND,
+    hips=(0, 0.60, -0.10),
+    hips_r=(34, -6, 0),
+    spine=(12, 0, 0),
+    chest=(8, 0, 0),
+    head=(-26, 0, 0),
+    footL=(0.14, FLAT, 0.24, 0, 8),
+    footR=(-0.14, 0.04, -0.12, 34, -10, 1),
+    gun=((-0.10, -0.04, 0.27), (24, 22, 8), "chest"),
+)
+
+
+def through(*ks):
+    ks = [(t, full(p)) for t, p in ks]
+    return lambda t: keys(ks, t)
+
+
+READYUP = but(STAND, gun=(*READY, "chest"))
+
+
+def signal(t):
+    """The leader waves his men on: the arm up, over and ahead."""
+    p = but(STAND, gun=((-0.12, -0.10, 0.20), (44, 40, 12), "chest"), head=(-4, 18, 0))
+    up = (0.36, 1.86, 0.10, 0.15, 1, 0.05)
+    on = (0.30, 1.50, 0.52, 0.05, 0.12, 1)
+    a, b, c = full(p), but(full(p), handL=up), but(full(p), handL=on)
+    for q in (b, c):
+        q["elbowL"] = (1.0, -0.35, -0.1)
+        q["chest"] = (4, 10, 0)
+    return keys([(0, a), (0.35, b), (0.62, c), (0.90, b), (1.17, c), (1.35, c), (1.8, a)], t)
+
+
 # name: (posture at a time, seconds, does it repeat, ground speed in m/s)
 CLIPS = {
     "idle": (idle, 5.0, True, 0),
@@ -509,6 +599,18 @@ CLIPS = {
     "tube": (tube, 2.4, False, 0),
     "fall": (fall(0), 1.3, False, 0),
     "back": (fall(1), 1.2, False, 0),
+    "jog": (jog, 0.80, True, 2.6),
+    "shift": (shift, 0.84, True, 0),
+    "drop": (through((0, READYUP), (0.26, CROUCH), (0.54, FOURS), (0.92, AIMP)), 0.92, False, 0),
+    "getup": (
+        through((0, AIMP), (0.40, FOURS), (0.72, CROUCH), (1.05, READYUP)),
+        1.05,
+        False,
+        0,
+    ),
+    "kdrop": (through((0, AIMK), (0.32, FOURS), (0.68, AIMP)), 0.68, False, 0),
+    "kget": (through((0, AIMP), (0.38, FOURS), (0.78, AIMK)), 0.78, False, 0),
+    "signal": (signal, 1.8, False, 0),
 }
 
 
@@ -530,13 +632,13 @@ def build(folder):
 
 if __name__ == "__main__":
     # The stance foot must not slide: its drift against the ground, worst of all frames.
-    for name in ("walk", "run", "stalk"):
+    for name in ("walk", "run", "stalk", "jog"):
         f, T, _, v = CLIPS[name]
         i = IX["toL"]
         w = 0
         for k in range(1, 60):
             t0, t1 = T * (k - 1) / 60, T * k / 60
-            duty = {"walk": 0.61, "run": 0.37, "stalk": 0.58}[name]
+            duty = {"walk": 0.61, "run": 0.37, "stalk": 0.58, "jog": 0.43}[name]
             if t1 / T >= duty:
                 break
             a, b = (pose(f(t))[i] @ np.append(BIND["toL"], 1) for t in (t0, t1))

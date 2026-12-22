@@ -3,6 +3,20 @@
 import * as THREE from 'three/webgpu';
 import { instancedDynamicBufferAttribute } from 'three/tsl';
 
+/** What is only there to throw a shadow is on this layer, which the eye does not see. */
+export const SHADOW_ONLY = 1;
+
+const copies = (from: THREE.BufferGeometry) => {
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = from.index;
+  for (const n of ['position', 'normal', 'uv', 'extra', '_part']) {
+    const a = from.getAttribute(n);
+    if (a) g.setAttribute(n, a);
+  }
+  g.instanceCount = 0;
+  return g;
+};
+
 export class Crowd {
   readonly mesh: THREE.Mesh;
   readonly data: Float32Array;
@@ -10,6 +24,7 @@ export class Crowd {
   count = 0;
   private buffer: THREE.InstancedInterleavedBuffer;
   private geo: THREE.InstancedBufferGeometry;
+  private stand: THREE.Mesh | null = null;
 
   constructor(
     from: THREE.BufferGeometry,
@@ -17,12 +32,7 @@ export class Crowd {
     readonly max: number,
     readonly vecs: number,
   ) {
-    const g = new THREE.InstancedBufferGeometry();
-    g.index = from.index;
-    for (const n of ['position', 'normal', 'uv', 'extra']) {
-      const a = from.getAttribute(n);
-      if (a) g.setAttribute(n, a);
-    }
+    const g = copies(from);
     this.data = new Float32Array(max * vecs * 4);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, vecs * 4, 1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -35,11 +45,23 @@ export class Crowd {
           i * 4,
         ) as unknown as THREE.Node<'vec4'>,
       );
-    g.instanceCount = 0;
     this.geo = g;
     this.mesh = new THREE.Mesh(g, material(this.slots));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+  }
+  /** Lets a plainer model throw the shadow of each copy; add the mesh it gives to the scene. */
+  shadeWith(
+    plain: THREE.BufferGeometry,
+    material: (slots: THREE.Node<'vec4'>[]) => THREE.Material,
+  ): THREE.Mesh {
+    const s = new THREE.Mesh(copies(plain), material(this.slots));
+    s.frustumCulled = false;
+    s.visible = false;
+    s.castShadow = true;
+    s.layers.set(SHADOW_ONLY);
+    this.mesh.castShadow = false;
+    return (this.stand = s);
   }
   begin() {
     this.count = 0;
@@ -48,9 +70,20 @@ export class Crowd {
   next(): number {
     return this.count >= this.max ? -1 : this.count++ * this.vecs * 4;
   }
+  /** Takes a run of copies already in this crowd's own layout. */
+  add(run: Float32Array) {
+    const size = this.vecs * 4;
+    if (this.count + run.length / size > this.max) return;
+    this.data.set(run, this.count * size);
+    this.count += run.length / size;
+  }
   end() {
     this.geo.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
+    if (this.stand) {
+      (this.stand.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
+      this.stand.visible = this.count > 0;
+    }
     this.buffer.clearUpdateRanges();
     this.buffer.addUpdateRange(0, this.count * this.vecs * 4);
     this.buffer.needsUpdate = true;

@@ -1,0 +1,184 @@
+// How men and vehicles carry their weight on screen. The rules move a man at full pace from one
+// tick to the next and stop him dead; here he gathers way, slows, steps round, and goes to ground
+// or gets up in the time it takes. The picture runs a few tenths of a second behind the rules and
+// never speaks back to them.
+import type { Clip, Figure, Pose } from './men';
+
+/** What the rules say of a man this frame, in metres and seconds. */
+export interface Told {
+  x: number;
+  z: number;
+  yaw: number;
+  /** the ground speed the rules give him, for the first frame he is seen */
+  speed: number;
+  down: boolean;
+  onBack: boolean;
+  tube: boolean;
+  low: boolean;
+  reload: boolean;
+  shot: boolean;
+  /** his squad is in a fight */
+  fight: boolean;
+  target: boolean;
+  /** he would sooner stand than kneel: behind something, or by habit */
+  tall: boolean;
+  easy: boolean;
+  /** a leader who has just been given an order */
+  wave: boolean;
+}
+
+/** how high he is: 2 on his feet, 1 on a knee, 0 on his belly, -1 hit */
+const HIGH: Record<Pose, number> = {
+  idle: 2,
+  walk: 2,
+  run: 2,
+  jog: 2,
+  stalk: 2,
+  shift: 2,
+  signal: 2,
+  aim: 2,
+  fire: 2,
+  kneel: 1,
+  aimk: 1,
+  firek: 1,
+  reload: 1,
+  tube: 1,
+  crawl: 0,
+  prone: 0,
+  firep: 0,
+  drop: 0,
+  kdrop: 0,
+  getup: 2,
+  kget: 1,
+  fall: -1,
+  back: -1,
+};
+const VIA: Partial<Record<string, Pose>> = {
+  '20': 'drop',
+  '02': 'getup',
+  '10': 'kdrop',
+  '01': 'kget',
+};
+/** how sharply he answers a change of pace */
+const GRIP = 11;
+
+function want(f: Figure, t: Told, v: number, off: number): Pose {
+  if (t.down) return t.onBack ? 'back' : 'fall';
+  if (t.tube) return 'tube';
+  if (t.low) return v > 0.12 ? 'crawl' : t.shot ? 'firep' : 'prone';
+  // A pace once taken is kept a little past its limit, so nobody flickers between two.
+  const keep = (p: Pose) => (f.pose === p ? 0.2 : 0);
+  if (v > 3.15 - keep('run')) return 'run';
+  if (v > 2.2 - keep('jog') + keep('stalk')) return 'jog';
+  if (v > 0.35 - keep('walk') / 2) return t.fight && v > 1 ? 'stalk' : 'walk';
+  if (t.reload) return 'reload';
+  if (t.shot) return t.tall ? 'fire' : 'firek';
+  const aim = t.fight || t.target;
+  const still: Pose = aim ? (t.tall ? 'aim' : 'aimk') : t.easy ? 'kneel' : 'idle';
+  if (HIGH[still] === 2 && Math.abs(off) > (f.pose === 'shift' ? 0.12 : 0.55)) return 'shift';
+  return t.wave && !aim ? 'signal' : still;
+}
+
+/** Seconds to pass from one posture into the next. */
+function blend(from: Pose, to: Pose): number {
+  if (to === 'fire' || to === 'firek' || to === 'firep') return 0.05;
+  if (HIGH[to] < 0) return 0.16;
+  if (HIGH[from] !== HIGH[to]) return 0.4;
+  return HIGH[to] === 2 ? 0.28 : 0.22;
+}
+
+export function moveMan(
+  f: Figure,
+  t: Told,
+  dt: number,
+  clips: Record<Pose, Clip>,
+  frame: (f: Figure) => number,
+): void {
+  const gone = Math.abs(t.x - f.x) + Math.abs(t.z - f.z) > 4;
+  if (f.fresh || gone) {
+    f.x = t.x;
+    f.z = t.z;
+    f.yaw = t.yaw;
+    f.vx = Math.sin(t.yaw) * t.speed;
+    f.vz = Math.cos(t.yaw) * t.speed;
+  } else {
+    // A spring with no bounce in it, exact for any length of frame.
+    const e = Math.exp(-GRIP * dt);
+    const dx = f.x - t.x;
+    const dz = f.z - t.z;
+    const kx = (f.vx + GRIP * dx) * dt;
+    const kz = (f.vz + GRIP * dz) * dt;
+    f.vx = (f.vx - GRIP * kx) * e;
+    f.vz = (f.vz - GRIP * kz) * e;
+    f.x = t.x + (dx + kx) * e;
+    f.z = t.z + (dz + kz) * e;
+  }
+  const v = Math.hypot(f.vx, f.vz);
+
+  const to = t.yaw - f.yaw;
+  const off = Math.atan2(Math.sin(to), Math.cos(to));
+  const high = HIGH[f.pose];
+  const most = (high < 0 ? 0 : v > 0.35 ? 6.5 : high === 2 ? 3.4 : high === 1 ? 2.6 : 1.4) * dt;
+  f.yaw += Math.max(-most, Math.min(most, off * Math.min(1, dt * 9)));
+
+  let now = want(f, t, v, off);
+  const pass = clips[f.pose];
+  const busy = f.pose in WAY && f.at < (pass.n - 1) / pass.fps;
+  if (HIGH[now] >= 0 && !f.fresh) {
+    if (busy) now = f.pose;
+    else if (!(f.pose in WAY)) now = VIA[`${high}${HIGH[now]}`] ?? now;
+  }
+  if (now !== f.pose) {
+    const c = clips[f.pose];
+    const n = clips[now];
+    f.from = frame(f);
+    f.since = 0;
+    f.fade = blend(f.pose, now);
+    // Feet carry on from where they were.
+    f.at =
+      n.loop && c.loop && n.speed && c.speed
+        ? ((f.at * c.fps) / c.n / n.fps) * n.n
+        : n.loop
+          ? f.seed * 2
+          : 0;
+    f.pose = now;
+  }
+  const n = clips[now];
+  // The feet go at the pace of the ground under them. A man in a hurry gets up faster.
+  const rate = n.speed ? Math.max(0.35, Math.min(1.4, v / n.speed)) : now in WAY && v > 1 ? 1.4 : 1;
+  f.at += dt * rate;
+  if (now.startsWith('fire') && f.at > n.n / n.fps) f.at = 0;
+  f.since += dt;
+  f.fresh = false;
+}
+const WAY: Partial<Record<Pose, true>> = { drop: true, getup: true, kdrop: true, kget: true };
+
+/** The lean of a hull on its springs, in radians, and how fast it is going over. */
+export interface Lean {
+  pace: number;
+  pitch: number;
+  roll: number;
+  dp: number;
+  dr: number;
+}
+
+/** Brakes throw the nose down, the throttle lifts it, and it rocks before it settles. */
+export function moveHull(o: Lean, speed: number, dt: number, soft: number): void {
+  const push = Math.max(-5, Math.min(3, (speed - o.pace) / Math.max(dt, 0.001)));
+  o.pace = speed;
+  const aim = -push * 0.011 * soft;
+  // Small steps: a spring this stiff would leap about on a long frame.
+  for (let left = Math.min(dt, 0.2); left > 0; left -= 0.02) {
+    const h = Math.min(left, 0.02);
+    o.dp += ((aim - o.pitch) * 52 - o.dp * 4.6) * h;
+    o.dr += (-o.roll * 60 - o.dr * 5) * h;
+    o.pitch += o.dp * h;
+    o.roll += o.dr * h;
+  }
+}
+
+/** The gun's kick, taken by the hull. `turret` is its turn from the hull. */
+export function kickHull(o: Lean, turret: number, k: number): void {
+  o.dp -= Math.cos(turret) * k;
+  o.dr += Math.sin(turret) * k * 1.25;
+}

@@ -47,7 +47,14 @@ export type Pose =
   | 'reload'
   | 'tube'
   | 'fall'
-  | 'back';
+  | 'back'
+  | 'jog'
+  | 'shift'
+  | 'drop'
+  | 'getup'
+  | 'kdrop'
+  | 'kget'
+  | 'signal';
 
 /** What the drawing needs to know of a man. */
 export interface Figure {
@@ -56,19 +63,26 @@ export interface Figure {
   y: number;
   z: number;
   yaw: number;
+  /** metres a second, as drawn */
+  vx: number;
+  vz: number;
+  /** not drawn yet */
+  fresh: boolean;
   pose: Pose;
   /** seconds into the pose */
   at: number;
   /** the frame he was in when the pose changed, and the seconds since */
   from: number;
   since: number;
+  /** seconds to pass from that frame into this pose */
+  fade: number;
   /** bits of the parts he carries */
   kit: number;
   seed: number;
   hidden: boolean;
 }
 
-const NEAR = 75;
+const NEAR = 60;
 
 export interface MenView {
   group: THREE.Group;
@@ -158,15 +172,22 @@ export async function menView(): Promise<MenView> {
   const group = new THREE.Group();
   const crowds: Crowd[] = [];
   const names = ['ours', 'theirs', 'ours_far', 'theirs_far'];
-  geos.forEach((g, i) => {
+  const shapes = geos.map((g, i) => {
     const geo = g.get(names[i]) ?? [...g.values()][0];
-    pack(geo, ['_part', '_bones']);
+    return pack(geo, ['_part', '_bones']);
+  });
+  shapes.forEach((geo, i) => {
     const c = new Crowd(geo, look(i % 2, i < 2), i < 2 ? 90 : 420, 3);
     const rm = geo.getAttribute('_rm');
     c.mesh.geometry.setAttribute('_rm', rm);
     c.mesh.castShadow = c.mesh.receiveShadow = true;
     crowds.push(c);
     group.add(c.mesh);
+    if (i < 2) {
+      const s = c.shadeWith(shapes[i + 2], look(i, false));
+      s.geometry.setAttribute('_rm', shapes[i + 2].getAttribute('_rm'));
+      group.add(s);
+    }
   });
 
   const { clips } = info;
@@ -206,7 +227,7 @@ export async function menView(): Promise<MenView> {
           if (k < 0) continue;
         }
         const [i, j, t] = frames(f);
-        const fade = Math.max(0, 1 - f.since / 0.22);
+        const fade = Math.max(0, 1 - f.since / f.fade);
         const d = c.data;
         d[k] = f.x;
         d[k + 1] = f.y;

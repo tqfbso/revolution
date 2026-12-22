@@ -13,9 +13,10 @@ import { ground } from './ground';
 import { houses } from './houses';
 import { light } from './light';
 import { map } from './map';
-import { menView, type Figure, type Pose } from './men';
+import { menView, type Figure } from './men';
 import { BASE } from './models';
 import { loadField, M, places, play, TICK, TURN, type Car, type Man, type Who } from './play';
+import { kickHull, moveHull, moveMan, type Lean, type Told } from './motion';
 import { NAMES, PLACE } from './radio';
 import { sound } from './sound';
 import { drawStreet, layStreet } from './street';
@@ -107,6 +108,9 @@ async function start() {
   const build_ = houses(town);
   scene.add(await drawStreet(town, lay));
   scene.add(land.group, build_.group, green!.group, people.group, machines.group, fx.group);
+  // None of these is ever moved as an object, so nobody need work out each frame where it is.
+  scene.updateMatrixWorld(true);
+  for (const o of scene.children) o.matrixWorldAutoUpdate = false;
   const sky = light(renderer, scene, view.camera, {
     shadow: Number(q.get('shadow') ?? 2048),
     samples,
@@ -132,7 +136,7 @@ async function start() {
 
   // ---------------------------------------------------------------- what the battle does to the world
   const figures = new Map<Man, Figure>();
-  const bodies = new Map<Car, Machine>();
+  const bodies = new Map<Car, Machine & Lean & { level: THREE.Quaternion; shot: number }>();
   const fires: { x: number; z: number; from: Source[] }[] = [];
   const net: { who: Who; key: string }[] = [];
   let quiet = 0;
@@ -265,21 +269,40 @@ async function start() {
     net.push({ who, key });
   };
 
-  const pose = (m: Man): Pose => {
-    if (m.down) return m.onBack ? 'back' : 'fall';
-    if (m.tube > 0) return 'tube';
-    const v = m.speed / M;
-    const shot = p.since(m.fired) < 0.35;
-    if (m.low) return v > 0.12 ? 'crawl' : shot ? 'firep' : 'prone';
-    const fight = p.since(m.squad.contact) < 12;
-    if (v > 2.45) return 'run';
-    if (v > 1.55) return fight ? 'stalk' : 'walk';
-    if (v > 0.3) return 'walk';
-    if (m.reload > 0) return 'reload';
-    const up = m.cover > 80 && m.luck > 400;
-    if (shot) return up ? 'fire' : 'firek';
-    if (fight || m.target) return up ? 'aim' : 'aimk';
-    return m.luck > 500 ? 'kneel' : 'idle';
+  const told: Told = {
+    x: 0,
+    z: 0,
+    yaw: 0,
+    speed: 0,
+    down: false,
+    onBack: false,
+    tube: false,
+    low: false,
+    reload: false,
+    shot: false,
+    fight: false,
+    target: false,
+    tall: false,
+    easy: false,
+    wave: false,
+  };
+  const tell = (m: Man, a: number): Told => {
+    p.manAt(m, a, told);
+    const s = m.squad;
+    told.yaw = m.yaw * TURN;
+    told.speed = m.speed / M;
+    told.down = m.down;
+    told.onBack = m.onBack;
+    told.tube = m.tube > 0;
+    told.low = m.low;
+    told.reload = m.reload > 0;
+    told.shot = p.since(m.fired) < 0.35;
+    told.fight = p.since(s.contact) < 12;
+    told.target = !!m.target;
+    told.tall = m.cover > 80 && m.luck > 400;
+    told.easy = m.luck > 500;
+    told.wave = m.spot === 0 && p.since(b.companies[m.co].told) < 1.7;
+    return told;
   };
   /** The parts a man carries: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on
    * the back, 6 radio, 7 goggles, 8 pouches. */
@@ -297,6 +320,7 @@ async function start() {
   const up = new THREE.Vector3();
   const flat = new THREE.Quaternion();
   const turn = new THREE.Quaternion();
+  const tilt = new THREE.Euler();
   const Y = new THREE.Vector3(0, 1, 0);
   const seenBy = (o: { side: 0 | 1; seen: number }) => o.side === 0 || p.since(o.seen) < 14;
   const spotAt = { x: 0, z: 0, yaw: 0, turned: 0 };
@@ -324,33 +348,14 @@ async function start() {
             kit: 0,
             seed: m.luck / 1000,
             hidden: false,
+            vx: 0,
+            vz: 0,
+            fresh: true,
+            fade: 0.2,
           }),
         );
-      p.manAt(m, a, f);
+      moveMan(f, tell(m, a), dt, people.clips, people.frame);
       f.y = town.height(f.x, f.z);
-      const to = m.yaw * TURN - f.yaw;
-      const dy = Math.atan2(Math.sin(to), Math.cos(to));
-      f.yaw += dy * Math.min(1, dt * 11);
-      const now = pose(m);
-      const c = people.clips[f.pose];
-      if (now !== f.pose) {
-        f.from = people.frame(f);
-        f.since = 0;
-        const n = people.clips[now];
-        // Feet carry on from where they were.
-        f.at =
-          n.loop && c.loop && n.speed && c.speed
-            ? ((f.at * c.fps) / c.n / n.fps) * n.n
-            : n.loop
-              ? f.seed * 2
-              : 0;
-        f.pose = now;
-      }
-      const n = people.clips[now];
-      const rate = n.speed ? Math.max(0.5, Math.min(1.35, m.speed / M / n.speed)) : 1;
-      f.at += dt * rate;
-      if (now.startsWith('fire') && f.at > n.n / n.fps) f.at = 0;
-      f.since += dt;
       f.kit = kit(m);
       f.hidden = m.house >= 0 || (!m.down && !seenBy(m));
       list.push(f);
@@ -379,6 +384,13 @@ async function start() {
             runL: c.id * 3,
             runR: c.id * 2,
             burnt: 0,
+            level: new THREE.Quaternion(),
+            pace: c.speed / M,
+            pitch: 0,
+            roll: 0,
+            dp: 0,
+            dr: 0,
+            shot: c.fired,
           }),
         );
       }
@@ -397,8 +409,14 @@ async function start() {
       const roll = (hl - hr) / 2.6;
       up.set(-pitch * s - roll * k, 1, -pitch * k + roll * s).normalize();
       flat.setFromUnitVectors(Y, up).multiply(turn.setFromAxisAngle(Y, yaw));
-      if (o.y === 0) o.q.copy(flat);
-      else o.q.slerp(flat, Math.min(1, dt * 7));
+      if (o.y === 0) o.level.copy(flat);
+      else o.level.slerp(flat, Math.min(1, dt * 7));
+      if (c.fired !== o.shot) {
+        o.shot = c.fired;
+        kickHull(o, o.turret, c.kind === 'tank' ? 0.34 : 0.05);
+      }
+      moveHull(o, speed, dt, c.kind === 'tank' ? 0.8 : 1);
+      o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
       const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
       o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
       const spin = (spotAt.turned / TICK) * dt * 1.4;
@@ -442,8 +460,8 @@ async function start() {
       };
       for (const m of b.men)
         if (m.co === co.id && b.alive(m) && m.house < 0) {
-          p.manAt(m, a, spotAt);
-          put(spotAt.x, spotAt.z, 0.62);
+          const f = figures.get(m);
+          if (f) put(f.x, f.z, 0.62);
         }
       for (const c of b.cars)
         if (c.co === co.id && b.alive(c)) {
