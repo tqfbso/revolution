@@ -21,7 +21,8 @@ plays the live build. He is not a programmer: write to him in plain words, outco
 - `npx vitest run tests/<file>.test.ts` for what you touched, then `npm run lint`,
   `npm run format:check` and `npm run typecheck`. `npm test` takes under a minute; run it once at
   the end.
-- For anything a player sees or clicks, follow the `verify` skill.
+- For anything a player sees or clicks, follow the `verify` skill. Fabio wants before and after
+  pictures of visual changes.
 - Don't benchmark, compare old and new, or re-run passing tests unless the change is about speed,
   balance or frame cost, or Fabio asks. For a determinism or co-op bug, check as much as you need
   to.

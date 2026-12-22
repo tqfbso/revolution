@@ -15,7 +15,8 @@ technique was chosen, and what is planned, is in `docs/THREEJS-AMBITIONS.md`.
    not work with this renderer.
 2. Share one node material per look and change it through `uniform()` values and node inputs. A
    material created during play compiles a new pipeline and drops frames.
-3. Passes are wired in one place, `THREE.RenderPipeline` in `src/client/look.ts`. The temporal
+3. The block fight's passes are wired in one place, `THREE.RenderPipeline` in
+   `src/client/look.ts`. The temporal
    passes need MSAA off and the `velocity` output of the pre-pass.
 4. Nothing from the renderer, a compute shader, a readback or Rapier may reach the simulation
    worker, because co-op needs the same battle on every machine. Sight, smoke that blocks sight,
@@ -25,12 +26,13 @@ technique was chosen, and what is planned, is in `docs/THREEJS-AMBITIONS.md`.
 6. Warm every material and effect that can appear later with `renderer.compileAsync` at load.
 7. Draw repeated things instanced (`InstancedMesh`, `BatchedMesh`, instanced skinning), so draw
    calls do not grow with soldiers, rubble or particles.
-8. A visual feature has a high and a low setting through `LookOptions` and works, perhaps
-   simpler or off, under `?renderer=webgl2`. Treat compute shaders, VXGI, meshlets and volumes as
+8. A visual feature has a high and a low setting through `LookOptions` (block fight
+   only; the field battle has no such setting yet) and works, perhaps simpler or off, under `?renderer=webgl2`. Treat compute shaders, VXGI, meshlets and volumes as
    WebGPU only unless tested on WebGL2.
 9. Attach before and after screenshots from the same place (`?view` in the
    block fight, `?cam` in the field battle). When a change could cost frame time,
-   report `?bench` before and after too; only Fabio's Mac gives numbers that mean anything.
+   report it before and after too: `?bench` for the block fight, the corner overlay at the same
+   `?cam` for the field battle. Only Fabio's Mac gives numbers that mean anything.
 10. Art direction: no bloom, glow, outlines, rim or fresnel light, lens flare, chromatic
     aberration, tilt-shift, motion blur, camera shake or heavy rain (it made Fabio dizzy).
     Weather and volumes are subtle. When unsure, keep it duller.
