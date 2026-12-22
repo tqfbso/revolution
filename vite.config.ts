@@ -59,6 +59,9 @@ export default defineConfig({
   // Short commit id shown in the overlay, so it is obvious which build is live.
   define: {
     __BUILD__: JSON.stringify(buildId()),
+    // `HEARTLAND=1 npm run build` makes Revolution: Heartland, the game on the large map of a
+    // real place, out of the same code: its own menu, and that map unless another is named.
+    __HEARTLAND__: JSON.stringify(process.env.HEARTLAND === '1'),
   },
   build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
   worker: { format: 'es' },

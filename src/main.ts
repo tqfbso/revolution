@@ -20,6 +20,9 @@ import * as THREE from 'three/webgpu';
 import { CMD_AIRSTRIKE, CMD_ASSIGN, CMD_PARADROP, CMD_SPAWN, type Command } from './sim/commands';
 import { fx } from './sim/fixed';
 import { generateMap, MAX_TEAMS } from './sim/map';
+import { LARGE, LARGE_MAPS, LARGE_WORKER } from './sim/size';
+import { HOLD_SECONDS, holdFlags } from './sim/hold';
+import { UPKEEP_FREE, UPKEEP_HEAVY } from './sim/logistics';
 import { MAP_SIZE, M_FOCUS, M_NONE, TICK_RATE } from './sim/world';
 import { ALERT_NOTE, Alerts } from './client/alerts';
 import { SAY_NORMAL, SAY_URGENT } from './client/voice';
@@ -28,7 +31,7 @@ import { Civilians } from './client/civilians';
 import { Debrief } from './client/debrief';
 import { CIVILIAN_SUPPLIES } from './sim/civilians';
 import { RtsCamera } from './client/camera';
-import { CommandCard } from './client/card';
+import { CommandCard, SUPPLY_M } from './client/card';
 import { Governor, ratioFor, type Levers } from './client/governor';
 import { PerfTest } from './client/perftest';
 import { makePost } from './client/post';
@@ -59,7 +62,13 @@ import { SupplyView } from './client/supply';
 import { WorksView } from './client/works';
 import { UnitView, flareHeight } from './client/units';
 import { setMe } from './client/me';
-import { TASK_HUNGRY, type Snapshot, type ToWorker } from './worker/protocol';
+import {
+  TASK_BROKEN,
+  TASK_HUNGRY,
+  TASK_PINNED,
+  type Snapshot,
+  type ToWorker,
+} from './worker/protocol';
 import {
   KINDS,
   TOWN_INCOME,
@@ -130,6 +139,15 @@ async function start(): Promise<void> {
   // that needs to know the map, the armies or the players reads it from here, and the sim
   // is built from the same object.
   const match = coop ? coop.match : matchFromParams(params);
+  // A host's battle on the other size of ground than this page was loaded for: load it again
+  // with the map in the address (see src/sim/size.ts), and join the same way.
+  if (LARGE_MAPS.includes(match.map) !== LARGE) {
+    const again = new URLSearchParams(location.search);
+    again.set('map', match.map);
+    again.set('ground', LARGE ? 'small' : 'large');
+    location.search = again.toString();
+    return;
+  }
   const seat = coop ? coop.seat : 0;
   // Versus (decision 114): red against blue, each seeing only its own side.
   const versus = isVersus(match);
@@ -172,8 +190,8 @@ async function start(): Promise<void> {
   scene.background = skyColour;
   scene.fog = new THREE.Fog(
     skyColour,
-    Math.min(night ? 380 : 260, sky?.fogNear ?? 1e9),
-    Math.min(night ? 1700 : 2100, sky?.fogFar ?? 1e9),
+    Math.min((night ? 380 : 260) * (LARGE ? 2.2 : 1), sky?.fogNear ?? 1e9),
+    Math.min((night ? 1700 : 2100) * (LARGE ? 2.6 : 1), sky?.fogFar ?? 1e9),
   );
   // Overcast-bright sky light plus a low, warm sun: long readable shadows, muted colours.
   // With reflections on, most of the sky's light comes from the environment map instead.
@@ -294,6 +312,8 @@ async function start(): Promise<void> {
 
   const worker = new Worker(new URL('./worker/sim.worker.ts', import.meta.url), {
     type: 'module',
+    // The worker reads how large the ground is from its name (src/sim/size.ts).
+    name: LARGE ? LARGE_WORKER : 'sim',
   });
   const post = (msg: ToWorker) => worker.postMessage(msg);
   // Pause (Space): the sim stands still; orders wait and all start when play resumes.
@@ -382,6 +402,7 @@ async function start(): Promise<void> {
     }
   }
   let ended = false;
+  let holdNow: Snapshot['hold'] | null = null;
   worker.onmessage = (e: MessageEvent<Snapshot>) => {
     seenTick = e.data.tick;
     structures.applySnapshot(e.data, performance.now() / 1000);
@@ -392,6 +413,14 @@ async function start(): Promise<void> {
     units.applySnapshot(e.data, performance.now());
     card.applySnapshot(e.data);
     updateRace?.record(e.data);
+    const kept = e.data.hold;
+    holdNow = kept && kept.seconds > 0 ? kept : null;
+    if (kept && kept.winner >= 0 && !ended && debrief) {
+      debrief.result =
+        kept.winner === myTeam
+          ? 'You held most of the country, and the other side asked for terms.'
+          : 'The enemy held most of the country for too long.';
+    }
     const race = e.data.race;
     if (race && race.winner >= 0 && !ended && debrief) {
       debrief.result =
@@ -632,7 +661,7 @@ async function start(): Promise<void> {
     if (updateRace) {
       const p = structures.townPos(updateRace.target());
       rts.look(p.x, p.z, 175, 0.54);
-    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, 95);
+    } else rts.look(map.startX[myTeam] * 4 + 14, map.startY[myTeam] * 4 + 10, LARGE ? 145 : 95);
   }
   input.controlAll = controlAll;
   rings.everyone = controlAll;
@@ -816,6 +845,11 @@ async function start(): Promise<void> {
       html +=
         `<span title="Each flag you hold pays ${TOWN_INCOME} credits a second${rebel ? `. A town of yours with people still at home sends a band of volunteers every ${VOLUNTEER_TICKS / 20} seconds` : ''}">Flags <b>${held}</b> of ${map.townCount}</span>` +
         `<span class="flags">${squares}</span>`;
+      if (holdNow) {
+        const left = HOLD_SECONDS - holdNow.seconds;
+        const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        html += `<span style="color:${TEAM_CSS[holdNow.team]}" title="Whoever holds ${holdFlags(map.townCount)} flags for ${HOLD_SECONDS / 60} minutes has won. Below that the clock runs back">${holdNow.team === me ? 'Victory' : 'Defeat'} in <b>${clock}</b></span>`;
+      }
       if (taking.length > 0) html += tickHtml('taking', taking.join(' · '));
     }
     if (civilians.total > 0) {
@@ -898,6 +932,10 @@ async function start(): Promise<void> {
     if (aboard > 0) parts.push(`${aboard} squads aboard`);
     const starving = ids.filter((id) => (units.task[id] & TASK_HUNGRY) !== 0).length;
     if (starving > 0) parts.push(`${starving} out of supply: half fire rate`);
+    const pinned = ids.filter((id) => (units.task[id] & TASK_PINNED) !== 0).length;
+    if (pinned > 0) parts.push(`${pinned} pinned down`);
+    const running = ids.filter((id) => (units.task[id] & TASK_BROKEN) !== 0).length;
+    if (running > 0) parts.push(`${running} broken, falling back`);
     const under = new Map<number, number>();
     for (const id of ids) {
       if (units.cmdr[id] >= 0) under.set(units.cmdr[id], (under.get(units.cmdr[id]) ?? 0) + 1);
@@ -987,6 +1025,21 @@ async function start(): Promise<void> {
     });
   }
   const helpEl = document.getElementById('help');
+  if (LARGE && helpEl) {
+    const supplyHelp = document.getElementById('help-supply');
+    if (supplyHelp)
+      supplyHelp.innerHTML =
+        'The top bar shows <b>Net</b>: supplies a minute coming in (trucks and flags) less upkeep. ' +
+        `Troops are in supply within ${SUPPLY_M[0]} m of a depot or HQ, a little past a town you hold, and within ${SUPPLY_M[1]} m of a truck that is itself within ${SUPPLY_M[2]} m of one of those. Beyond it they have two minutes of rations, then fire at half rate and vehicles crawl. In supply and out of the fight, troops mend. ` +
+        `Every army point above ${UPKEEP_FREE} costs upkeep, and above ${UPKEEP_HEAVY} three times as much.`;
+    const first = document.createElement('details');
+    first.open = true;
+    first.innerHTML =
+      '<summary>How a battle here is won</summary>' +
+      `<p>Hold ${holdFlags(map.townCount)} of the ${map.townCount} flags for ${HOLD_SECONDS / 60} minutes, or take the enemy headquarters. The enemy can win the same way.</p>` +
+      '<p>Weapons reach as far as the ground lets them see: open fields kill, so use the woods, the banks and the houses. Fire does most from close by. Men under fire go to ground (<b>pinned</b>: slow and shooting badly), and with too much of it they <b>break</b> and run back until they rally. So pin them with machine guns, mortars and shells, then send someone round the side. Smoke hides a crossing.</p>';
+    helpEl.querySelector('details')?.before(first);
+  }
   const toggleHelp = () => {
     if (helpEl) helpEl.style.display = helpEl.style.display === 'block' ? 'none' : 'block';
   };

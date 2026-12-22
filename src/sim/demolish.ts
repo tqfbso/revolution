@@ -7,6 +7,7 @@
 //
 // Buildings, bridges and field works are brought down with charges (FLAG_SIEGE and
 // FLAG_BREACH in sim.ts); who dies in a house that is brought down is in civilians.ts.
+import { ROW_SHIFT } from './size';
 import { kindOf } from './factions';
 import { CMD_FELL, type Command } from './commands';
 import { clampInt, fx } from './fixed';
@@ -37,7 +38,7 @@ const centre = (c: number) => (c << CELL_SHIFT) + (CELL_FX >> 1);
 export function nextTree(w: World, at: number, x: number, y: number): number {
   const map = w.map;
   const ax = at & (MAP_CELLS - 1);
-  const ay = at >> 8;
+  const ay = at >> ROW_SHIFT;
   let best = -1;
   let bestD = 0;
   for (let j = ay - FELL_CELLS; j <= ay + FELL_CELLS; j++) {
@@ -73,7 +74,7 @@ export function applyDemolishCommand(w: World, cmd: Command): boolean {
     w.jobCell[id] = at;
     w.jobTimer[id] = 0;
     const c = nextTree(w, at, w.posX[id], w.posY[id]);
-    sendTo(w, id, centre(c & (MAP_CELLS - 1)), centre(c >> 8));
+    sendTo(w, id, centre(c & (MAP_CELLS - 1)), centre(c >> ROW_SHIFT));
   }
   return true;
 }
@@ -96,7 +97,7 @@ export function updateFelling(w: World): void {
       continue;
     }
     const cx = centre(c & (MAP_CELLS - 1));
-    const cy = centre(c >> 8);
+    const cy = centre(c >> ROW_SHIFT);
     const dx = cx - x;
     const dy = cy - y;
     if (dx * dx + dy * dy > REACH * REACH) {

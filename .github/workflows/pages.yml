@@ -1,9 +1,10 @@
 name: Pages
 
 # Publishes the site once CI has passed on a push to main or to v2:
-#   /      the game as it is on main (Revolution I)
-#   /v2/   the preview of the v2 branch (Revolution II)
-# Both are built every time, so neither push wipes the other's half. A workflow_run job
+#   /            the game as it is on main (Revolution I)
+#   /heartland/  the same code built as Revolution: Heartland (HEARTLAND=1)
+#   /v2/         the preview of the v2 branch (Revolution II)
+# All are built every time, so no push wipes another's part. A workflow_run job
 # always runs from the default branch, which is the only one the Pages environment admits.
 on:
   workflow_run:
@@ -40,12 +41,14 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # The menu corner shows the commit each half was built from.
-      - name: Build main
+      # The menu corner shows the commit each part was built from.
+      - name: Build main, and Heartland from the same code
         working-directory: one
         run: |
           npm ci
-          GITHUB_SHA=$(git rev-parse HEAD) npm run build
+          export GITHUB_SHA=$(git rev-parse HEAD)
+          npm run build
+          HEARTLAND=1 npx vite build --outDir dist-heartland
       - name: Build v2
         working-directory: two
         run: |
@@ -53,6 +56,7 @@ jobs:
           GITHUB_SHA=$(git rev-parse HEAD) npm run build
       - run: |
           mv one/dist site
+          mv one/dist-heartland site/heartland
           mv two/dist site/v2
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:

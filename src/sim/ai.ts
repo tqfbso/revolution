@@ -11,6 +11,8 @@
 //   production what to build next, from the army it wants and the enemy it has seen
 //   military   town garrisons, scouts, a reserve that answers alarms, and a field army
 //              that picks an objective, picks the crossing to reach it by, and assaults
+import { LARGE, ROW_SHIFT } from './size';
+import { holder } from './hold';
 import { FACTIONS, FACTION_REBEL, kindOf, pointsOf } from './factions';
 import { hungryPoints } from './logistics';
 import { AIR_STICK, AIR_SWARM, STRIKE_READY, strikeOf, strikeStatus } from './air';
@@ -101,6 +103,7 @@ import {
   KINDS,
   KIND_AD,
   AA_AVOID,
+  wide,
   KIND_ARTILLERY,
   KIND_ATGM,
   KIND_MORTAR,
@@ -678,7 +681,7 @@ export function newForce(role: number): Force {
  * no sooner and no more often. One or two players: the level as it stands.
  */
 export function tuningFor(level: AiLevel, humans: number): Tuning {
-  const base = AI_TUNING[level];
+  const base = LARGE ? forLargeGround(AI_TUNING[level]) : AI_TUNING[level];
   const extra = Math.min(Math.max(humans | 0, 2), 4) - 2;
   if (extra === 0) return base;
   const pct = 100 + 12 * extra;
@@ -686,6 +689,34 @@ export function tuningFor(level: AiLevel, humans: number): Tuning {
     ...base,
     trucks: Math.trunc((base.trucks * pct) / 100),
     size: Math.trunc((base.size * pct) / 100),
+  };
+}
+
+/**
+ * The large ground has room for more of everything, and production to match (economy.ts): a
+ * bigger army, more parties out, and a first attack before the player has forgotten that
+ * there is an enemy.
+ */
+function forLargeGround(t: Tuning): Tuning {
+  return {
+    ...t,
+    trucks: Math.trunc((t.trucks * 5) / 4),
+    factories: t.factories + 1,
+    size: Math.min(POP_MAX, Math.trunc((t.size * 3) / 2)),
+    queue: t.queue,
+    garrison: t.garrison + 1,
+    firstAttack: Math.trunc((t.firstAttack * 3) / 10),
+    minArmy: t.minArmy >> 1,
+    ratio: Math.trunc((t.ratio * 8) / 10),
+    reach: t.reach + 2,
+    probes: t.probes === 0 ? 0 : t.probes + 2,
+    probeFrom: Math.trunc(t.probeFrom / 3),
+    probeEvery: Math.trunc((t.probeEvery * 6) / 10),
+    probeSize: t.probeSize + 3,
+    raidParty: t.raidParty + 2,
+    eyes: t.eyes + 1,
+    drones: t.drones === 0 ? 0 : t.drones + 1,
+    rest: Math.trunc((t.rest * 35) / 100),
   };
 }
 
@@ -783,6 +814,7 @@ export function aiThink(ai: Ai, w: World, out: Command[]): void {
   if (w.sHp[ai.hq] <= 0 || w.sTeam[ai.hq] !== ai.team) return;
   const period = ai.tune.period;
   const phase = (w.tick + 3 * ai.team) % period;
+  if (LARGE && w.tick % MINUTE === 0 && w.tick >= PRESS_FROM) pressOn(ai, w);
   if (phase === 0) {
     perceive(ai, w);
     economy(ai, w, out);
@@ -792,6 +824,27 @@ export function aiThink(ai: Ai, w: World, out: Command[]): void {
     perceive(ai, w);
     military(ai, w, out);
   }
+}
+
+/** Large ground: from here on a commander takes more and more of a chance each minute. */
+const PRESS_FROM = 14 * MINUTE;
+
+/**
+ * Both armies are as big as they will get, and waiting makes nobody stronger: it attacks at
+ * poorer odds, stays in the fight longer and rests less. With the enemy holding most of the
+ * country (see hold.ts) it has no time left at all.
+ */
+function pressOn(ai: Ai, w: World): void {
+  const t = ai.tune;
+  const last = holder(w) === ai.enemy;
+  ai.tune = {
+    ...t,
+    ratio: Math.max(110, t.ratio - (last ? 40 : 6)),
+    breakOff: Math.max(30, t.breakOff - 1),
+    odds: Math.min(26, t.odds + (w.tick % (3 * MINUTE) === 0 ? 1 : 0)),
+    rest: Math.trunc((t.rest * (last ? 50 : 95)) / 100),
+    sulk: Math.trunc((t.sulk * (last ? 50 : 95)) / 100),
+  };
 }
 
 // ---------------------------------------------------------------- geography
@@ -952,7 +1005,7 @@ function bankOf(ai: Ai, x: number, y: number): number {
 /** Over the middle of the map: on the enemy's bank, or no nearer its own base than his. */
 function across(ai: Ai, x: number, y: number): boolean {
   if (bankOf(ai, x, y) !== ai.side) return true;
-  return dist(x, y, ai.homeX, ai.homeY) + fx(60) >= dist(x, y, ai.foeX, ai.foeY);
+  return dist(x, y, ai.homeX, ai.homeY) + wide(60) >= dist(x, y, ai.foeX, ai.foeY);
 }
 
 /** The enemy it was fighting has lost its headquarters: time to pick the next one. */
@@ -1015,7 +1068,7 @@ export function setUp(ai: Ai, w: World): boolean {
     ai.houses.push(list);
     ai.garr.push([]);
   }
-  ai.stageX = ai.homeX + ai.fwd * fx(40);
+  ai.stageX = ai.homeX + ai.fwd * wide(40);
   ai.stageY = ai.homeY;
   ai.ready = true;
   return true;
@@ -1216,7 +1269,7 @@ export function centre(w: World, units: readonly number[]): [number, number] {
 
 // ---------------------------------------------------------------- economy
 
-const DEPOT_REACH = fx(60);
+const DEPOT_REACH = LARGE ? fx(84) : fx(60);
 /** A depot this near a stockpile makes the trucks' trips short. */
 const DEPOT_CLOSE = fx(30);
 
@@ -1739,10 +1792,14 @@ function military(ai: Ai, w: World, out: Command[]): void {
   const map = w.map;
   // The staging area: behind the central settlement while it is safe, else at the base.
   const tc = ai.side;
-  ai.stageX = ai.homeX + ai.fwd * fx(40);
+  ai.stageX = ai.homeX + ai.fwd * wide(40);
   ai.stageY = ai.homeY;
   if (tc < map.townCount && w.townOwner[tc] !== ai.enemy) {
-    const [sx, sy] = ground(map, map.townX[tc] - ai.fwd * (map.townR[tc] + fx(22)), map.townY[tc]);
+    const [sx, sy] = ground(
+      map,
+      map.townX[tc] - ai.fwd * (map.townR[tc] + wide(22)),
+      map.townY[tc],
+    );
     if (expect(ai, w, sx, sy, 2, 0) < 30) {
       ai.stageX = sx;
       ai.stageY = sy;
@@ -1792,9 +1849,9 @@ function supplyLine(ai: Ai, w: World, out: Command[]): void {
   if (ai.wagons.length === 0) return;
   const [cx, cy] = centre(w, units);
   const d = dist(cx, cy, ai.stageX, ai.stageY);
-  const bx = d < fx(40) ? cx : cx + Math.trunc(((ai.stageX - cx) * fx(30)) / d);
-  const by = d < fx(40) ? cy : cy + Math.trunc(((ai.stageY - cy) * fx(30)) / d);
-  const far = ai.wagons.filter((i) => dist(w.posX[i], w.posY[i], bx, by) > fx(20));
+  const bx = d < wide(40) ? cx : cx + Math.trunc(((ai.stageX - cx) * wide(30)) / d);
+  const by = d < wide(40) ? cy : cy + Math.trunc(((ai.stageY - cy) * wide(30)) / d);
+  const far = ai.wagons.filter((i) => dist(w.posX[i], w.posY[i], bx, by) > wide(20));
   order(out, CMD_MOVE, far, bx, by);
 }
 
@@ -1803,7 +1860,7 @@ function supplyLine(ai: Ai, w: World, out: Command[]): void {
  * that meets the enemy on the way puts them down by itself), and at home after a retreat.
  */
 /** A loaded carrier puts its squads down when enemy ground troops are this near. */
-export const DISMOUNT = fx(52);
+export const DISMOUNT = wide(52);
 function dismount(ai: Ai, w: World, out: Command[]): void {
   const f = ai.forces[0];
   const down: number[] = [];
@@ -1824,7 +1881,7 @@ function dismount(ai: Ai, w: World, out: Command[]): void {
     }
     if (ai.role[i] === R_ARMY && f.state === F_MARCH) continue;
     if (ai.role[i] === R_ARMY && f.state === F_ASSAULT && f.obj !== null) {
-      if (still || dist(w.posX[i], w.posY[i], f.obj.x, f.obj.y) < fx(70)) down.push(i);
+      if (still || dist(w.posX[i], w.posY[i], f.obj.x, f.obj.y) < wide(70)) down.push(i);
     } else if (still) down.push(i);
   }
   if (down.length > 0) out.push({ type: CMD_UNLOAD, units: down });
@@ -1949,7 +2006,14 @@ function roadBombs(ai: Ai, w: World, out: Command[], free: number[], purse: numb
   for (let n = 0; n < want * 4 && cells.length < want; n++) {
     const c = roads[nextInt(ai.rng, roads.length)];
     // Not two side by side: one vehicle would set off both.
-    if (cells.every((o) => Math.abs((o & 255) - (c & 255)) + Math.abs((o >> 8) - (c >> 8)) > 3))
+    if (
+      cells.every(
+        (o) =>
+          Math.abs((o & (MAP_CELLS - 1)) - (c & (MAP_CELLS - 1))) +
+            Math.abs((o >> ROW_SHIFT) - (c >> ROW_SHIFT)) >
+          3,
+      )
+    )
       cells.push(c);
   }
   // Whichever idle squad is nearest the town.
@@ -2040,7 +2104,7 @@ function fortify(ai: Ai, w: World, out: Command[]): void {
     }
   }
   // Nothing to do: wait at the staging area.
-  const back = free.filter((i) => dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > fx(34));
+  const back = free.filter((i) => dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > wide(34));
   order(out, CMD_MOVE, back, ai.stageX, ai.stageY);
 }
 
@@ -2195,9 +2259,9 @@ function roofer(ai: Ai, w: World, i: number, s: number): boolean {
 }
 
 /** The circle a computer's missile team on a roof waits on: most of its reach from up there. */
-const WAIT_R = fx(30);
+const WAIT_R = wide(30);
 /** It lies in wait only with no enemy vehicle it knows of nearer than this. */
-const WAIT_CLEAR = fx(70);
+const WAIT_CLEAR = wide(70);
 
 /**
  * Should missile team `i` (on a roof) lie in wait (I6, Normal and Hard)? Only with nothing
@@ -2383,8 +2447,8 @@ function scouting(ai: Ai, w: World, out: Command[]): void {
           if (bankOf(ai, w.posX[i], w.posY[i]) === far) ai.leg[i] = 1;
         }
         if (ai.leg[i] === 1 || ford < 0) {
-          tx = ai.foeX - ai.fwd * fx(62);
-          ty = ai.foeY + (w.posY[i] < ai.foeY ? -fx(30) : fx(30));
+          tx = ai.foeX - ai.fwd * wide(62);
+          ty = ai.foeY + (w.posY[i] < ai.foeY ? -wide(30) : wide(30));
         }
       } else if (post >= 2 && post - 2 < outer.length) {
         tx = outer[post - 2].bankX[ai.side];
@@ -2403,17 +2467,17 @@ function findAlarm(ai: Ai, w: World): Alarm | null {
   const assets: number[] = [];
   for (let s = 0; s < map.structCount; s++) {
     if (w.sTeam[s] === ai.team && w.sHp[s] > 0) {
-      assets.push(structX(map, s), structY(map, s), fx(55), -1, -1, 1);
+      assets.push(structX(map, s), structY(map, s), wide(55), -1, -1, 1);
     }
   }
   for (let t = 0; t < map.townCount; t++) {
     if (w.townOwner[t] === ai.team || ai.garr[t].length > 0) {
-      assets.push(map.townX[t], map.townY[t], map.townR[t] + fx(30), t, -1, 0);
+      assets.push(map.townX[t], map.townY[t], map.townR[t] + wide(30), t, -1, 0);
     }
   }
   for (let k = 0; k < map.siteCount; k++) {
     if (ai.siteCap[k] > 0 || ai.siteBad[k] > w.tick) {
-      assets.push(map.siteX[k], map.siteY[k], fx(45), -1, k, 0);
+      assets.push(map.siteX[k], map.siteY[k], wide(45), -1, k, 0);
     }
   }
   const count = assets.length / 6;
@@ -2473,7 +2537,7 @@ function runReserve(ai: Ai, w: World, out: Command[]): void {
     const go = units.filter(
       (i) =>
         w.attack[i] === NO_TARGET &&
-        dist(w.targetX[i], w.targetY[i], a.x, a.y) > fx(24) &&
+        dist(w.targetX[i], w.targetY[i], a.x, a.y) > wide(24) &&
         dist(w.posX[i], w.posY[i], a.x, a.y) > fx(12),
     );
     order(out, CMD_ATTACK_MOVE, go, a.x, a.y);
@@ -2483,7 +2547,7 @@ function runReserve(ai: Ai, w: World, out: Command[]): void {
     (i) =>
       (w.flags[i] & FLAG_MOVING) === 0 &&
       w.attack[i] === NO_TARGET &&
-      dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > fx(34),
+      dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > wide(34),
   );
   order(out, CMD_ATTACK_MOVE, back, ai.stageX, ai.stageY);
 }
@@ -2529,7 +2593,8 @@ function route(ai: Ai, w: World, x: number, y: number, obj: Objective, raid: boo
   if (!raid) ai.armyLane = best;
   // The way points end short of the objective: the last leg is the assault itself. A
   // town that is its own bridgehead is assaulted straight from the near bank.
-  if (dist(c.bankX[to], c.bankY[to], obj.x, obj.y) < fx(60)) return [c.bankX[from], c.bankY[from]];
+  if (dist(c.bankX[to], c.bankY[to], obj.x, obj.y) < wide(60))
+    return [c.bankX[from], c.bankY[from]];
   return [c.bankX[from], c.bankY[from], c.bankX[to], c.bankY[to]];
 }
 
@@ -2584,7 +2649,7 @@ function chooseObjective(ai: Ai, w: World, x: number, y: number, power: number):
     if (ai.known[s] === 0 || w.sHp[s] <= 0 || w.sTeam[s] !== ai.enemy) continue;
     const sx = structX(map, s);
     const sy = structY(map, s);
-    if (w.sType[s] === B_HQ || dist(sx, sy, ai.foeX, ai.foeY) < fx(110)) continue;
+    if (w.sType[s] === B_HQ || dist(sx, sy, ai.foeX, ai.foeY) < wide(110)) continue;
     // An outlying depot: his income, and usually the softest thing he owns.
     consider({ kind: OBJ_POINT, id: s, x: sx, y: sy }, 70, expect(ai, w, sx, sy, 2, 4 * minute));
   }
@@ -2620,7 +2685,7 @@ function raidTarget(ai: Ai, w: World): Objective | null {
     const y = map.siteY[k];
     if (bankOf(ai, x, y) === ai.side) continue;
     if (map.siteKind[k] !== SITE_FUEL && w.siteStock[k] <= 0) continue;
-    if (dist(x, y, ai.foeX, ai.foeY) < fx(90)) continue;
+    if (dist(x, y, ai.foeX, ai.foeY) < wide(90)) continue;
     const cost = 10 * expect(ai, w, x, y, 2, 0) + nextInt(ai.rng, 60);
     if (best === null || cost < bestCost) {
       best = { kind: OBJ_POINT, id: -1, x, y };
@@ -2641,13 +2706,13 @@ function probeTarget(ai: Ai, w: World, power: number): Objective | null {
   let best: Objective | null = null;
   let bestCost = 0;
   const consider = (x: number, y: number) => {
-    if (dist(x, y, ai.foeX, ai.foeY) < fx(110)) return;
+    if (dist(x, y, ai.foeX, ai.foeY) < wide(110)) return;
     const there = expect(ai, w, x, y, 1, 0);
     if (there > 2 * power + 30) return;
     let cost =
       4 * there + (dist(x, y, ai.stageX, ai.stageY) >> (FP_SHIFT + 2)) + nextInt(ai.rng, 120);
     for (const o of ai.forces) {
-      if (o.state !== F_IDLE && o.obj !== null && dist(x, y, o.obj.x, o.obj.y) < fx(60))
+      if (o.state !== F_IDLE && o.obj !== null && dist(x, y, o.obj.x, o.obj.y) < wide(60))
         cost += 400;
     }
     if (best === null || cost < bestCost) {
@@ -2690,7 +2755,7 @@ function dropTarget(
   let best: Objective | null = null;
   let bestCost = 0;
   const consider = (x: number, y: number, bonus: number) => {
-    if (dist(x, y, ai.foeX, ai.foeY) < fx(80)) return;
+    if (dist(x, y, ai.foeX, ai.foeY) < wide(80)) return;
     const there = expect(ai, w, x, y, 1, 0);
     if (there > 60) return;
     let cost = 6 * there - bonus + nextInt(ai.rng, 80);
@@ -2715,7 +2780,7 @@ const IS_AIR_KIND = KINDS.map((k) => k.cls === CLASS_AIR);
 /** How far round a point each strike is reckoned to reach, for choosing where to call it. */
 const STRIKE_FOOTPRINT = [0, fx(6), fx(14), fx(24)];
 /** It keeps its jet away from air defence it knows of within this of the point. */
-const STRIKE_AA_CLEAR = fx(40);
+const STRIKE_AA_CLEAR = wide(40);
 /** Bombs are not called this close to its own troops (the swarm only dives on the enemy). */
 const STRIKE_OWN_CLEAR = [0, fx(12), fx(20), 0];
 
@@ -2804,7 +2869,10 @@ function airborne(ai: Ai, w: World, out: Command[]): void {
   const units = ai.airborne;
   if (units.length === 0) return;
   const [cx, cy] = centre(w, units);
-  if (dist(cx, cy, ai.dropX, ai.dropY) < fx(26) && expect(ai, w, ai.dropX, ai.dropY, 1, 0) === 0) {
+  if (
+    dist(cx, cy, ai.dropX, ai.dropY) < wide(26) &&
+    expect(ai, w, ai.dropX, ai.dropY, 1, 0) === 0
+  ) {
     // Nobody left here. If it is a flag, stay until it is taken.
     let taking = false;
     for (let t = 0; t < w.map.townCount; t++) {
@@ -2813,7 +2881,7 @@ function airborne(ai: Ai, w: World, out: Command[]): void {
     }
     if (!taking) {
       const next = dropTarget(ai, w, cx, cy, true);
-      if (next !== null && dist(next.x, next.y, ai.dropX, ai.dropY) > fx(20)) {
+      if (next !== null && dist(next.x, next.y, ai.dropX, ai.dropY) > wide(20)) {
         ai.dropX = next.x;
         ai.dropY = next.y;
       }
@@ -2949,7 +3017,7 @@ function runForce(ai: Ai, w: World, out: Command[], which: number): void {
   const [cx, cy] = centre(w, units);
   if (f.state === F_RETREAT) {
     let home = 0;
-    for (const i of units) if (dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) < fx(45)) home++;
+    for (const i of units) if (dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) < wide(45)) home++;
     if (home * 10 >= units.length * 6 || tick - f.since > 2 * MINUTE) {
       for (const i of units) ai.role[i] = R_RESERVE;
       f.state = F_IDLE;
@@ -2958,7 +3026,7 @@ function runForce(ai: Ai, w: World, out: Command[], which: number): void {
     const lost = units.filter(
       (i) =>
         (w.flags[i] & FLAG_MOVING) === 0 &&
-        dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > fx(40),
+        dist(w.posX[i], w.posY[i], ai.stageX, ai.stageY) > wide(40),
     );
     fallBack(ai, w, out, lost, ai.stageX, ai.stageY);
     return;
@@ -2991,7 +3059,7 @@ function runForce(ai: Ai, w: World, out: Command[], which: number): void {
     }
     const lagging: number[] = [];
     for (const i of ai.joining) {
-      if (dist(w.posX[i], w.posY[i], cx, cy) < fx(50)) {
+      if (dist(w.posX[i], w.posY[i], cx, cy) < wide(50)) {
         ai.role[i] = R_ARMY;
         units.push(i);
         f.launch += Math.trunc((POWER[w.kind[i]] * w.hp[i]) / kindOf(w, i).hp);
@@ -3007,7 +3075,7 @@ function runForce(ai: Ai, w: World, out: Command[], which: number): void {
     for (const i of units) {
       if (!LINE[w.kind[i]]) continue;
       line++;
-      if (dist(w.posX[i], w.posY[i], tx, ty) < fx(38)) there++;
+      if (dist(w.posX[i], w.posY[i], tx, ty) < wide(38)) there++;
     }
     // Move on when half the line has closed up: an army that arrives in a trickle is
     // beaten in a trickle.
@@ -3110,7 +3178,7 @@ export function marchOrders(
       all ||
       ((w.flags[i] & FLAG_MOVING) === 0 &&
         w.attack[i] === NO_TARGET &&
-        dist(w.posX[i], w.posY[i], tx, ty) > fx(30))
+        dist(w.posX[i], w.posY[i], tx, ty) > wide(30))
     );
   });
   order(out, CMD_ATTACK_MOVE, line, tx, ty);
@@ -3132,8 +3200,8 @@ export function follow(
   cy: number,
 ): void {
   const d = dist(cx, cy, ai.stageX, ai.stageY);
-  const bx = d < fx(30) ? cx : cx + Math.trunc(((ai.stageX - cx) * fx(24)) / d);
-  const by = d < fx(30) ? cy : cy + Math.trunc(((ai.stageY - cy) * fx(24)) / d);
+  const bx = d < wide(30) ? cx : cx + Math.trunc(((ai.stageX - cx) * wide(24)) / d);
+  const by = d < wide(30) ? cy : cy + Math.trunc(((ai.stageY - cy) * wide(24)) / d);
   const mid: number[] = [];
   const rear: number[] = [];
   const strikes: number[] = [];
@@ -3155,7 +3223,7 @@ export function follow(
       continue;
     } else if (kind === KIND_ARTILLERY) {
       if ((w.flags[i] & (FLAG_BOMBARD | FLAG_SIEGE)) !== 0) continue;
-      if (dist(w.posX[i], w.posY[i], bx, by) > fx(22)) rear.push(i);
+      if (dist(w.posX[i], w.posY[i], bx, by) > wide(22)) rear.push(i);
     } else if (dist(w.posX[i], w.posY[i], cx, cy) > fx(16)) mid.push(i);
   }
   order(out, CMD_MOVE, mid, cx, cy);
@@ -3169,8 +3237,8 @@ export function follow(
     const v = worth[w.kind[e]];
     if (v === 0) continue;
     const de = dist(w.posX[e], w.posY[e], cx, cy);
-    if (de > fx(120)) continue;
-    const key = (ai.tune.focus ? v * fx(40) : 0) - de;
+    if (de > wide(120)) continue;
+    const key = (ai.tune.focus ? v * wide(40) : 0) - de;
     if (best < 0 || key > bestKey) {
       best = e;
       bestKey = key;
@@ -3178,7 +3246,7 @@ export function follow(
   }
   if (best >= 0) order(out, CMD_ATTACK_MOVE, strikes, w.posX[best], w.posY[best]);
   else if (led) {
-    const far = strikes.filter((i) => dist(w.posX[i], w.posY[i], bx, by) > fx(22));
+    const far = strikes.filter((i) => dist(w.posX[i], w.posY[i], bx, by) > wide(22));
     order(out, CMD_MOVE, far, bx, by);
   }
 }
@@ -3448,12 +3516,12 @@ export function fallBack(
 }
 
 /** Engineers go in to lay charges on a house when the infantry is within this of it. */
-const DEMOLISH_COVER = fx(45);
+const DEMOLISH_COVER = wide(45);
 
 /** Gunships with a body go for an enemy the army knows of within this of the body's middle. */
-const ESCORT_REACH = fx(150);
+const ESCORT_REACH = wide(150);
 /** With nothing to go for they come back to the body when further from it than this. */
-const ESCORT_LEASH = fx(26);
+const ESCORT_LEASH = wide(26);
 /** Air defence seen is remembered this long after it was last in sight. */
 const AA_MEMORY = 90 * TICK_RATE;
 
@@ -3469,7 +3537,7 @@ function noteAirDefence(ai: Ai, w: World): void {
     const y = w.posY[e];
     let at = -1;
     for (let k = 0; k < mem.length; k += 3) {
-      if (dist(mem[k], mem[k + 1], x, y) < fx(20)) {
+      if (dist(mem[k], mem[k + 1], x, y) < wide(20)) {
         at = k;
         break;
       }
@@ -3609,7 +3677,7 @@ export function strongPoints(ai: Ai, w: World, obj: Objective): number[] {
   } else {
     for (let s = 0; s < map.structCount; s++) {
       if (ai.known[s] === 0 || w.sHp[s] <= 0 || w.sTeam[s] !== ai.enemy) continue;
-      if (dist(structX(map, s), structY(map, s), obj.x, obj.y) < fx(130)) list.push(s);
+      if (dist(structX(map, s), structY(map, s), obj.x, obj.y) < wide(130)) list.push(s);
     }
   }
   return list;
@@ -3630,7 +3698,7 @@ function assault(
   const tick = w.tick;
   const raid = raiding(f.role);
   const probe = f.role >= R_PROBE;
-  const reach = obj.kind === OBJ_TOWN ? map.townR[obj.id] + fx(30) : fx(70);
+  const reach = obj.kind === OBJ_TOWN ? map.townR[obj.id] + wide(30) : wide(70);
   let foes = 0;
   for (const e of ai.seen) {
     if (kindOf(w, e).cls !== CLASS_AIR && dist(w.posX[e], w.posY[e], obj.x, obj.y) < reach) foes++;
@@ -3751,7 +3819,7 @@ export function press(
   // Enemy wire, walls or obstacles between it and the objective: the nearest is opened
   // by whoever can, while the rest of the line stands off.
   let gapCell = -1;
-  let gapD = fx(60);
+  let gapD = wide(60);
   for (let k = 0; k < w.workCount; k++) {
     const c = w.workCells[k];
     if (w.wTeam[c] === ai.team || !workStands(w, c) || !bars(w.wKind[c])) continue;
@@ -3809,7 +3877,7 @@ export function press(
     }
     if (!LINE[kind] || hidden.has(i)) continue;
     if ((flags & (FLAG_MOVING | FLAG_SIEGE)) !== 0 || w.attack[i] !== NO_TARGET) continue;
-    if (dist(w.posX[i], w.posY[i], tx, ty) > fx(18)) line.push(i);
+    if (dist(w.posX[i], w.posY[i], tx, ty) > wide(18)) line.push(i);
   }
   if (sappers.length > 0) {
     out.push({ type: CMD_BREACH, units: sappers, x: cellX(gapCell), y: cellY(gapCell) });
@@ -3823,7 +3891,7 @@ export function press(
     for (const i of units) {
       if (!FOOT(w.kind[i]) || !kindOf(w, i).garrison || w.inside[i] === point) continue;
       if ((w.flags[i] & FLAG_GARRISON) !== 0 && w.orderStruct[i] === point) going++;
-      else if (dist(w.posX[i], w.posY[i], tx, ty) < fx(90)) near.push(i);
+      else if (dist(w.posX[i], w.posY[i], tx, ty) < wide(90)) near.push(i);
     }
     let open = stageOf(w, point) >= STAGE_GUTTED;
     for (let f = 0; f < 4; f++) open ||= w.sWall[4 * point + f] <= 0;

@@ -10,6 +10,7 @@
 //
 // Helicopters need none of this: they are ordinary units that happen to fly (see units.ts)
 // and are limited by their helipads (see economy.ts).
+import { ROW_SHIFT } from './size';
 import { ON_OTHER, book } from './spend';
 import { CMD_AIRSTRIKE, CMD_GRANT, CMD_PARADROP, type Command } from './commands';
 import { B_HQ, BUILDINGS } from './economy';
@@ -159,7 +160,7 @@ function drop(w: World, plane: number): void {
     const py = clampInt(y + nextInt(w.rng, 2 * PARA_SCATTER + 1) - PARA_SCATTER, 0, POS_MAX);
     const to = map.snap[layer][cellOfPos(px, py)];
     w.posX[j] = ((to & (MAP_CELLS - 1)) << CELL_SHIFT) + (CELL_FX >> 1);
-    w.posY[j] = ((to >> 8) << CELL_SHIFT) + (CELL_FX >> 1);
+    w.posY[j] = ((to >> ROW_SHIFT) << CELL_SHIFT) + (CELL_FX >> 1);
     w.targetX[j] = w.posX[j];
     w.targetY[j] = w.posY[j];
     w.velX[j] = 0;

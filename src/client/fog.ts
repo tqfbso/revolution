@@ -1,10 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { float, positionWorld, smoothstep, texture, time, vec2 } from 'three/tsl';
+import { LARGE } from '../sim/size';
 import { MAP_CELLS, MAP_SIZE, T_FOREST, type GameMap } from '../sim/map';
 
 const BRIGHT_VISIBLE = 255;
-const BRIGHT_EXPLORED = 150;
-const BRIGHT_UNEXPLORED = 80;
+// On the map of a real place the land is known from the start, as from any survey: only what
+// the enemy does on it is hidden, so it is dimmed much less.
+const BRIGHT_EXPLORED = LARGE ? 196 : 150;
+const BRIGHT_UNEXPLORED = LARGE ? 172 : 80;
 const CELLS = MAP_CELLS * MAP_CELLS;
 /** Rays cast from each viewpoint. At the edge of sight they are about one cell apart. */
 const RAYS = 120;

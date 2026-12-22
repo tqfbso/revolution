@@ -3,11 +3,13 @@
 // client (what is drawn) derive the identical map without sending it over the wire.
 import { generateCity } from './city';
 import { generateEuro } from './euro';
+import { generateHeartland } from './heartland';
 import { generateKowloon } from './kowloon';
 import { FP_SHIFT, clampInt, fx, isqrt } from './fixed';
+import { LARGE } from './size';
 
 // Map is a square of MAP_SIZE world units. Sim (x, y) maps to render (x, z).
-export const MAP_SIZE = 1024;
+export const MAP_SIZE = LARGE ? 2048 : 1024;
 export const MAP_SIZE_FX = fx(MAP_SIZE);
 /** Terrain cells are 4 world units: the same grid the sim uses for collisions. */
 export const CELL_SHIFT = FP_SHIFT + 2;
@@ -49,7 +51,7 @@ export const S_BUILDING = 0;
 export const S_BRIDGE = 1;
 /** A base building put up by an army during the game (see src/sim/economy.ts). */
 export const S_BASE = 2;
-export const MAX_STRUCTS = 2048;
+export const MAX_STRUCTS = LARGE ? 4096 : 2048;
 /**
  * What a building is made of (decision 074): a house of brick or timber, an apartment or
  * office block of concrete, or a hall (public or industrial: thick walls, wide spans).
@@ -158,6 +160,12 @@ export interface GameMap {
   sBase: Int32Array;
   /** Bridges: height of the east end of the deck. The deck slopes evenly between the two. */
   sEast: Int32Array;
+  /**
+   * How each structure stands within its cells, where the map says (SHAPE numbers each, see
+   * heartland.ts): for the client to draw it turned as it really is. Null elsewhere. The
+   * simulation knows only the cells.
+   */
+  shapes: Int32Array | null;
   /** Structure occupying each cell, or -1. Stays set after the structure is destroyed. */
   structAt: Int16Array;
   /**
@@ -240,7 +248,7 @@ export interface GameMap {
  * Which battlefield: the river with its fords and bridges, the ridge with its four ways,
  * or the city, a town at every flag and streets between them (see city.ts).
  */
-export type Layout = 'river' | 'ridge' | 'city' | 'euro' | 'kowloon' | 'four';
+export type Layout = 'river' | 'ridge' | 'city' | 'euro' | 'kowloon' | 'four' | 'heartland';
 
 /** A battlefield as the menu, the lobby, the tests and the tools know it. */
 export interface MapInfo {
@@ -293,6 +301,13 @@ export const MAPS: readonly MapInfo[] = [
     name: 'Four corners',
     blurb: 'An army in each corner and nine towns between them.',
     armies: 4,
+  },
+  {
+    id: 'heartland',
+    name: 'Heartland',
+    blurb:
+      'A real river town and its country, 4 km across at true scale: hills, fields, five crossings. Map data © OpenStreetMap contributors.',
+    armies: 2,
   },
 ];
 
@@ -359,6 +374,7 @@ export function generateMap(seed: number, layout: Layout = 'river'): GameMap {
   if (layout === 'euro') return generateEuro(seed);
   if (layout === 'kowloon') return generateKowloon(seed);
   if (layout === 'four') return generateFour(seed);
+  if (layout === 'heartland') return generateHeartland();
   const s = seed | 0;
   const heights = new Int32Array(MAP_VERTS * MAP_VERTS);
   const fords: number[] = [];
@@ -1092,6 +1108,7 @@ export function newMap(heights: Int32Array, type: Uint8Array): GameMap {
     sMaxHp: new Int32Array(MAX_STRUCTS),
     sBase: new Int32Array(MAX_STRUCTS),
     sEast: new Int32Array(MAX_STRUCTS),
+    shapes: null,
     structAt: new Int16Array(CELL_COUNT).fill(-1),
     lanes: [],
     townCount: 0,
@@ -1154,6 +1171,13 @@ function stops(t: number, cls: number): boolean {
   return t === T_WIRE ? cls === CLASS_FOOT : t === T_TRAP && cls === CLASS_VEHICLE;
 }
 
+/**
+ * What it costs to cross a cell of open ground. On the large ground a road costs half of
+ * that, so that columns and supply runs keep to the roads, as they do; woods, rubble and
+ * fords cost twice as much as open ground everywhere, and slow down whoever is in them.
+ */
+export const OPEN_COST = LARGE ? 2 : 1;
+
 /** Recompute who can walk where from the terrain types. Call after changing `type`. */
 export function refreshPassability(map: GameMap): void {
   const type = map.type;
@@ -1163,9 +1187,9 @@ export function refreshPassability(map: GameMap): void {
       // Under a field work lies the ground it was built on.
       const t = type[i] >= T_WALL ? map.baseType[i] : type[i];
       let v = 0;
-      if (t === T_OPEN || t === T_BRIDGE) v = 1;
-      else if (t === T_FORD) v = 2;
-      else if ((t === T_FOREST || t === T_RUBBLE) && cls === CLASS_FOOT) v = 2;
+      if (t === T_OPEN || t === T_BRIDGE) v = LARGE && map.road[i] !== 0 ? 1 : OPEN_COST;
+      else if (t === T_FORD) v = 2 * OPEN_COST;
+      else if ((t === T_FOREST || t === T_RUBBLE) && cls === CLASS_FOOT) v = 2 * OPEN_COST;
       c[i] = cls === CLASS_AIR ? 1 : v;
     }
     keepMainArea(c);

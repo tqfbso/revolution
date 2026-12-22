@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { MAP_SIZE } from '../sim/map';
 import type { Terrain } from './terrain';
 
 // A single terrain-conforming decal. No extra obstacles or changes to pathfinding.
@@ -6,7 +7,7 @@ export function stagingArea(terrain: Terrain, scene: THREE.Scene) {
   const { map } = terrain;
   const x = map.startX[0] * 4 + 6,
     z = map.startY[0] * 4 + 6;
-  const sign = x < 512 ? 1 : -1;
+  const sign = x < MAP_SIZE / 2 ? 1 : -1;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1024;
   const c = canvas.getContext('2d')!;

@@ -14,6 +14,10 @@ export const TASK_HUNGRY = 32;
 export const TASK_AMBUSH = 64;
 /** Up on the roof of the building it is in (I6). */
 export const TASK_ROOF = 128;
+/** Under fire and gone to ground: it neither moves nor shoots (nerve.ts, pinned). */
+export const TASK_PINNED = 256;
+/** Its nerve has gone: it runs from the fire and takes no orders until it rallies. */
+export const TASK_BROKEN = 512;
 export const COMMANDER_STRIDE = 10;
 /** Its losses are replaced by themselves; it is asking for reinforcements; it is in a fight. */
 export const COMMANDER_AUTO = 1;
@@ -107,6 +111,8 @@ export const STRUCT_PANCAKE = 32;
 /** Simulation worker -> main thread, once per simulated tick batch. */
 export interface Snapshot {
   race?: import('../sim/campaign').FrontState;
+  /** Large ground: whose hold on the country is being timed, how long, and who won by it. */
+  hold?: { team: number; seconds: number; winner: number };
   type: 'snapshot';
   tick: number;
   count: number;
@@ -202,7 +208,7 @@ export interface Snapshot {
    */
   commanders: Int32Array;
   /** Per unit: job | stance | moving (see TASK_*). */
-  task: Uint8Array;
+  task: Uint16Array;
   /**
    * Routes (way points queued behind a move), one after the other: how many units, how
    * many places, the units' ids, then x and z of each place in world units. The first

@@ -35,6 +35,7 @@ import {
 import {
   CLASS_AIR,
   CLASS_FOOT,
+  MAP_CELLS,
   T_BRIDGE,
   T_FORD,
   T_RUBBLE,
@@ -72,6 +73,8 @@ import {
 import {
   INFO_CARRIED,
   INFO_INSIDE,
+  TASK_BROKEN,
+  TASK_PINNED,
   TASK_ROOF,
   INFO_REVEALED,
   INFO_SPOTTED,
@@ -398,7 +401,7 @@ export class UnitView {
   readonly load = new Uint8Array(MAX_UNITS);
   private readonly shots = new Uint8Array(MAX_UNITS);
   /** Per unit: job | stance, see TASK_* in the protocol. */
-  readonly task = new Uint8Array(MAX_UNITS);
+  readonly task = new Uint16Array(MAX_UNITS);
   /** Per unit: how it is told to move (SHAPE_*). */
   readonly shape = new Uint8Array(MAX_UNITS);
   /** Per unit: the sub-commander it answers to, or -1. */
@@ -1296,8 +1299,8 @@ export class UnitView {
         if (KINDS[this.kind[a]].engineer) this.sound?.at(SND_IMPACT, ax, az, this.fog.sees(ax, az));
         else this.report(a);
         if (this.lodOf[a] === LOD_HIDDEN) continue;
-        const px = ((b % 256) + 0.5) * 4;
-        const pz = (Math.floor(b / 256) + 0.5) * 4;
+        const px = ((b % MAP_CELLS) + 0.5) * 4;
+        const pz = (Math.floor(b / MAP_CELLS) + 0.5) * 4;
         const py = this.terrain.heightAt(px, pz) + 1;
         fx.thin = this.lodOf[a] >= 2 ? 1 : 0;
         if (KINDS[this.kind[a]].engineer) fx.shellImpact(px, py - 0.8, pz);
@@ -1337,9 +1340,9 @@ export class UnitView {
         if (foot && KINDS[this.kind[a]].gunner) {
           // The squad's machine gun: men caught in the open go to ground.
           const map = this.terrain.map;
-          const cx = Math.min(255, Math.max(0, this.curr[2 * b] >> 2));
-          const cy = Math.min(255, Math.max(0, this.curr[2 * b + 1] >> 2));
-          const t = map.type[cy * 256 + cx];
+          const cx = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * b] >> 2));
+          const cy = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * b + 1] >> 2));
+          const t = map.type[cy * MAP_CELLS + cx];
           if (t !== T_RUBBLE && t !== T_TRENCH && t !== T_SANDBAG) {
             this.pinnedUntil[b] = seconds + PIN_TICKS / 20;
           }
@@ -1433,9 +1436,9 @@ export class UnitView {
   insideOf(id: number): number {
     if ((this.info[id] & INFO_INSIDE) === 0) return -1;
     const map = this.terrain.map;
-    const cx = Math.min(255, Math.max(0, this.curr[2 * id] >> 2));
-    const cy = Math.min(255, Math.max(0, this.curr[2 * id + 1] >> 2));
-    return map.structAt[cy * 256 + cx];
+    const cx = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * id] >> 2));
+    const cy = Math.min(MAP_CELLS - 1, Math.max(0, this.curr[2 * id + 1] >> 2));
+    return map.structAt[cy * MAP_CELLS + cx];
   }
 
   kindOf(id: number): number {
@@ -1706,9 +1709,12 @@ export class UnitView {
       const coatOf = factionOf(teamId) * SEEDS;
       if (iconAlpha > 0 && alive) {
         // The same size on screen at any distance; brighter than the paint, to carry far.
-        const s = Math.sqrt(d2) * 0.018;
+        // Men gone to ground show small and dark; men on the run flash white (nerve.ts).
+        const pinned = (this.task[i] & TASK_PINNED) !== 0;
+        const flash = (this.task[i] & TASK_BROKEN) !== 0 && Math.sin(seconds * 9) > -0.2 ? 0.85 : 0;
+        const s = Math.sqrt(d2) * (pinned ? 0.0145 : 0.018);
         const lift = flying ? 0 : 1.2 + s * 0.5;
-        const sel = this.selected[i] ? 1.6 : 1;
+        const sel = this.selected[i] ? 1.6 : pinned ? 0.55 : 1;
         icons.put(
           x + up.x * lift,
           y + up.y * lift,
@@ -1717,9 +1723,9 @@ export class UnitView {
           right,
           up,
           this.kind[i],
-          Math.min(1, team[0] * 1.9 * sel + 0.04),
-          Math.min(1, team[1] * 1.9 * sel + 0.04),
-          Math.min(1, team[2] * 1.9 * sel + 0.04),
+          Math.min(1, team[0] * 1.9 * sel + 0.04 + flash),
+          Math.min(1, team[1] * 1.9 * sel + 0.04 + flash),
+          Math.min(1, team[2] * 1.9 * sel + 0.04 + flash),
           iconAlpha,
         );
       }
@@ -1948,9 +1954,9 @@ export class UnitView {
           if (this.moving[i] === 1) {
             walkers++;
             if (Math.random() < dt * dustRate) {
-              const ci = Math.min(255, Math.max(0, x >> 2));
-              const cj = Math.min(255, Math.max(0, z >> 2));
-              const c = cj * 256 + ci;
+              const ci = Math.min(MAP_CELLS - 1, Math.max(0, x >> 2));
+              const cj = Math.min(MAP_CELLS - 1, Math.max(0, z >> 2));
+              const c = cj * MAP_CELLS + ci;
               const ground = tmap.type[c];
               if (ground !== T_WATER && ground !== T_FORD && ground !== T_BRIDGE) {
                 fx.thin = 0;
@@ -2080,7 +2086,8 @@ export class UnitView {
               else if (role === 3) kneel = halted * (1 - fight);
               else if (role === 0) kneel = halted * fight;
               // Pinned by a machine gun, the whole squad is flat.
-              if (seconds < this.pinnedUntil[i]) prone = halted;
+              if (seconds < this.pinnedUntil[i] || (this.task[i] & TASK_PINNED) !== 0)
+                prone = halted;
             }
             const burst = since * 7 + k * 0.37;
             const climbing = out < 1;

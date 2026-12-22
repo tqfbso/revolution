@@ -11,7 +11,9 @@ import {
   generateMap,
   type GameMap,
 } from './map';
+import { FP_SHIFT } from './fixed';
 import { seedRng } from './rng';
+import { LARGE, ROW_SHIFT } from './size';
 import { SCAR_CELLS } from './scars';
 import { CIV_FLEEING, DANGER_DIM, MAX_CIVILIANS, placeCivilians } from './civilians';
 
@@ -246,15 +248,17 @@ export const EV_SECTION = 40;
 export const MAX_FLARES = 16;
 export const EV_CAMERA_LOST = 20; // a = camera slot, b = team: pulled down by the enemy
 
-/** A map position squeezed into one event integer, to 1/64 of a unit. */
+/** A map position squeezed into one event integer: to 1/64 of a unit (1/32 on large ground). */
+const POINT_SHIFT = ROW_SHIFT - 4;
+const POINT_UNIT = 1 << (FP_SHIFT - POINT_SHIFT);
 export function packPoint(x: number, y: number): number {
-  return (x >> 4) | ((y >> 4) << 16) | 0;
+  return (x >> POINT_SHIFT) | ((y >> POINT_SHIFT) << 16) | 0;
 }
 export function unpackX(p: number): number {
-  return (p & 0xffff) / 64;
+  return (p & 0xffff) / POINT_UNIT;
 }
 export function unpackY(p: number): number {
-  return (p >>> 16) / 64;
+  return (p >>> 16) / POINT_UNIT;
 }
 
 /**
@@ -470,6 +474,14 @@ export interface World {
   ration: Uint8Array;
   /** Until which tick the unit is pinned by machine-gun fire (see PIN_TICKS); 0 = never was. */
   pinned: Int32Array;
+  /**
+   * Nerve (src/sim/nerve.ts, the large ground only): how rattled each squad is, until which
+   * tick it is broken and running, and where the last fire at it came from.
+   */
+  stress: Int16Array;
+  broken: Int32Array;
+  threatX: Int32Array;
+  threatY: Int32Array;
   /**
    * 1: up on the roof of the building it is in, or going up when it gets in (I6, the Roof
    * order). Counts only while the building still has a roof (see onRoof in the sim).
@@ -695,8 +707,8 @@ export function createWorld(seed: number, map: GameMap = generateMap(seed)): Wor
     townCapturer: new Uint8Array(MAX_TOWNS).fill(NO_TEAM),
     townProgress: new Int16Array(MAX_TOWNS),
     credits: new Int32Array(MAX_TEAMS),
-    supplies: new Int32Array(MAX_TEAMS).fill(400),
-    fuel: new Int32Array(MAX_TEAMS).fill(150),
+    supplies: new Int32Array(MAX_TEAMS).fill(LARGE ? 1200 : 400),
+    fuel: new Int32Array(MAX_TEAMS).fill(LARGE ? 400 : 150),
     tier: new Uint8Array(MAX_TEAMS).fill(1),
     pop: new Int32Array(MAX_TEAMS),
     popCap: new Int32Array(MAX_TEAMS),
@@ -739,6 +751,10 @@ export function createWorld(seed: number, map: GameMap = generateMap(seed)): Wor
     cEst: new Int16Array(MAX_TEAMS * MAX_COMMANDERS * KIND_SLOTS),
     ration: new Uint8Array(MAX_UNITS),
     pinned: new Int32Array(MAX_UNITS),
+    stress: new Int16Array(MAX_UNITS),
+    broken: new Int32Array(MAX_UNITS),
+    threatX: new Int32Array(MAX_UNITS),
+    threatY: new Int32Array(MAX_UNITS),
     roof: new Uint8Array(MAX_UNITS),
     ambX: new Int32Array(MAX_UNITS),
     ambY: new Int32Array(MAX_UNITS),
@@ -1042,6 +1058,11 @@ export function hashWorld(w: World): number {
     mix(w.state[i] | (w.kind[i] << 8) | ((w.hp[i] & 0xffff) << 16));
     // (Pinned time left rides along, nothing when there is none: older hashes hold.)
     mix(w.cooldown[i] ^ (w.pinned[i] > w.tick ? (w.pinned[i] - w.tick) << 16 : 0));
+    // (Nerve: always 0 on the small ground.)
+    if (w.stress[i] !== 0) {
+      mix(w.stress[i] ^ (w.broken[i] << 8));
+      mix(w.threatX[i] ^ Math.imul(w.threatY[i], 31));
+    }
     mix(w.attack[i]);
     mix(w.strikeAt[i]);
     mix(w.orderSpeed[i] ^ (w.path[i] << 20));

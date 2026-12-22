@@ -1,4 +1,6 @@
 import { ControlRace } from '../sim/campaign';
+import { Hold } from '../sim/hold';
+import { LARGE } from '../sim/size';
 // Runs the deterministic simulation at a fixed tick rate, off the main thread, so rendering
 // never waits on game logic and game logic never waits on rendering.
 import { FELL_PANCAKE, FIRE_OUT, floorsAlight } from '../sim/collapse';
@@ -52,7 +54,9 @@ import {
   BASE_STRIDE,
   NO_AIM,
   TASK_MOVING,
+  TASK_BROKEN,
   TASK_HUNGRY,
+  TASK_PINNED,
   TASK_HOLD_FIRE,
   TASK_AMBUSH,
   TASK_ROOF,
@@ -79,6 +83,8 @@ const MAX_CATCH_UP_TICKS = 4;
  * from the one description of it the page sends (src/sim/match.ts).
  */
 let race: ControlRace | undefined;
+/** The clock of whoever holds most of the flags (large ground only; see hold.ts). */
+let hold: Hold | undefined;
 let game: Game | null = null;
 /**
  * Co-op (client/net.ts). The host runs on its own clock like a game alone, and reports the
@@ -121,6 +127,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   if (msg.type === 'init') {
     game = createGame(msg.match);
     race = msg.chapter === undefined ? undefined : new ControlRace(msg.chapter);
+    hold = LARGE && msg.match.scenario === 'skirmish' ? new Hold() : undefined;
     worksSent = -1;
     felledSent = 0;
     seat = msg.seat;
@@ -182,6 +189,7 @@ function tick(g: Game, orders: Command[], quiet = false): number {
   race?.orders(g.world, orders);
   g.tick(orders);
   race?.advance(g.world);
+  hold?.advance(g.world);
   const w = g.world;
   if (!quiet && mode !== 'solo' && w.tick % HASH_EVERY === 0) hashes.push(w.tick, hashWorld(w));
   return performance.now() - t0;
@@ -295,7 +303,7 @@ function postSnapshot(w: World, simMs: number): void {
   const kinds = w.kind.slice(0, n);
   const load = w.load.slice(0, n);
   const heading = new Uint8Array(n);
-  const task = new Uint8Array(n);
+  const task = new Uint16Array(n);
   const alive = new Array<number>(MAX_TEAMS).fill(0);
   for (let i = 0; i < n; i++) {
     positions[2 * i] = fromFx(w.posX[i]);
@@ -319,7 +327,8 @@ function postSnapshot(w: World, simMs: number): void {
       (w.stance[i] === STANCE_AMBUSH ? TASK_AMBUSH : 0) |
       (onRoof(w, i) ? TASK_ROOF : 0) |
       ((w.flags[i] & FLAG_MOVING) !== 0 ? TASK_MOVING : 0) |
-      (w.ration[i] === 0 && NEEDS_SUPPLY[kind] ? TASK_HUNGRY : 0);
+      (w.ration[i] === 0 && NEEDS_SUPPLY[kind] ? TASK_HUNGRY : 0) |
+      (w.broken[i] > w.tick ? TASK_BROKEN : w.pinned[i] > w.tick ? TASK_PINNED : 0);
     if (KINDS[kind].turn > 0) {
       heading[i] = Math.round((Math.atan2(w.faceX[i], w.faceY[i]) * 128) / Math.PI) & 255;
     }
@@ -428,6 +437,7 @@ function postSnapshot(w: World, simMs: number): void {
   w.events.length = 0;
   const snapshot: Snapshot = {
     race: race?.state,
+    hold: hold && { team: hold.team, seconds: hold.seconds, winner: hold.winner },
     type: 'snapshot',
     tick: w.tick,
     count: n,

@@ -5,6 +5,8 @@ import { CMD_NIGHT, type Command } from '../src/sim/commands';
 import { B_HQ } from '../src/sim/economy';
 import { generateMap, mapInfo } from '../src/sim/map';
 import { skirmishCommands } from '../src/sim/scenarios';
+import { Hold } from '../src/sim/hold';
+import { LARGE } from '../src/sim/size';
 import { step } from '../src/sim/sim';
 import {
   EV_FLARE,
@@ -31,6 +33,7 @@ for (const t of process.env.NOCOVER ?? '') {
   const ai = ais[Number(t)];
   if (ai) ai.tune = { ...ai.tune, cover: false };
 }
+const hold = new Hold();
 let cmds: Command[] = skirmishCommands(w.map);
 // NIGHT=1: a night battle.
 if (process.env.NIGHT) cmds.unshift({ type: CMD_NIGHT, on: true });
@@ -49,6 +52,7 @@ for (let tick = 0; tick < minutes * 1200; tick++) {
   const t1 = performance.now();
   step(w, cmds);
   const sm = performance.now() - t1;
+  if (LARGE) hold.advance(w);
   stepTotal += sm;
   if (sm > stepWorst) stepWorst = sm;
   if (sm > 40 && process.env.SPIKES)
@@ -65,10 +69,18 @@ for (let tick = 0; tick < minutes * 1200; tick++) {
   if (tick % 1200 === 1199) {
     console.log(`min ${(tick + 1) / 1200}`);
     for (const ai of ais) if (ai) console.log('  ' + aiReport(ai, w));
+    const lost = [0, 1].map((t) => w.stats[t * STAT_STRIDE + STAT_LOST_POINTS]);
+    console.log(`  lost ${lost.join(' ')} hold t${hold.team} ${hold.seconds}`);
   }
   const hqs = [0, 0];
   for (let s = 0; s < w.map.structCount; s++) {
     if (w.sTeam[s] !== NO_TEAM && w.sType[s] === B_HQ && w.sHp[s] > 0) hqs[w.sTeam[s]]++;
+  }
+  if (hold.winner >= 0) {
+    console.log(
+      `GAME OVER at ${(tick / 1200).toFixed(1)} min: team ${hold.winner} holds the country`,
+    );
+    break;
   }
   if (tick > 10 && (hqs[0] === 0 || hqs[1] === 0)) {
     console.log(`GAME OVER at ${(tick / 1200).toFixed(1)} min: team ${hqs[0] === 0 ? 1 : 0} wins`);

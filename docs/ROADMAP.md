@@ -567,6 +567,18 @@ review fixes and the order-ownership refactor agreed on 2026-11-15, which stay f
 
 - Lockstep multiplayer (the sim is already built for it), lobbies, replays
 
+## Revolution: Heartland (from 2026-12-22)
+
+Fabio, 2026-12-22: a parallel to Revolution II that keeps the first game's feel (gathering,
+building, hundreds of units) on a real map with a more realistic battle. Same code as
+Revolution I, built with `HEARTLAND=1`, live at `/heartland/`. What it is and why: decision 200.
+
+- 0.1 BUILT: a real river town, 4 km square, 3,200 buildings at their true places and
+  angles; long ranges, suppression, breaking and rallying; armies of hundreds; hold seven of
+  ten flags for seven minutes, or take the headquarters.
+- Next, after Fabio's play test: his notes first; then trees and gardens in the town, sounds
+  for men breaking, a second real place.
+
 ## Revolution II (from 2026-12-12)
 
 Fabio, 2026-12-12: a second version on this engine, with better demolition, graphics and

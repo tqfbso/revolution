@@ -4044,3 +4044,16 @@ What changed (client only; nothing in the simulation):
 Numbers (3,048 units, ridge map, triangles min / max; v1 baseline in brackets): close 3.91M / 5.58M (3.76M / 5.41M), mid 2.84M / 4.37M (3.88M / 4.76M), far 2.41M / 3.40M (2.40M / 3.36M); draw calls 72 to 164 (68 to 151). The close view is 4% over for the rounder woodland crowns; mid, where battles are watched, is 27% under.
 
 Left as they were, on purpose: the title screen (already the strongest screen), unit models (they hold up close), destruction toughness, realistic proportions, no glow and no rim light.
+
+## 200. Revolution: Heartland, the big battle on a real place (2026-12-22)
+
+A parallel to Revolution II on the engine of the first game: resource gathering and hundreds of units stay, the map and the fighting become real.
+
+- One code base. `HEARTLAND=1` at build time makes the Heartland build (own menu, own title, one map); without it the first game is what it was, its maps and golden hashes unchanged. `src/sim/size.ts` settles the size of the ground when the module loads: 1,024 units, or 2,048 on the maps in `LARGE_MAPS`. Everything that differs hangs on `LARGE`.
+- The place: a town on a Czech river, 4,096 m square at two metres to the unit, from Overture / OpenStreetMap and Terrain Tiles (`tools/heartland/`). Buildings keep their true angle (`map.shapes`); the simulation still works in cells. Names are invented.
+- Distance: weapons reach as far as they do there, within what reads on a screen (rifles 80 m, tanks 200, missiles 270), and lose their bite with range (`FALL_FROM`, `FALL_TO`).
+- Nerve (`src/sim/nerve.ts`): fire wears it down; pinned squads are slow and shoot badly; broken ones run back and rally. Attacks are won by breaking men, not only by killing them.
+- Economy: more trucks, faster production, 800 army points; upkeep triples above 400 points, so a big army needs flags. Without that both sides sat on 100,000 supplies after 25 minutes.
+- Two ways to win (`src/sim/hold.ts`): the headquarters (three times as strong here), or seven of the ten flags for seven minutes. The clock runs back when the grip is lost. Before this, two computers of equal level fought for 45 minutes without an end.
+- The computer attacks at a third of the time it does on the small maps, with half the force, and from minute 14 takes poorer odds each minute (`pressOn`).
+- The land is explored from the start (everyone has a map); only the enemy is hidden.

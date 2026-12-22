@@ -29,6 +29,7 @@ import {
   MAP_CELLS,
   MAP_SIZE,
   MAX_STRUCTS,
+  S_BRIDGE,
   T_CLIFF,
   T_FOREST,
   T_OPEN,
@@ -36,10 +37,21 @@ import {
   WATER_LEVEL,
   type GameMap,
 } from '../sim/map';
+import { SHAPE } from '../sim/heartland';
 import type { Fog } from './fog';
-import { Land } from './land';
+import { Land, type Prop } from './land';
 import { HK_POOL, hkCells } from '../sim/kowloon';
 import type { Look } from './look';
+import {
+  HeartlandLand,
+  Relief,
+  Woods,
+  farCountry,
+  heartlandGround,
+  heartlandGroundLow,
+  ponds,
+  railway,
+} from './heartland';
 
 // Draws the sim's map (src/sim/map.ts): the ground mesh, a water surface, and instanced
 // trees on forest cells. Heights are the sim's integers as floats. The ground is one
@@ -54,7 +66,7 @@ const VERTS = GRID + 1;
 const TREE_CHUNK = 64;
 const TREES_PER_CELL = 2;
 /** Texels per side of the wear texture: one every 2 world units. */
-const WEAR = 512;
+const WEAR = MAP_SIZE / 2;
 const WEAR_SCALE = WEAR / MAP_SIZE;
 
 function hash2(x: number, y: number): number {
@@ -159,7 +171,7 @@ function broadleaf(fine = false): THREE.BufferGeometry {
 }
 
 export class Terrain {
-  readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Object3D;
   readonly water: THREE.Mesh;
   readonly trees = new THREE.Group();
   private readonly heights = new Float32Array(VERTS * VERTS);
@@ -171,7 +183,10 @@ export class Terrain {
   private wearDirty = false;
   private wearAge = 0;
   /** Fields, roads and yards, and the small things that stand on them (rich looks only). */
-  readonly land: Land | null;
+  readonly land: { readonly props: Prop[] } | null;
+  /** Set on the map of a real place, which is drawn by heartland.ts. */
+  private relief: Relief | null = null;
+  private woods: Woods | null = null;
 
   constructor(
     readonly map: GameMap,
@@ -182,9 +197,23 @@ export class Terrain {
     for (let k = 0; k < VERTS * VERTS; k++) this.heights[k] = fromFx(map.heights[k]);
     this.wearTexture = new THREE.DataTexture(this.wear, WEAR, WEAR, THREE.RedFormat);
     this.wearTexture.magFilter = this.wearTexture.minFilter = THREE.LinearFilter;
-    this.land = look.rich ? new Land(map, this.heights, 4096) : null;
-    this.layTracks();
-    this.land?.finish();
+    this.water = new THREE.Mesh(
+      new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE).rotateX(-Math.PI / 2),
+      this.waterMaterial(),
+    );
+    this.water.position.set(MAP_SIZE / 2, fromFx(WATER_LEVEL), MAP_SIZE / 2);
+    this.water.receiveShadow = shadows;
+    if (map.layout === 'heartland') {
+      this.wearTexture.needsUpdate = true;
+      const land = new HeartlandLand(map);
+      this.land = land;
+      this.mesh = this.buildHeartland(land, shadows);
+      return;
+    }
+    const land = look.rich ? new Land(map, this.heights, 4096) : null;
+    this.land = land;
+    this.layTracks(land);
+    land?.finish();
     this.wearTexture.needsUpdate = true;
 
     const positions = new Float32Array(VERTS * VERTS * 3);
@@ -275,19 +304,45 @@ export class Terrain {
     geometry.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeVertexNormals();
-    this.mesh = new THREE.Mesh(geometry, this.groundMaterial());
+    this.mesh = new THREE.Mesh(geometry, this.groundMaterial(land));
     this.mesh.matrixAutoUpdate = false;
     this.mesh.receiveShadow = shadows;
 
-    this.water = new THREE.Mesh(
-      new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE).rotateX(-Math.PI / 2),
-      this.waterMaterial(),
-    );
-    this.water.position.set(MAP_SIZE / 2, water, MAP_SIZE / 2);
-    this.water.receiveShadow = shadows;
-
     this.buildTrees(shadows);
     this.mesh.add(this.surround());
+  }
+
+  /** The map of a real place: relief in squares, painted land, ponds, rails, the horizon. */
+  private buildHeartland(land: HeartlandLand, shadows: boolean): THREE.Object3D {
+    const { map, look, fog } = this;
+    const wet = new Float32Array(VERTS * VERTS);
+    const water = fromFx(WATER_LEVEL);
+    for (let j = 0; j < VERTS; j++) {
+      for (let i = 0; i < VERTS; i++) {
+        let n = 0;
+        for (let q = 0; q < 4; q++) {
+          const a = i - (q & 1);
+          const b = j - (q >> 1);
+          if (a >= 0 && b >= 0 && a < GRID && b < GRID && map.type[b * GRID + a] === T_WATER) n++;
+        }
+        const k = j * VERTS + i;
+        const low = THREE.MathUtils.clamp((water + 0.9 - this.heights[k]) / 1.0, 0, 1);
+        wet[k] = Math.max(n / 4, low);
+      }
+    }
+    const material = look.rich
+      ? heartlandGround(land, this.wearTexture, look, fog)
+      : heartlandGroundLow(land, this.wearTexture, fog);
+    this.relief = new Relief(this.heights, wet, material, shadows);
+    const heightAt = (x: number, z: number) => this.groundAt(x, z);
+    const group = this.relief.group;
+    group.add(farCountry(this.heights, look, fog));
+    group.add(ponds(heightAt, (x, z) => land.piped(x, z), look, fog));
+    group.add(railway(heightAt, look, fog));
+    const shapes = { spruce: conifer(), leafy: broadleaf(), fine: broadleaf(true) };
+    this.woods = new Woods(map, heightAt, shapes, this.treeMaterial(), T_FOREST, look);
+    this.trees.add(this.woods.group);
+    return group;
   }
 
   /**
@@ -325,7 +380,7 @@ export class Terrain {
   }
 
   /** Everything in the world is darkened by the fog of war texture (and the clouds). */
-  private groundMaterial(): THREE.Material {
+  private groundMaterial(painted: Land | null): THREE.Material {
     const shade = this.fog.shade();
     const tone = attribute('color', 'vec3');
     const xz = positionWorld.xz;
@@ -360,7 +415,7 @@ export class Terrain {
     // What the battle has churned up lies on top of everything, roads included.
     const wWorn = sharp(wear.mul(1.1).clamp(0, 1), breakUp);
     const wRock = sharp(sp.y, R.b);
-    const land = this.land!;
+    const land = painted!;
     const where = xz.div(MAP_SIZE);
     const field = texture(land.fields, where);
     const mark = texture(land.marks, where);
@@ -522,7 +577,7 @@ export class Terrain {
    * Cart tracks from each headquarters to the settlements on its bank, worn into the ground
    * before the game starts. Cosmetic: they follow the easy ground but give no speed.
    */
-  private layTracks(): void {
+  private layTracks(land: Land | null): void {
     const map = this.map;
     const pass = map.natural[CLASS_VEHICLE];
     if (!pass || map.startX[0] < 0) return;
@@ -624,7 +679,7 @@ export class Terrain {
         }
         const line = smoothLine(smoothLine(pts));
         this.strokeTrack(line);
-        this.land?.road(line);
+        land?.road(line);
       }
     }
   }
@@ -685,6 +740,7 @@ export class Terrain {
 
   /** Engineers felled the trees on `cell`: they are gone from the picture. */
   fell(cell: number): void {
+    this.woods?.fell(cell);
     const rec = this.treeAt.get(cell);
     if (!rec) return;
     this.treeAt.delete(cell);
@@ -702,6 +758,8 @@ export class Terrain {
    * off the plain ones look the same. `x, y, z` is where the camera is.
    */
   treeDetail(x: number, y: number, z: number): void {
+    this.relief?.detail(x, y, z);
+    this.woods?.detail(x, y, z, this.look.rich);
     if (!this.leafShapes || !this.look.rich) return;
     for (const b of this.leafy) {
       // To the nearest edge of the batch's square of ground.
@@ -718,9 +776,7 @@ export class Terrain {
     }
   }
 
-  private buildTrees(shadows: boolean): void {
-    const kinds = [conifer(), broadleaf()];
-    this.leafShapes = [kinds[1], broadleaf(true)];
+  private treeMaterial(): THREE.Material {
     // Trees are many and small on screen: the cheap lighting model is enough for them.
     const material = new THREE.MeshLambertNodeMaterial();
     // No two trees quite the same green: some darker, some turning toward olive. And within
@@ -741,6 +797,13 @@ export class Terrain {
     material.colorNode = weathered(leaves).mul(this.fog.shade());
     // Shadows are looked up a step outside the crown (see clutter.ts): no facets in shade.
     material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(3.4));
+    return material;
+  }
+
+  private buildTrees(shadows: boolean): void {
+    const kinds = [conifer(), broadleaf()];
+    this.leafShapes = [kinds[1], broadleaf(true)];
+    const material = this.treeMaterial();
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -806,9 +869,51 @@ export class Terrain {
     const s = this.map.structAt[j * GRID + i];
     if (s >= 0 && this.bridgeUp[s] === 1) {
       const m = this.map;
+      const q = m.shapes;
+      if (q) {
+        const turn = (q[s * SHAPE + 4] / 1024) * Math.PI;
+        const u =
+          (x - q[s * SHAPE] / 8) * Math.cos(turn) + (z - q[s * SHAPE + 1] / 8) * Math.sin(turn);
+        const half = q[s * SHAPE + 2] / 16;
+        return m.sBase[s] / 1024 + this.deckSlope(s) * Math.min(half, Math.max(-half, u));
+      }
       const t = Math.min(Math.max((gx - m.sX[s]) / m.sW[s], 0), 1);
       return (m.sBase[s] + (m.sEast[s] - m.sBase[s]) * t) / 1024;
     }
+    return this.groundAt(x, z);
+  }
+
+  /**
+   * How the deck of a surveyed bridge rises along its length `s`, from the lengths before
+   * and after it (they follow each other in the list of structures).
+   */
+  deckSlope(s: number): number {
+    const m = this.map;
+    const q = m.shapes;
+    if (!q) return 0;
+    const same = (a: number) =>
+      a >= 0 &&
+      a < m.structCount &&
+      m.sKind[a] === S_BRIDGE &&
+      q[a * SHAPE + 4] === q[s * SHAPE + 4] &&
+      Math.hypot(q[a * SHAPE] - q[s * SHAPE], q[a * SHAPE + 1] - q[s * SHAPE + 1]) < 8 * 16;
+    const a = same(s - 1) ? s - 1 : s;
+    const b = same(s + 1) ? s + 1 : s;
+    if (a === b) return 0;
+    const turn = (q[s * SHAPE + 4] / 1024) * Math.PI;
+    const run =
+      ((q[b * SHAPE] - q[a * SHAPE]) * Math.cos(turn) +
+        (q[b * SHAPE + 1] - q[a * SHAPE + 1]) * Math.sin(turn)) /
+      8;
+    return (m.sBase[b] - m.sBase[a]) / 1024 / run;
+  }
+
+  /** The height of the ground alone, whatever bridge stands over it. */
+  groundAt(x: number, z: number): number {
+    const gx = Math.min(Math.max(x / CELL, 0), GRID - 0.0001);
+    const gz = Math.min(Math.max(z / CELL, 0), GRID - 0.0001);
+    const i = Math.floor(gx);
+    const j = Math.floor(gz);
     const fx = gx - i;
     const fz = gz - j;
     const k = j * VERTS + i;

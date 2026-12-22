@@ -14,6 +14,7 @@ import { kindOf } from './factions';
 import { BUILDINGS } from './economy';
 import { FP_SHIFT, fx } from './fixed';
 import { CLASS_AIR, MAP_SIZE, MAX_TEAMS } from './map';
+import { LARGE } from './size';
 import { KINDS, KIND_TRUCK, POINTS } from './units';
 import { NO_TEAM, STATE_ALIVE, TICK_RATE, type World } from './world';
 
@@ -23,11 +24,11 @@ export const SUPPLY_DIM = MAP_SIZE >> 4;
 export const SUPPLY_CELLS = SUPPLY_DIM * SUPPLY_DIM;
 
 /** Reach of a finished depot or headquarters, and of a held town beyond its own radius. */
-export const SUPPLY_BASE = fx(150);
-export const SUPPLY_TOWN = fx(70);
+export const SUPPLY_BASE = LARGE ? fx(330) : fx(150);
+export const SUPPLY_TOWN = LARGE ? fx(170) : fx(70);
 /** Reach of a truck, and how far from a depot or town it can stand and still be supplied. */
-export const SUPPLY_TRUCK = fx(52);
-export const SUPPLY_LINK = fx(260);
+export const SUPPLY_TRUCK = LARGE ? fx(130) : fx(52);
+export const SUPPLY_LINK = LARGE ? fx(620) : fx(260);
 
 /** Seconds of rations a unit carries, and what it gets back per second inside supply. */
 export const RATION_MAX = 120;
@@ -39,8 +40,11 @@ export const HUNGRY_SPEED = 154;
 const MEND_SECONDS = 150;
 
 /** Army points that cost nothing to keep, and supplies per point above that per minute. */
-export const UPKEEP_FREE = 60;
-export const UPKEEP_PER_MINUTE = 4;
+export const UPKEEP_FREE = LARGE ? 160 : 60;
+export const UPKEEP_PER_MINUTE = LARGE ? 3 : 4;
+/** On the large ground, points above this cost this much more each: a big army needs flags. */
+export const UPKEEP_HEAVY = LARGE ? 400 : Infinity;
+export const UPKEEP_HEAVY_PER_MINUTE = 6;
 /** Upkeep is charged this often. */
 export const UPKEEP_TICKS = 3 * TICK_RATE;
 
@@ -49,7 +53,9 @@ export const NEEDS_SUPPLY = KINDS.map((k, i) => k.cls !== CLASS_AIR && i !== KIN
 
 /** What an army of `pop` points costs per minute. */
 export function upkeepPerMinute(pop: number): number {
-  return pop > UPKEEP_FREE ? (pop - UPKEEP_FREE) * UPKEEP_PER_MINUTE : 0;
+  if (pop <= UPKEEP_FREE) return 0;
+  const heavy = pop > UPKEEP_HEAVY ? (pop - UPKEEP_HEAVY) * UPKEEP_HEAVY_PER_MINUTE : 0;
+  return (pop - UPKEEP_FREE) * UPKEEP_PER_MINUTE + heavy;
 }
 
 /** Mark the squares of `out` (one team's SUPPLY_CELLS) within `r` of (x, y). */

@@ -18,6 +18,7 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
+import { LARGE } from '../sim/size';
 import type { Look } from './look';
 import { SURF_SCALE } from './surfaces';
 
@@ -68,7 +69,12 @@ export function cityFace(look: Look, surf: F): Detail {
   const n = normalWorld;
   const p = positionWorld;
   const flat = step(0.97, n.y.abs());
-  const along = p.x.mul(n.z.abs()).add(p.z.mul(n.x.abs()));
+  // Where buildings stand at any angle, the way along a wall is worked out exactly; on a
+  // grid the plain form gives the same without a seam between opposite walls.
+  const run2 = LARGE
+    ? vec2(n.z, n.x.negate()).div(n.xz.length().max(0.01))
+    : vec2(n.z.abs(), n.x.abs());
+  const along = p.xz.dot(run2);
   // How far up the slope, not how high: a roof's courses keep their spacing.
   const lean = n.xz.length().max(0.2);
   const layer = int(surf.add(0.5));
@@ -76,7 +82,7 @@ export function cityFace(look: Look, surf: F): Detail {
   const uv = mix(vec2(along, p.y.div(lean)), p.xz, flat).div(scale);
   const t = texture(look.surf, uv).depth(layer);
   const tilt = t.xy.mul(2).sub(1).mul(0.8);
-  const side = vec3(n.z.abs(), 0, n.x.abs())
+  const side = vec3(run2.x, 0, run2.y)
     .mul(tilt.x)
     .add(vec3(0, tilt.y, 0));
   const bent = n.add(mix(side, vec3(tilt.x, 0, tilt.y), flat)).normalize();

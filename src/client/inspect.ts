@@ -15,6 +15,7 @@ import {
   STAGE_INTACT,
   type GameMap,
 } from '../sim/map';
+import { metres } from '../sim/size';
 import { GARRISON_MAX } from '../sim/units';
 import { factionOf, kindIn } from './army';
 import type { StructureView } from './structures';
@@ -41,6 +42,18 @@ const STYLE_NAME: Record<number, string> = {
   10: 'Sports hall',
   11: 'Kiosk',
   12: 'Church',
+};
+
+/** The Heartland's (HS_* in sim/heartland.ts). */
+const HEARTLAND_NAME: Record<number, string> = {
+  1: 'House',
+  2: 'Town house',
+  3: 'Block of flats',
+  4: 'Factory hall',
+  5: 'Farm building',
+  6: 'Church',
+  7: 'Public building',
+  8: 'Garages',
 };
 
 export interface Pointed {
@@ -130,11 +143,11 @@ export class Inspector {
     if (k.range > 0) {
       facts.push(
         k.minRange > 0
-          ? `Reach ${Math.round(k.minRange / FX)} to ${Math.round(k.range / FX)} m`
-          : `Reach ${Math.round(k.range / FX)} m`,
+          ? `Reach ${metres(k.minRange / FX)} to ${metres(k.range / FX)} m`
+          : `Reach ${metres(k.range / FX)} m`,
       );
     }
-    facts.push(`Sees ${Math.round(k.sight / FX)} m`);
+    facts.push(`Sees ${metres(k.sight / FX)} m`);
     return (
       `<b>${esc(k.name)}</b><span>${this.army(team)}</span>` +
       `<span class="bar"><i style="width:${hp}%"></i></span>` +
@@ -160,7 +173,7 @@ export class Inspector {
         `<span class="bar"><i style="width:${hp}%"></i></span><span>Health ${hp}%${building}</span>`
       );
     }
-    const style = STYLE_NAME[m.sStyle[s]];
+    const style = (m.layout === 'heartland' ? HEARTLAND_NAME : STYLE_NAME)[m.sStyle[s]];
     const cls = m.sClass[s];
     const what =
       style ?? (cls === BUILD_HALL ? 'Hall' : cls === BUILD_BLOCK ? 'Block of flats' : 'House');
