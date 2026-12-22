@@ -9,8 +9,8 @@ A browser RTS made for Fabio to play, not to sell. How the code is built is in
   with `HEARTLAND=1`. A change to shared code has to work in both.
 - `v2` is Revolution II, a different, squad-scale game. The two have grown apart, so don't merge
   one into the other. `docs/v2/` and `docs/V2-ROADMAP.md` here describe an earlier idea of it.
-- A merge to `main` is a release: the live site rebuilds from it, and nothing on GitHub stops a
-  merge with failing checks. Wait until `build`, `engines` and `orders` are green.
+- A merge to `main` is a release: the live site rebuilds from it. GitHub accepts changes to it only
+  through a pull request with `build`, `engines` and `orders` green.
 - The Cloudflare check ("Workers Builds") has failed on every branch but `main`, whatever the change.
 
 ## Simulation (`src/sim`)
