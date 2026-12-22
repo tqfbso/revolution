@@ -11,8 +11,7 @@ and voxel global illumination, temporal upscaling, a GPU-driven meshlet pipeline
 clustered lights, order-independent transparency and an in-page profiler, all written in
 TSL (its node shading language) so one shader runs on WebGPU and WebGL2. Much of what
 ENGINE.md said "we build lighting quality ourselves" is now in the box. This document
-says which of it we take, where in the roadmap, and the rules every thread follows when
-it writes rendering code.
+says which of it we take, and where in the roadmap.
 
 **How this was checked.** We pin `three@0.187.0` (r187, 30 October 2026, the latest on
 npm today). threejs.org is not reachable from the build container, so every claim below
@@ -261,51 +260,7 @@ Each line is a pull request with before and after screenshots at fixed `?view`s 
 `?bench` numbers. A feature that misses the 16.6 ms budget on the Mac is switched to a
 lower setting or left out, not merged with an excuse.
 
-## Guidance for agents
+## Rules for rendering code
 
-Rules for any thread that writes rendering code. They override habits from older
-Three.js tutorials, most of which teach the WebGL renderer.
-
-1. **Import only from `three/webgpu`, `three/tsl` and `three/addons/...`.** Never use
-   `WebGLRenderer`, `EffectComposer`, `ShaderMaterial`, `RawShaderMaterial`,
-   `onBeforeCompile` or GLSL strings. Write shaders in TSL (`Fn`, node materials) so
-   they run on both WebGPU and WebGL2.
-2. **Use node materials** (`MeshStandardNodeMaterial` and friends). Change looks
-   through `uniform()` values and node inputs, not by creating materials at runtime.
-   Share one material per look.
-3. **Post-processing goes through `THREE.RenderPipeline` in `src/client/look.ts`**, the
-   single place passes are wired. Temporal effects (TRAA or TAAU) need MSAA off and
-   the `velocity` output in the pre-pass MRT.
-4. **The GPU never decides the battle.** Nothing from the renderer, a compute shader,
-   a readback or Rapier may flow into the simulation worker. Line of sight, smoke that
-   blocks sight, damage and collapse are simulated in integers in the worker; the
-   renderer only shows them.
-5. **Do not change the number of lights at runtime** without `DynamicLighting` or
-   `ClusteredLighting`: a new light recompiles every lit material and hitches. Pool
-   muzzle-flash lights; prefer a short emissive sprite with no glow.
-6. **Warm pipelines at load** with `renderer.compileAsync` for every material and
-   effect that can appear later.
-7. **Repeated things are instanced** (`InstancedMesh`, `BatchedMesh`, instanced
-   skinning). A pull request that adds draw calls in proportion to soldiers, pieces of
-   rubble or particles is wrong.
-8. **Every visual feature has a high and a low setting** through `LookOptions`, and
-   works (perhaps simpler, perhaps off) under `?renderer=webgl2`. Treat compute shaders,
-   VXGI, the meshlet pipeline and volumes as WebGPU only unless tested on WebGL2.
-9. **Measure.** Report `?bench` for all fixed views before and after, and read pass
-   costs from the Inspector. Attach before and after screenshots at the same `?view`.
-10. **Respect the art direction:** no bloom, glow, outlines, rim or fresnel light,
-    lens flare, chromatic aberration, tilt-shift, motion blur, camera shake or heavy
-    rain. Weather and volumes are subtle. When unsure, keep it duller.
-11. **Look in the examples first.** Before writing a technique, search
-    [threejs.org/examples](https://threejs.org/examples/) for `webgpu_` and the addons
-    under `node_modules/three/examples/jsm` (`tsl/display`, `lighting`, `lights`,
-    `pipelines`, `tsl/utils`). Read the class doc comment in the installed version;
-    it is the documentation and it matches our pin, unlike blog posts.
-12. **Wrap experimental addons** (meshlets, VXGI, Inspector extensions) in one module
-    of ours, so an API change between releases touches one file.
-13. **Upgrading Three.js is its own pull request:** read the
-    [migration guide](https://github.com/mrdoob/three.js/wiki/Migration-Guide) for every
-    release skipped, run the benchmark and the screenshot views, and do nothing else in
-    it.
-14. **Dispose what you create** (geometries, materials, render targets, storage
-    buffers) when a building part is swapped or a mission ends; check the memory tab.
+They live in [`.claude/rules/rendering.md`](../.claude/rules/rendering.md), so they load by
+themselves when someone works on the renderer.
