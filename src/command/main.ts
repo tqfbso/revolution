@@ -304,6 +304,7 @@ async function start() {
       list.push(f);
     }
     people.draw(list, view.camera);
+    green!.step(view.camera);
 
     things.length = 0;
     for (const c of b.cars) {

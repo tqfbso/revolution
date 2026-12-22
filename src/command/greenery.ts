@@ -26,9 +26,12 @@ import { cell, type Ways } from './ways';
 
 type F = THREE.Node<'float'>;
 
-/** The fight, round which trees are drawn in full. */
-const CX = 0;
-const CZ = -60;
+/** Trees this near the eye are drawn in full, as seen through a 30 degree lens. */
+const FULL = 130;
+/** and past this the woods are plain cones */
+const PLAIN = 420;
+/** how far their shadows matter */
+const SHADE = 460;
 
 function dice(seed: number) {
   let a = seed;
@@ -44,11 +47,10 @@ export async function greenery(
   town: Town,
   w: Ways,
   samples: number,
-): Promise<{ group: THREE.Group; trunks: number[] }> {
+): Promise<{ group: THREE.Group; step(camera: THREE.PerspectiveCamera): void }> {
   const [geos, twigs] = await Promise.all([model('trees'), picture('twigs', true)]);
   const group = new THREE.Group();
   const spots = new Map<string, number[]>();
-  const trunks: number[] = [];
   const rnd = dice(7);
   const free = (x: number, z: number, room: number) => {
     if (town.ground(x, z) < WATER + 0.9 || town.onBridge(x, z, 3)) return false;
@@ -67,12 +69,12 @@ export async function greenery(
   };
   const plant = (sp: string, x: number, z: number, size = 1, room = 2) => {
     if (!free(x, z, room)) return;
-    const near = Math.hypot(x - CX, z - CZ) < 330;
+    // Out past where the eye can go they are never seen from close by.
+    const near = Math.abs(x) < NEAR + 60 && Math.abs(z) < NEAR + 60;
     const key = near || sp === 'bush' ? sp : `${sp}_far`;
     let l = spots.get(key);
     if (!l) spots.set(key, (l = []));
     l.push(x, town.ground(x, z) - 0.05, z, rnd() * 6.283, size * (0.8 + rnd() * 0.42));
-    if (near && sp !== 'bush') trunks.push(x, z);
   };
 
   const T = town.file.trees;
@@ -139,7 +141,8 @@ export async function greenery(
   const part = varying(attribute<'float'>('_part', 'float'));
   const card = smoothstep(0.5, 0.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
   const needle = smoothstep(1.5, 1.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
-  const birch = smoothstep(2.5, 2.6, part) as F;
+  const birch = smoothstep(2.5, 2.6, part).mul(smoothstep(3.6, 3.5, part)) as F;
+  const plain = smoothstep(3.5, 3.6, part) as F;
   const pic = texture(twigs, uv());
   m.colorNode = Fn(() => {
     const q = positionWorld;
@@ -158,7 +161,12 @@ export async function greenery(
     );
     const c = mix(mix(bark, color(0x4f5438), moss), white, birch);
     const t = mix(pic.rgb.mul(vec3(1.05, 1.0, 0.98)), pic.rgb.mul(0.8), needle);
-    return mix(c, t, card);
+    const dark = mix(
+      color(0x20261b),
+      color(0x323a28),
+      fbm(q.xz.mul(0.4).add(q.y.mul(0.9))).add(0.5),
+    );
+    return mix(mix(c, t, card), dark, plain);
   })();
   m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
   m.alphaTest = samples > 1 ? 0.12 : 0.4;
@@ -185,19 +193,22 @@ export async function greenery(
   const qn = new THREE.Quaternion();
   const s = new THREE.Vector3();
   const v = new THREE.Vector3();
+  const cells: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number; full: number }[] = [];
   for (const [name, l] of spots) {
     const geo = geos.get(name);
     if (!geo) throw new Error(`no tree called ${name}`);
+    const wood = name === 'spruce_far';
+    const rough = wood ? cones(geo) : geos.get(`${name}_far`);
     // Split by place so a view draws only what it can see.
     const parts = new Map<string, number[]>();
-    const size = name.endsWith('_far') ? 900 : 170;
+    const size = wood ? 300 : name.endsWith('_far') ? 900 : 90;
     for (let i = 0; i < l.length; i += 5) {
       const key = `${Math.floor(l[i] / size)},${Math.floor(l[i + 2] / size)}`;
       let p = parts.get(key);
       if (!p) parts.set(key, (p = []));
       p.push(i);
     }
-    for (const p of parts.values()) {
+    for (const [key, p] of parts) {
       const mesh = new THREE.InstancedMesh(geo, m, p.length);
       p.forEach((i, k) => {
         mat4.compose(
@@ -211,10 +222,78 @@ export async function greenery(
       mesh.castShadow = !name.endsWith('_far');
       mesh.receiveShadow = true;
       group.add(mesh);
+      if (!rough) continue;
+      const far = new THREE.InstancedMesh(rough, m, p.length);
+      far.instanceMatrix = mesh.instanceMatrix;
+      far.computeBoundingSphere();
+      far.receiveShadow = true;
+      group.add(far);
+      const [i, j] = key.split(',').map(Number);
+      cells.push({
+        near: mesh,
+        far,
+        x: (i + 0.5) * size,
+        z: (j + 0.5) * size,
+        full: wood ? PLAIN + 150 : FULL + 45,
+      });
     }
   }
   group.add(tufts(town, w, rnd));
-  return { group, trunks };
+  return {
+    group,
+    step(camera) {
+      const zoom = Math.tan((camera.fov * Math.PI) / 360) / Math.tan(Math.PI / 12);
+      const e = camera.position;
+      for (const c of cells) {
+        const d = Math.hypot(c.x - e.x, e.y, c.z - e.z) * zoom;
+        // A little slack, so that one on the edge does not flicker between the two.
+        const full = d < (c.near.visible ? c.full + 13 : c.full);
+        c.near.visible = full;
+        c.far.visible = !full;
+        c.far.castShadow = d < SHADE && c.full < PLAIN;
+      }
+    },
+  };
+}
+
+/** A spruce seen from half a kilometre: three cones as big as the real thing. */
+function cones(like: THREE.BufferGeometry): THREE.BufferGeometry {
+  like.computeBoundingBox();
+  const { max } = like.boundingBox!;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const wide = Math.min(max.x, max.z) * 0.86;
+  for (const [y0, y1, w] of [
+    [0.1, 0.55, 1],
+    [0.36, 0.8, 0.7],
+    [0.62, 1, 0.42],
+  ])
+    for (let i = 0; i < 6; i++) {
+      const at = (k: number) => [
+        Math.sin((k / 6) * 6.2832) * w * wide,
+        Math.cos((k / 6) * 6.2832) * w * wide,
+      ];
+      const [ax, az] = at(i);
+      const [bx, bz] = at(i + 1);
+      pos.push(ax, y0 * max.y, az, bx, y0 * max.y, bz, 0, y1 * max.y, 0);
+      for (const [x, z] of [
+        [ax, az],
+        [bx, bz],
+        [ax + bx, az + bz],
+      ]) {
+        const l = Math.hypot(x, z) * 1.2;
+        nor.push(x / l, 0.55, z / l);
+      }
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.setAttribute(
+    '_part',
+    new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(4), 1),
+  );
+  return g;
 }
 
 /** Dead grass standing where nobody mows. */
