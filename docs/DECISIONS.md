@@ -116,4 +116,7 @@ plans for a company, not a man: the player gives six companies a task and a plac
   within 45 minutes. Without the limit two careful sides never finish.
 - Vehicles hit hard back out behind smoke and are mended out of sight or by the lorries. In the
   first version half the carriers burned in ninety seconds; Fabio wants long fights.
+- An order comes first: everyone in the company sets off at once and runs the first twelve seconds,
+  under fire too, and squads that ran are got back if nobody is shooting at them. In Fabio's second
+  play men took five seconds to turn and whole companies ignored him, so he won with mortars.
 - `src/command/play.ts` is the only door between the rules and the picture.

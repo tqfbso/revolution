@@ -19,6 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12 # a hung download once held up publishing for longer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -38,6 +39,7 @@ jobs:
   # between browsers): the golden game is played in Node, Chromium, Firefox and WebKit.
   engines:
     runs-on: ubuntu-latest
+    timeout-minutes: 12 # a hung download once held up publishing for longer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -55,6 +57,7 @@ jobs:
   # minute and must agree on every hash they compare.
   coop:
     runs-on: ubuntu-latest
+    timeout-minutes: 12 # a hung download once held up publishing for longer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
