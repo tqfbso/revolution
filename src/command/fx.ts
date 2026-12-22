@@ -20,7 +20,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { Crowd } from './crowd';
-import { SUN } from './light';
+import { airAt, SUN } from './light';
 import { picture } from './models';
 
 type F = THREE.Node<'float'>;
@@ -165,6 +165,10 @@ export async function effects(ground: (x: number, z: number) => number) {
         .mul(a)
         .add(k.min(0).mul(k.min(0)).mul(b));
     };
+    // Smoke lies in many layers, so its share of the haze is worked out at the corners only.
+    m.fog = false;
+    const haze = airAt(p.xyz);
+    const through = (c: V3) => mix(c, haze.rgb, haze.a) as unknown as V3;
     m.colorNode = Fn(() => {
       const back = i === 2 ? B.y.mul(0.8) : B.z;
       const lit = by(vR, A.x, A.y)
@@ -178,14 +182,16 @@ export async function effects(ground: (x: number, z: number) => number) {
       );
       if (i === 2) {
         const h = B.z;
-        return mix(
-          col,
-          vec3(h.mul(2.6), h.pow(2.1).mul(1.35), h.pow(4).mul(0.55)),
-          smoothstep(0.04, 0.4, h),
+        return through(
+          mix(
+            col,
+            vec3(h.mul(2.6), h.pow(2.1).mul(1.35), h.pow(4).mul(0.55)),
+            smoothstep(0.04, 0.4, h),
+          ) as unknown as V3,
         );
       }
       // the first instants of a blast glow from inside
-      return col.add(vec3(1.9, 0.95, 0.35).mul(tint.w).mul(A.w));
+      return through(col.add(vec3(1.9, 0.95, 0.35).mul(tint.w).mul(A.w)) as unknown as V3);
     })();
     // Thins out where it meets the ground, instead of being cut off by it.
     const low = smoothstep(

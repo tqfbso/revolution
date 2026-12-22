@@ -9,7 +9,7 @@ export interface Bench {
   build: string;
   /** what can be left out of the picture */
   parts: Record<string, THREE.Object3D>;
-  shadow: { autoUpdate: boolean; needsUpdate: boolean };
+  sky: { shadowsEvery: number };
   /** the camera to a place, at once */
   look(x: number, z: number, dist: number, yaw: number): void;
   render(): void;
@@ -69,7 +69,9 @@ export async function bench(o: Bench): Promise<void> {
     cpu = [];
     const l: number[] = [];
     for (let i = 0; i < n; i++) l.push(await one());
-    return middle(l);
+    // The mean, because shadows come on every other frame; without the slowest, which is noise.
+    l.sort((a, b) => a - b).pop();
+    return l.reduce((a, b) => a + b, 0) / l.length;
   };
   const size = (k: number) => {
     renderer.setPixelRatio(1);
@@ -95,8 +97,9 @@ export async function bench(o: Bench): Promise<void> {
       [
         'shadows held',
         () => {
-          o.shadow.autoUpdate = false;
-          return () => (o.shadow.autoUpdate = true);
+          const was = o.sky.shadowsEvery;
+          o.sky.shadowsEvery = 0;
+          return () => (o.sky.shadowsEvery = was);
         },
       ],
       ...Object.entries(o.parts).map(([k, p]): [string, () => () => void] => [
