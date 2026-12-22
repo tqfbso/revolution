@@ -161,6 +161,10 @@ export async function machineView(): Promise<MachineView> {
         c.mesh.castShadow = c.mesh.receiveShadow = true;
         set.set(make, c);
         group.add(c.mesh);
+        if (set === near) {
+          const plain = pack([...gf.values()][0], ['_part', '_rm', '_run']);
+          group.add(c.shadeWith(plain, look(make, plain, map, null)));
+        }
       }
     }),
   );

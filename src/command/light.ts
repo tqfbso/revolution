@@ -30,6 +30,7 @@ import {
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { fbm } from '../client/noisetex';
+import { SHADOW_ONLY } from './crowd';
 
 SunLight.registerNode(SunLightNode as Parameters<typeof SunLight.registerNode>[0]);
 
@@ -188,6 +189,10 @@ export function light(
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 2.2;
+  // Near men and vehicles throw the shadow of their plain model (Crowd.shadeWith).
+  sun.shadow.camera.layers.enable(SHADOW_ONLY);
+  const cascades = sun.shadow as unknown as { getCamera(i: number): THREE.Camera };
+  for (const i of [0, 1]) cascades.getCamera(i).layers.enable(SHADOW_ONLY);
   scene.add(sun);
 
   const veil = uniform(0);

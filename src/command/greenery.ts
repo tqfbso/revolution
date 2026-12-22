@@ -6,8 +6,8 @@ import {
   color,
   float,
   Fn,
-  instanceIndex,
   mix,
+  normalLocal,
   normalWorldGeometry,
   positionLocal,
   positionWorld,
@@ -20,6 +20,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { fbm } from '../client/noisetex';
+import { Crowd } from './crowd';
 import { model, picture } from './models';
 import { LAND, NEAR, WATER, type Town } from './town';
 import { cell, type Ways } from './ways';
@@ -32,6 +33,8 @@ const FULL = 130;
 const PLAIN = 420;
 /** how far their shadows matter */
 const SHADE = 460;
+/** and dead grass is a few pixels at most */
+const BLADES = 260;
 
 function dice(seed: number) {
   let a = seed;
@@ -137,123 +140,173 @@ export async function greenery(
     }
 
   // ---- how it looks
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.95 });
-  const part = varying(attribute<'float'>('_part', 'float'));
-  const card = smoothstep(0.5, 0.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
-  const needle = smoothstep(1.5, 1.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
-  const birch = smoothstep(2.5, 2.6, part).mul(smoothstep(3.6, 3.5, part)) as F;
-  const plain = smoothstep(3.5, 3.6, part) as F;
-  const pic = texture(twigs, uv());
-  m.colorNode = Fn(() => {
-    const q = positionWorld;
-    const bark = mix(
-      color(0x4b443b),
-      color(0x5f5a50),
-      fbm(vec3(q.x.add(q.z).mul(6), q.y.mul(0.9), 0).xy)
-        .mul(0.5)
-        .add(0.5),
-    );
-    const moss = smoothstep(0.1, 0.7, fbm(q.xz.mul(0.7).add(q.y.mul(0.5)))).mul(0.45);
-    const white = mix(
-      color(0xa19d93),
-      color(0x2e2b28),
-      smoothstep(0.25, 0.5, fbm(vec3(q.x.add(q.z).mul(1.5), q.y.mul(5), 0).xy)),
-    );
-    const c = mix(mix(bark, color(0x4f5438), moss), white, birch);
-    const t = mix(pic.rgb.mul(vec3(1.05, 1.0, 0.98)), pic.rgb.mul(0.8), needle);
-    const dark = mix(
-      color(0x20261b),
-      color(0x323a28),
-      fbm(q.xz.mul(0.4).add(q.y.mul(0.9))).add(0.5),
-    );
-    return mix(mix(c, t, card), dark, plain);
-  })();
-  m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
-  m.alphaTest = samples > 1 ? 0.12 : 0.4;
-  m.alphaToCoverage = true;
-  // Bare twigs throw almost no shadow; only what is nearly solid in the picture does.
-  m.maskShadowNode = card.lessThan(0.5).or(pic.a.greaterThan(0.72));
-  m.normalNode = Fn(() => {
-    const n = normalWorldGeometry;
-    return transformNormalToView(mix(n, vec3(0.1, 1, 0.1), card.mul(0.75)).normalize());
-  })();
-  m.positionNode = Fn(() => {
-    const p = positionLocal;
-    const sway = time
-      .mul(1.1)
-      .add(float(instanceIndex).mul(1.7))
-      .sin()
-      .mul(p.y.max(0).pow(1.5))
-      .mul(0.0011);
-    return p.add(vec3(sway, 0, sway.mul(0.6)));
-  })();
+  const look = (slots: THREE.Node<'vec4'>[]) => {
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.95 });
+    const part = varying(attribute<'float'>('_part', 'float'));
+    const card = smoothstep(0.5, 0.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
+    const needle = smoothstep(1.5, 1.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
+    const birch = smoothstep(2.5, 2.6, part).mul(smoothstep(3.6, 3.5, part)) as F;
+    const plain = smoothstep(3.5, 3.6, part) as F;
+    const pic = texture(twigs, uv());
+    m.colorNode = Fn(() => {
+      const q = positionWorld;
+      const bark = mix(
+        color(0x4b443b),
+        color(0x5f5a50),
+        fbm(vec3(q.x.add(q.z).mul(6), q.y.mul(0.9), 0).xy)
+          .mul(0.5)
+          .add(0.5),
+      );
+      const moss = smoothstep(0.1, 0.7, fbm(q.xz.mul(0.7).add(q.y.mul(0.5)))).mul(0.45);
+      const white = mix(
+        color(0xa19d93),
+        color(0x2e2b28),
+        smoothstep(0.25, 0.5, fbm(vec3(q.x.add(q.z).mul(1.5), q.y.mul(5), 0).xy)),
+      );
+      const c = mix(mix(bark, color(0x4f5438), moss), white, birch);
+      const t = mix(pic.rgb.mul(vec3(1.05, 1.0, 0.98)), pic.rgb.mul(0.8), needle);
+      const dark = mix(
+        color(0x20261b),
+        color(0x323a28),
+        fbm(q.xz.mul(0.4).add(q.y.mul(0.9))).add(0.5),
+      );
+      return mix(mix(c, t, card), dark, plain);
+    })();
+    m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
+    m.alphaTest = samples > 1 ? 0.12 : 0.4;
+    m.alphaToCoverage = true;
+    // Bare twigs throw almost no shadow; only what is nearly solid in the picture does.
+    m.maskShadowNode = card.lessThan(0.5).or(pic.a.greaterThan(0.72));
+    m.normalNode = Fn(() => {
+      const n = normalWorldGeometry;
+      return transformNormalToView(mix(n, vec3(0.1, 1, 0.1), card.mul(0.75)).normalize());
+    })();
+    m.positionNode = Fn(() => {
+      const p = stood(slots);
+      const sway = time
+        .mul(1.1)
+        .add(slots[0].x.mul(1.7).add(slots[0].z))
+        .sin()
+        .mul(positionLocal.y.max(0).pow(1.5))
+        .mul(0.0011);
+      return p.add(vec3(sway, 0, sway.mul(0.6)));
+    })();
+    return m;
+  };
 
-  const mat4 = new THREE.Matrix4();
-  const e = new THREE.Euler();
-  const qn = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  const cells: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number; full: number }[] = [];
+  // Every kind of tree is a few long lists, filled each frame with the ones in view. One object
+  // for each patch of ground cost more to hand to the graphics card than the trees to draw.
+  interface Patch {
+    x: number;
+    z: number;
+    data: Float32Array;
+    full: boolean;
+  }
+  const stands: {
+    patches: Patch[];
+    size: number;
+    reach: number;
+    near: Crowd;
+    /** the plain ones, those whose shadow matters and the rest */
+    shady: Crowd | null;
+    far: Crowd | null;
+  }[] = [];
   for (const [name, l] of spots) {
     const geo = geos.get(name);
     if (!geo) throw new Error(`no tree called ${name}`);
     const wood = name === 'spruce_far';
     const rough = wood ? cones(geo) : geos.get(`${name}_far`);
-    // Split by place so a view draws only what it can see.
-    const parts = new Map<string, number[]>();
     const size = wood ? 300 : name.endsWith('_far') ? 900 : 90;
-    for (let i = 0; i < l.length; i += 5) {
-      const key = `${Math.floor(l[i] / size)},${Math.floor(l[i + 2] / size)}`;
-      let p = parts.get(key);
-      if (!p) parts.set(key, (p = []));
-      p.push(i);
-    }
-    for (const [key, p] of parts) {
-      const mesh = new THREE.InstancedMesh(geo, m, p.length);
-      p.forEach((i, k) => {
-        mat4.compose(
-          v.set(l[i], l[i + 1], l[i + 2]),
-          qn.setFromEuler(e.set(0, l[i + 3], 0)),
-          s.setScalar(l[i + 4]),
-        );
-        mesh.setMatrixAt(k, mat4);
-      });
-      mesh.computeBoundingSphere();
-      mesh.castShadow = !name.endsWith('_far');
-      mesh.receiveShadow = true;
-      group.add(mesh);
-      if (!rough) continue;
-      const far = new THREE.InstancedMesh(rough, m, p.length);
-      far.instanceMatrix = mesh.instanceMatrix;
-      far.computeBoundingSphere();
-      far.receiveShadow = true;
-      group.add(far);
-      const [i, j] = key.split(',').map(Number);
-      cells.push({
-        near: mesh,
-        far,
-        x: (i + 0.5) * size,
-        z: (j + 0.5) * size,
-        full: wood ? PLAIN + 150 : FULL + 45,
-      });
-    }
+    const patches = sorted(l, size).map((p) => ({ ...p, full: false }));
+    const make = (g: THREE.BufferGeometry, cast: boolean, max = l.length / 5) => {
+      const c = new Crowd(g, look, max, 2);
+      c.mesh.castShadow = cast;
+      c.mesh.receiveShadow = true;
+      group.add(c.mesh);
+      return c;
+    };
+    stands.push({
+      patches,
+      size,
+      reach: wood ? PLAIN + 150 : FULL + 45,
+      near: make(geo, !name.endsWith('_far')),
+      shady: rough && !wood ? make(rough, true) : null,
+      far: rough ? make(rough, false) : null,
+    });
   }
-  group.add(tufts(town, w, rnd));
+  const grass = tufts(town, w, rnd);
+  group.add(grass.crowd.mesh);
+  const frustum = new THREE.Frustum();
+  const ball = new THREE.Sphere();
+  const was = new THREE.Matrix4();
+  const lens = new THREE.Matrix4().makeScale(0, 0, 0);
+  const mat = new THREE.Matrix4();
   return {
     group,
     step(camera) {
+      // While the eye rests there is nothing to choose again.
+      if (camera.matrixWorld.equals(was) && camera.projectionMatrix.equals(lens)) return;
+      was.copy(camera.matrixWorld);
+      lens.copy(camera.projectionMatrix);
       const zoom = Math.tan((camera.fov * Math.PI) / 360) / Math.tan(Math.PI / 12);
       const e = camera.position;
-      for (const c of cells) {
-        const d = Math.hypot(c.x - e.x, e.y, c.z - e.z) * zoom;
-        // A little slack, so that one on the edge does not flicker between the two.
-        const full = d < (c.near.visible ? c.full + 13 : c.full);
-        c.near.visible = full;
-        c.far.visible = !full;
-        c.far.castShadow = d < SHADE && c.full < PLAIN;
+      frustum.setFromProjectionMatrix(
+        mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        THREE.WebGPUCoordinateSystem,
+      );
+      const seen = (x: number, z: number, r: number) => {
+        ball.center.set(x, 8, z);
+        ball.radius = r;
+        return frustum.intersectsSphere(ball);
+      };
+      for (const t of stands) {
+        t.near.begin();
+        t.shady?.begin();
+        t.far?.begin();
+        for (const c of t.patches) {
+          const d = Math.hypot(c.x - e.x, e.y, c.z - e.z) * zoom;
+          // A little slack, so that one on the edge does not flicker between the two.
+          c.full = !t.far || d < (c.full ? t.reach + 13 : t.reach);
+          const shade = d < SHADE && t.size < 100;
+          // One just out of sight may still throw its shadow into the picture.
+          if (!seen(c.x, c.z, t.size * 0.71 + (shade ? 45 : 18))) continue;
+          ((c.full ? t.near : shade ? t.shady : t.far) ?? t.near).add(c.data);
+        }
+        t.near.end();
+        t.shady?.end();
+        t.far?.end();
       }
+      grass.crowd.begin();
+      for (const c of grass.patches)
+        if (Math.hypot(c.x - e.x, e.y, c.z - e.z) * zoom < BLADES && seen(c.x, c.z, 45))
+          grass.crowd.add(c.data);
+      grass.crowd.end();
     },
   };
+}
+
+/** Where a plant stands: slot 0 is its place and size, slot 1 the way it is turned. */
+function stood(slots: THREE.Node<'vec4'>[]) {
+  const [a, b] = slots;
+  const spin = (v: THREE.Node<'vec3'>) =>
+    vec3(v.x.mul(b.x).add(v.z.mul(b.y)), v.y, v.z.mul(b.x).sub(v.x.mul(b.y)));
+  normalLocal.assign(spin(normalLocal));
+  return spin(positionLocal).mul(a.w).add(a.xyz);
+}
+
+/** Plants (x, y, z, turn, size) by the square of ground they stand on, as `stood` reads them. */
+function sorted(l: readonly number[], size: number) {
+  const parts = new Map<string, number[]>();
+  for (let i = 0; i < l.length; i += 5) {
+    const key = `${Math.floor(l[i] / size)},${Math.floor(l[i + 2] / size)}`;
+    let p = parts.get(key);
+    if (!p) parts.set(key, (p = []));
+    p.push(l[i], l[i + 1], l[i + 2], l[i + 4], Math.cos(l[i + 3]), Math.sin(l[i + 3]), 0, 0);
+  }
+  return [...parts].map(([key, p]) => {
+    const [i, j] = key.split(',').map(Number);
+    return { x: (i + 0.5) * size, z: (j + 0.5) * size, data: new Float32Array(p) };
+  });
 }
 
 /** A spruce seen from half a kilometre: three cones as big as the real thing. */
@@ -297,7 +350,7 @@ function cones(like: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Dead grass standing where nobody mows. */
-function tufts(town: Town, w: Ways, rnd: () => number): THREE.Object3D {
+function tufts(town: Town, w: Ways, rnd: () => number) {
   const pos: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i < 9; i++) {
@@ -334,19 +387,23 @@ function tufts(town: Town, w: Ways, rnd: () => number): THREE.Object3D {
     ),
   );
   g.setIndex(idx);
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
-  m.colorNode = Fn(() => {
-    const k = varying(attribute<'vec3'>('position', 'vec3')).y;
-    const c = mix(
-      color(0x625d49),
-      color(0x857b60),
-      fbm(positionWorld.xz.mul(0.35)).mul(0.6).add(0.5).clamp(0, 1),
-    );
-    return c.mul(smoothstep(-0.1, 0.45, k).mul(0.7).add(0.4));
-  })();
-  m.normalNode = transformNormalToView(vec3(0, 1, 0));
+  const look = (slots: THREE.Node<'vec4'>[]) => {
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1 });
+    m.colorNode = Fn(() => {
+      const k = varying(attribute<'vec3'>('position', 'vec3')).y;
+      const c = mix(
+        color(0x625d49),
+        color(0x857b60),
+        fbm(positionWorld.xz.mul(0.35)).mul(0.6).add(0.5).clamp(0, 1),
+      );
+      return c.mul(smoothstep(-0.1, 0.45, k).mul(0.7).add(0.4));
+    })();
+    m.normalNode = transformNormalToView(vec3(0, 1, 0));
+    m.positionNode = Fn(() => stood(slots))();
+    return m;
+  };
   const spots: number[] = [];
-  for (let i = 0; i < 90000 && spots.length < 34000 * 3; i++) {
+  for (let i = 0; i < 90000 && spots.length < 34000 * 5; i++) {
     const x = (rnd() - 0.5) * 800;
     const z = (rnd() - 0.5) * 800 - 40;
     const k = town.kind(x, z);
@@ -356,34 +413,10 @@ function tufts(town: Town, w: Ways, rnd: () => number): THREE.Object3D {
     const y = town.ground(x, z);
     if (y < WATER + 0.25 || town.onBridge(x, z)) continue;
     if (k === LAND.yard && rnd() < 0.6) continue;
-    spots.push(x, y, z);
+    spots.push(x, y, z, rnd() * 6.28, 0.7 + rnd() * 1.1);
   }
-  const group = new THREE.Group();
-  const by = new Map<string, number[]>();
-  for (let i = 0; i < spots.length; i += 3) {
-    const key = `${Math.floor(spots[i] / 100)},${Math.floor(spots[i + 2] / 100)}`;
-    let p = by.get(key);
-    if (!p) by.set(key, (p = []));
-    p.push(i);
-  }
-  const mat = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  for (const p of by.values()) {
-    const mesh = new THREE.InstancedMesh(g, m, p.length);
-    p.forEach((i, k) => {
-      const sz = 0.7 + rnd() * 1.1;
-      mat.compose(
-        new THREE.Vector3(spots[i], spots[i + 1], spots[i + 2]),
-        q.setFromAxisAngle(up, rnd() * 6.28),
-        new THREE.Vector3(sz, sz, sz),
-      );
-      mesh.setMatrixAt(k, mat);
-    });
-    mesh.computeBoundingSphere();
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
-  group.name = 'tufts';
-  return group;
+  const crowd = new Crowd(g, look, spots.length / 5, 2);
+  crowd.mesh.receiveShadow = true;
+  crowd.mesh.name = 'tufts';
+  return { crowd, patches: sorted(spots, 50) };
 }
