@@ -22,6 +22,7 @@ import {
   smoothstep,
   time,
   uniform,
+  varying,
   vec2,
   vec3,
   vec4,
@@ -51,18 +52,18 @@ function air(d: THREE.Node<'vec3'>) {
   return mix(color(HAZE), color(HAZE_SUN), k);
 }
 
-function haze() {
+function haze(at: THREE.Node<'vec3'>) {
   return Fn(() => {
-    const v = positionWorld.sub(cameraPosition);
+    const v = at.sub(cameraPosition);
     const d = v.length();
     const y0 = cameraPosition.y;
-    const y1 = positionWorld.y;
+    const y1 = at.y;
     // The air's own density, falling with height, along the whole line of sight.
     const mid = y0.add(y1).mul(0.5);
     const thin = exp(clamp(mid, 0, 400).div(-150));
     const far = float(1).sub(exp(d.sub(90).max(0).mul(-0.0005).mul(thin)));
     // Mist on the water and in the low ground, thicker in drifts.
-    const drift = fbm(positionWorld.xz.mul(0.011).add(vec2(time.mul(0.01), 0)))
+    const drift = fbm(at.xz.mul(0.011).add(vec2(time.mul(0.01), 0)))
       .mul(0.6)
       .add(0.7);
     const low = float(1)
@@ -72,6 +73,12 @@ function haze() {
       .mul(0.26);
     return clamp(far.add(low), 0, 0.95);
   })();
+}
+
+/** For what is drawn in many layers: the air's colour and thickness at a place, once per corner
+ * instead of once per pixel. Turn the material's own fog off and mix by this. */
+export function airAt(at: THREE.Node<'vec3'>): THREE.Node<'vec4'> {
+  return varying(vec4(air(normalize(at.sub(cameraPosition))), haze(at)));
 }
 
 /** Image-based light: an overcast sky, brighter to the south-east, wet earth below. */
@@ -142,9 +149,16 @@ function skyDome(): THREE.Mesh {
 
 export interface Light {
   sun: SunLight;
+  /** draws the shadows on one frame in so many; 0 leaves them as they are */
+  shadowsEvery: number;
   /** 0 the scene, 1 faded to the paper of the map */
   veil: { value: number };
   render(): void;
+  /** Draws outside the page's own loop, where a pass would otherwise draw only once, and waits
+   * for the graphics card. Gives the milliseconds it took. */
+  timed(): Promise<number>;
+  /** How finely the scene is drawn, 1 at full size; the page keeps its own size. */
+  share(k: number): void;
   /** Makes ready every look in the scene. */
   compile(): Promise<void>;
 }
@@ -164,7 +178,7 @@ export function light(
   scene.add(dome);
   scene.environment = skyLight();
   scene.environmentIntensity = 1.12;
-  scene.fogNode = fog(air(normalize(positionWorld.sub(cameraPosition))), haze());
+  scene.fogNode = fog(air(normalize(positionWorld.sub(cameraPosition))), haze(positionWorld));
 
   const sun = new SunLight(0xffffff, 3.1);
   sun.color.copy(SUN_COLOUR);
@@ -192,18 +206,37 @@ export function light(
     return vec4(mix(c, vec3(0.87, 0.865, 0.83), veil), 1);
   })();
 
+  // The shadows are drawn on every other frame: a man walks two centimetres between them.
+  sun.shadow.autoUpdate = false;
+  let turn = 0;
+
   const fwd = new THREE.Vector3();
-  return {
+  const self: Light = {
     sun,
+    shadowsEvery: 2,
     veil,
     compile: () => scenePass.compileAsync(renderer),
+    share: (k) => void scenePass.setResolutionScale(k),
     render() {
       camera.getWorldDirection(fwd);
       const high = Math.max(camera.position.y, 2);
       const reach = fwd.y < -0.04 ? high / -fwd.y : 500;
       sun.shadow.camera.far = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1100);
       dome.position.copy(camera.position);
+      if (self.shadowsEvery && turn++ % self.shadowsEvery === 0) sun.shadow.needsUpdate = true;
       pipeline.render();
     },
+    async timed() {
+      (
+        renderer as unknown as { _nodes: { nodeFrame: { update(): void } } }
+      )._nodes.nodeFrame.update();
+      const t = performance.now();
+      self.render();
+      await (
+        renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }
+      ).device?.queue.onSubmittedWorkDone();
+      return performance.now() - t;
+    },
   };
+  return self;
 }

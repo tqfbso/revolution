@@ -9,6 +9,7 @@ import {
   color,
   float,
   Fn,
+  If,
   mix,
   normalWorldGeometry,
   positionWorld,
@@ -22,7 +23,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fbm, noise, worleyNoise } from '../client/noisetex';
+import { fbm, grain, noise, slope, worleyNoise } from '../client/noisetex';
 import { LAND, NEAR, WATER, type Bridge, type Town } from './town';
 
 type V2 = THREE.Node<'vec2'>;
@@ -200,11 +201,12 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
       .add(0.5);
 
   const mat = new THREE.MeshStandardNodeMaterial();
+  const steep = slope(positionWorld.xz.mul(0.9), 'fbm').toVar();
   const surface = Fn(() => {
     const p = positionWorld.xz;
     const inside = smoothstep(NEAR - 30, NEAR - 60, p.x.abs().max(p.y.abs()));
     // The survey's straight edges, frayed.
-    const fray = vec2(noise(p.mul(0.9)), noise(p.mul(0.9).add(31.7))).mul(0.35);
+    const fray = steep.xy.mul(0.14);
     const b1 = texture(fine.base, at(fine, p.add(fray)));
     const b2 = texture(wide.base, at(wide, p.add(fray.mul(5))));
     const b = mix(b2, b1, inside);
@@ -215,10 +217,13 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
     const dist = positionWorld.sub(cameraPosition).length();
     const close = smoothstep(260, 60, dist);
 
-    const big = fbm(p.mul(0.02)).toVar();
+    const wide_ = grain(p.mul(0.02)).toVar();
+    const big = wide_.g;
     const mid = fbm(p.mul(0.13)).toVar();
     const small = fbm(p.mul(0.9)).toVar();
-    const grit = noise(p.mul(6.5)).mul(close).toVar();
+    // Grit, leaves and setts come out of one fetch.
+    const fleck = grain(p.mul(3.25)).toVar();
+    const grit = fleck.g.mul(0.8).mul(close).toVar();
 
     // Grass that has stopped growing: olive, straw, dead stalks, and wet earth showing.
     const grass = mix(
@@ -233,7 +238,7 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
     wetEarth.assign(mix(wetEarth, color(0x36302a), smoothstep(0.2, 0.7, mid).mul(0.6)));
     wetEarth.mulAssign(grit.mul(0.22).add(1));
     // Leaves blown into drifts.
-    const w = worleyNoise(p.mul(5.3)).x;
+    const w = fleck.b;
     const drift = smoothstep(0.15, 0.7, fbm(p.mul(0.055).add(9.1)).add(mid.mul(0.3)));
     const leaf = smoothstep(0.1, 0.05, w)
       .mul(drift)
@@ -270,8 +275,11 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
     c.assign(mix(c, crop.mul(big.mul(0.12).add(1)), field));
 
     // Setts and flagstones.
-    const cell = worleyNoise(p.mul(6.5));
-    const joint = mix(float(0.72), smoothstep(0.02, 0.11, cell.y.sqrt().sub(cell.x.sqrt())), close);
+    const joint = mix(
+      float(0.72),
+      smoothstep(0.02, 0.11, fleck.a.sqrt().sub(fleck.b.sqrt())),
+      close,
+    );
     const sett = mix(color(0x3f3e3a), color(0x66635d), joint).mul(small.mul(0.18).add(0.98));
     const flags = m.g.mul(
       smoothstep(-0.9, -0.3, mid.add(small.mul(0.5)))
@@ -282,14 +290,19 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
 
     // Asphalt: old, patched, wet in the hollows, muddy at the edges.
     const road = smoothstep(0.4, 0.6, b.r);
-    const patch = smoothstep(0.2, 0.5, noise(p.mul(vec2(0.07, 0.11))));
+    const patch = smoothstep(0.2, 0.5, wide_.r);
     const tar = mix(color(0x45464a), color(0x36373a), patch).toVar();
     tar.mulAssign(small.mul(0.13).add(grit.mul(0.1)).add(1));
-    const slab = worleyNoise(p.mul(0.3).add(mid.mul(0.12)));
-    const crack = smoothstep(0.03, 0.004, slab.y.sqrt().sub(slab.x.sqrt()))
-      .mul(close)
-      .mul(smoothstep(-0.2, 0.4, big))
-      .mul(0.5);
+    const crack = float(0).toVar();
+    If(road.mul(close).greaterThan(0), () => {
+      const slab = worleyNoise(p.mul(0.3).add(mid.mul(0.12)));
+      crack.assign(
+        smoothstep(0.03, 0.004, slab.y.sqrt().sub(slab.x.sqrt()))
+          .mul(close)
+          .mul(smoothstep(-0.2, 0.4, big))
+          .mul(0.5),
+      );
+    });
     tar.assign(mix(tar, color(0x1f1f1f), crack));
     tar.assign(mix(tar, color(0xa8a69c), m.r.mul(smoothstep(-0.7, 0.3, small)).mul(0.8)));
     const dirt = smoothstep(0.98, 0.55, b.r)
@@ -298,11 +311,7 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
     tar.assign(mix(tar, wetEarth.mul(1.15), dirt.mul(0.55)));
     c.assign(mix(c, tar, road));
     c.assign(
-      mix(
-        c,
-        mix(color(0x6a4a27), color(0x80602f), noise(p.mul(3.1)).mul(0.5).add(0.5)),
-        leaf.mul(0.85),
-      ),
+      mix(c, mix(color(0x6a4a27), color(0x80602f), fleck.r.mul(0.5).add(0.5)), leaf.mul(0.85)),
     );
 
     // Where shells have fallen: turned earth, then soot.
@@ -335,24 +344,15 @@ export function ground(town: Town): { group: THREE.Group; scars: Scars } {
   mat.roughnessNode = s.a;
   mat.metalnessNode = float(0);
   mat.normalNode = Fn(() => {
-    const p = positionWorld.xz;
-    const e = 0.12;
-    const h = (q: V2) =>
-      fbm(q.mul(0.9))
-        .mul(0.075)
-        .add(noise(q.mul(5)).mul(0.016));
-    const h0 = h(p);
     const k = smoothstep(260, 60, positionWorld.sub(cameraPosition).length()).mul(
       smoothstep(0.68, 0.9, s.a),
     );
-    const dx = h(p.add(vec2(e, 0)))
-      .sub(h0)
-      .div(e);
-    const dz = h(p.add(vec2(0, e)))
-      .sub(h0)
-      .div(e);
+    // Clods and hollows: 7 cm over a stride, 2 cm over a hand.
+    const d = steep.xy
+      .mul(0.075 * 0.9)
+      .add(slope(positionWorld.xz.mul(5), 'noise').zw.mul(0.016 * 5));
     return transformNormalToView(
-      normalWorldGeometry.add(vec3(dx.negate(), 0, dz.negate()).mul(k)).normalize(),
+      normalWorldGeometry.add(vec3(d.x.negate(), 0, d.y.negate()).mul(k)).normalize(),
     );
   })();
   mat.envMapIntensity = 1;

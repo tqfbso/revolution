@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import './style.css';
 import { bench } from './bench';
+import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
 import { battle, HEAD, SQUARE, TICK, type Car, type Company, type Man, type Out } from './battle';
 import { eye } from './camera';
@@ -27,6 +28,8 @@ declare const __BUILD__: string;
 const q = new URLSearchParams(location.search);
 /** the most pixels worth drawing: a laptop driving a 5K screen would drown in more */
 const PIXELS = 4.6e6;
+/** ms a still frame may take before the fight adds smoke and men to it */
+const ROOM = 10;
 const samples = Number(q.get('aa') ?? 4);
 noiseSharpness(Number(q.get('sharp') ?? 8));
 
@@ -56,10 +59,9 @@ async function start() {
   document.body.append(build);
   const canvas = renderer.domElement;
   const view = eye(canvas, town.height);
-  let share = 1;
   const size = () => {
     const most = Math.sqrt(PIXELS / (innerWidth * innerHeight));
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, most) * share);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, most));
     renderer.setSize(innerWidth, innerHeight);
     view.camera.aspect = innerWidth / innerHeight;
   };
@@ -73,7 +75,7 @@ async function start() {
   });
   const lay = layStreet(town, w);
   const stand = greenery(town, w, samples).then((g) => (green = g));
-  const b = battle(town, w, lay.cover, relay, Number(q.get('seed') ?? 1));
+  const b = battle(town, w, lay.cover, relay, Number(q.get('seed') ?? Date.now() % 9973));
   const plan = () => {
     b.order('A', { task: 'attack', x: SQUARE.x, z: SQUARE.z });
     b.order('B', { task: 'support', x: -112, z: 40 });
@@ -616,7 +618,11 @@ async function start() {
   let spare = 0;
   let tick = 0;
   let done = false;
-  let slow = 0;
+  let since = 0;
+  let counted = 0;
+  let share = 1;
+  const setShare = (k: number) => sky.share((share = k));
+  const governor = createGovernor(1, () => share, setShare);
   let frames = 0;
   const talk = (dt: number) => {
     quiet -= dt;
@@ -665,12 +671,14 @@ async function start() {
     spots();
     frames++;
     // Too slow for a while: draw fewer pixels.
-    if (going && !sheet.shown && !document.hidden && real < 0.5 && !q.has('still')) {
-      slow = slow * 0.97 + real * 0.03;
-      if (slow > 0.0215 && share > 0.55 && frames % 60 === 0) {
-        share *= 0.88;
-        size();
-      }
+    if (going && !sheet.shown) governor.frame(t, real * 1000, performance.now() - t);
+    // In the corner: what to quote when it feels slow.
+    since += real;
+    if (since > 1) {
+      const n = Math.round((frames - counted) / since);
+      build.textContent = `${__BUILD__} · ${n} fps · ${Math.round(share * 100)}%`;
+      counted = frames;
+      since = 0;
     }
   };
 
@@ -719,7 +727,7 @@ async function start() {
       draw(1, 0.001);
       fx.step(0.001, view.camera);
     }
-    for (let i = 0; i < 3; i++) sky.render();
+    for (let i = 0; i < 3; i++) await sky.timed();
     paper.refresh(b);
     spots();
     if (!going) ready();
@@ -739,7 +747,7 @@ async function start() {
         machines: machines.group,
         smoke: fx.group,
       },
-      shadow: sky.sun.shadow,
+      sky,
       look(x, z, dist, yaw) {
         view.to(x, z, dist, yaw);
         view.step(10);
@@ -755,6 +763,16 @@ async function start() {
       },
     });
     return;
+  }
+  // Start at a size this machine can hold, rather than find it out during the first minute.
+  if (!document.hidden && 'device' in renderer.backend) {
+    const ms: number[] = [];
+    const until = performance.now() + 700;
+    while (ms.length < 24 && performance.now() < until) ms.push(await sky.timed());
+    // The second half only: a graphics card at rest takes a moment to get up to speed.
+    const late = ms.slice(ms.length >> 1).sort((a, c) => a - c);
+    const m = late[late.length >> 1];
+    setShare(Math.max(0.5, Math.min(1, Math.sqrt(ROOM / m))));
   }
   void renderer.setAnimationLoop(frame);
   if (!going) ready();

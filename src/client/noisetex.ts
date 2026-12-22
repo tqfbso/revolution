@@ -89,6 +89,11 @@ function worley(x: number, y: number, period: number, out: Float32Array): void {
 }
 
 function build(): THREE.DataTexture {
+  return bake(values());
+}
+
+/** What the noise is at every texel, before any mips. */
+function values(): Float32Array {
   const level0 = new Float32Array(SIZE * SIZE * 4);
   const w = new Float32Array(2);
   for (let y = 0; y < SIZE; y++) {
@@ -111,6 +116,11 @@ function build(): THREE.DataTexture {
       level0[i + 3] = w[1];
     }
   }
+  return level0;
+}
+
+/** Makes a tiling texture of one picture of numbers. */
+function bake(level0: Float32Array): THREE.DataTexture {
   // the mip chain, box filtered, wrapping like the texture does
   const mipmaps: { data: Uint16Array; width: number; height: number }[] = [];
   let src = level0;
@@ -162,6 +172,36 @@ let shared: THREE.DataTexture | null = null;
 function noiseTexture(): THREE.DataTexture {
   shared ??= build();
   return shared;
+}
+
+let sloped: THREE.DataTexture | null = null;
+/** How steeply `fbm` and `noise` rise, per unit of `p`: (fbm along x, fbm along y, noise along x,
+ * noise along y). One fetch in place of the three that a slope found by differences takes. The
+ * two pairs belong to different scales: read xy at `fbm`'s p, or zw at `noise`'s. */
+export function slope(p: V2, of: 'fbm' | 'noise'): THREE.Node<'vec4'> {
+  if (!sloped) {
+    const v = values();
+    const out = new Float32Array(v.length);
+    const at = (x: number, y: number, c: number) =>
+      v[(((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)) * 4 + c];
+    const R = 2;
+    for (let y = 0; y < SIZE; y++)
+      for (let x = 0; x < SIZE; x++) {
+        const i = (y * SIZE + x) * 4;
+        const [g, n] = [FBM_CELLS, NOISE_CELLS].map((cells) => SIZE / cells / (2 * R));
+        out[i] = (at(x + R, y, 1) - at(x - R, y, 1)) * g;
+        out[i + 1] = (at(x, y + R, 1) - at(x, y - R, 1)) * g;
+        out[i + 2] = (at(x + R, y, 0) - at(x - R, y, 0)) * n;
+        out[i + 3] = (at(x, y + R, 0) - at(x, y - R, 0)) * n;
+      }
+    sloped = bake(out);
+  }
+  return texture(sloped, p.div(of === 'fbm' ? FBM_CELLS : NOISE_CELLS));
+}
+
+/** All four channels of one fetch: (noise at 4p, fbm at p, worley at 2p, second worley at 2p). */
+export function grain(p: V2): THREE.Node<'vec4'> {
+  return texture(noiseTexture(), p.div(FBM_CELLS));
 }
 
 /** Gradient noise, about -1..1, one lattice cell per unit of `p`; stands in for mx_noise_float. */
