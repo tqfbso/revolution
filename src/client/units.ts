@@ -43,6 +43,7 @@ import {
   T_TRENCH,
   T_WATER,
 } from '../sim/map';
+import { LARGE } from '../sim/size';
 import {
   EV_BREACH,
   EV_COLLAPSE,
@@ -96,6 +97,7 @@ import type { Look } from './look';
 import { BURN_BASE, BURN_SCALE, SEEDS, unitMaterial } from './unitpaint';
 import {
   LAUNCHER_AT,
+  MAN_GROWN,
   MORTAR_AT,
   SQUAD_OFFSETS,
   buildArsenal,
@@ -133,6 +135,13 @@ export const TEAM_RGB = [
   [0.03, 0.15, 0.62],
   [0.62, 0.36, 0.02],
   [0.1, 0.4, 0.12],
+];
+/** The same for a line on the ground, which has to carry over grass and asphalt. */
+const SIDE_RGB = [
+  [0.8, 0.05, 0.03],
+  [0.03, 0.2, 0.85],
+  [0.85, 0.52, 0.05],
+  [0.16, 0.62, 0.2],
 ];
 /** Which engine loop (HUM_*) each kind of unit drives, or -1. */
 const HUM_OF: readonly number[] = Array.from({ length: KIND_COUNT }, (_, k) =>
@@ -174,12 +183,23 @@ const DISMOUNT_GAP = 0.2;
 const DISMOUNT_RUN = 0.75;
 const DISMOUNT_SECONDS = 2.2;
 const LOD_HIDDEN = 3;
+/**
+ * The large ground: whose a unit is, told by a thin ring on the ground under it (`sideRings`)
+ * that comes in as the camera draws back, and not by painting the unit (decision 201). The
+ * camera's distance at which it starts to show and is full, how strong it gets, and its size
+ * under men and under machines.
+ */
+const SIDE_FROM = 70;
+const SIDE_FULL = 190;
+const SIDE_ALPHA = 0.5;
+const SIDE_MEN = 1.35;
+const SIDE_HULL = 2.3;
 /** What the men of a foot unit do when it halts. */
 const DRILL_SQUAD = 0;
 const DRILL_CREW = 1;
 const DRILL_SCOUT = 2;
-/** Radians of stride per map unit walked: one full stride (two steps) carries a running man 1.6 units. */
-const STRIDE_RATE = (Math.PI * 2) / 1.6;
+/** Radians of stride per map unit walked: one full stride (two steps) carries a running man this far. */
+const STRIDE_RATE = (Math.PI * 2) / (LARGE ? 1.75 : 1.6);
 
 /** Kinds drawn as one model (a vehicle or an aircraft), as against men on foot. */
 const HAS_MODEL = KINDS.map((k) => k.cls !== CLASS_FOOT);
@@ -316,20 +336,20 @@ export class UnitView {
   readonly info = new Uint8Array(MAX_UNITS);
   readonly stats: LodStats = { lod: [0, 0, 0], still: 0, culled: 0 };
   /** Distances (world units) at which units drop to LOD 1 and LOD 2. */
-  lodNear = 120;
+  lodNear = LARGE ? 170 : 120;
   /** Inside this a vehicle is drawn with everything on it; from here to `lodNear`, its masses. */
-  lodFull = 50;
+  lodFull = LARGE ? 85 : 50;
   /** At most about this many vehicles in full detail at once: a parked army is not all of it. */
   fullBudget = 20;
   private fullScale = 1;
   /** Beyond this a still soldier is a figure of boxes: a few pixels of the right colours. */
-  lodBlock = 150;
-  lodFar = 340;
+  lodBlock = LARGE ? 240 : 150;
+  lodFar = LARGE ? 620 : 340;
   /**
    * From here out to `lodFar` a foot soldier is a still figure: one instance in a fixed pose
    * instead of eight posed pieces (decision 135). A man there is under seven pixels tall.
    */
-  lodStill = 135;
+  lodStill = LARGE ? 215 : 135;
   /**
    * Units posed in pieces at the middle level at most this many: in a crowd the still
    * figures come in closer (never nearer than `STILL_MIN`), as the near level does.
@@ -414,6 +434,8 @@ export class UnitView {
   /** Whether teammates' units carry a mark in their colour on the ground. */
   ownerMarks = true;
   private readonly ownerRings: Batch;
+  /** The large ground: a thin ring in the army's colour under every unit seen from far off. */
+  private readonly sideRings: Batch;
   /** Each army's vehicles, by faction then kind, built when that faction first takes the field. */
   private readonly fleets: (Fleet | undefined)[] = [];
   /** Every army's helicopter wrecks, three ways to lie each (wrecks.ts reads it as it grows). */
@@ -486,7 +508,11 @@ export class UnitView {
       [],
       [],
       this.kept(
-        box(0.22, 0.09, 0.56, { at: [0, 0.045, 0], color: 0x4a4a38, team: 0.3, cloth: true }),
+        box(0.22, 0.09, 0.56, { at: [0, 0.045, 0], color: 0x4a4a38, team: 0.3, cloth: true }).scale(
+          MAN_GROWN,
+          MAN_GROWN,
+          MAN_GROWN,
+        ),
         32768,
         2,
       ),
@@ -528,15 +554,18 @@ export class UnitView {
     };
     // A recon team is two men: fewer, and that is how you tell it from a rifle squad.
     const pair: [number, number][] = [
-      [-0.3, 0.1],
-      [0.35, -0.2],
+      [-0.3 * MAN_GROWN, 0.1 * MAN_GROWN],
+      [0.35 * MAN_GROWN, -0.2 * MAN_GROWN],
     ];
     this.squads[KIND_RECON] = {
       figures: pair.map(([x, z]) => ({ x, z })),
       drill: DRILL_SCOUT,
       weapon: 0,
       far: batch(
-        new THREE.BoxGeometry(0.9, 0.5, 0.5).translate(0, 0.25, 0).deleteAttribute('uv'),
+        new THREE.BoxGeometry(0.9, 0.5, 0.5)
+          .translate(0, 0.25, 0)
+          .scale(MAN_GROWN, MAN_GROWN, MAN_GROWN)
+          .deleteAttribute('uv'),
         MAX_UNITS >> 3,
         2,
       ),
@@ -570,6 +599,13 @@ export class UnitView {
       256,
     );
     this.group.add(this.ownerRings.mesh);
+    this.sideRings = new Batch(
+      new THREE.RingGeometry(0.89, 1, 32).rotateX(-Math.PI / 2),
+      ownerMaterial,
+      LARGE ? MAX_UNITS : 1,
+      1,
+    );
+    this.group.add(this.sideRings.mesh);
 
     // A soft patch of shade under each squad that is too far off to cast a real shadow:
     // it ties the men to the ground and darkens the spot they stand on. One flat quad a
@@ -596,7 +632,9 @@ export class UnitView {
 
     this.group.add(this.icons.batch.mesh);
 
-    const ringGeometry = new THREE.RingGeometry(1.5, 1.72, 24).rotateX(-Math.PI / 2);
+    const ringGeometry = new THREE.RingGeometry(LARGE ? 2.2 : 1.5, LARGE ? 2.5 : 1.72, 24).rotateX(
+      -Math.PI / 2,
+    );
     const ringMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x7dff8a, transparent: true });
     ringMaterial.opacity = 0.9;
     ringMaterial.depthWrite = false;
@@ -1579,6 +1617,7 @@ export class UnitView {
     for (const b of batches) b.n = 0;
     this.jamRings.n = 0;
     this.ownerRings.n = 0;
+    this.sideRings.n = 0;
     this.shade.n = 0;
     // Dust is rationed: a few hundred puffs a second over the whole field at most.
     const dustRate = Math.min(2.4, 420 / Math.max(1, this.walkers));
@@ -1755,6 +1794,17 @@ export class UnitView {
       const sin = Math.sin(h);
       const cos = Math.cos(h);
 
+      if (LARGE && alive) {
+        const dist = Math.sqrt(d2);
+        const show = Math.min(1, (dist - SIDE_FROM) / (SIDE_FULL - SIDE_FROM)) * (1 - iconAlpha);
+        if (show > 0) {
+          // A little larger from far off, so that the line stays a line on the screen.
+          const size = (HAS_MODEL[kindNow] ? SIDE_HULL : SIDE_MEN) * (1 + dist / 1200);
+          const c = SIDE_RGB[teamId] ?? SIDE_RGB[0];
+          const at = flying ? this.terrain.heightAt(x, z) : y;
+          this.sideRings.put(x, at + 0.12, z, 0, size, 1, c[0], c[1], c[2], show * SIDE_ALPHA);
+        }
+      }
       if (this.mySeat >= 0 && this.ownerMarks && alive && !flying) {
         const mate = this.mateOf(i);
         const c = mate >= 0 ? this.seatRgb[mate] : undefined;
@@ -1803,8 +1853,8 @@ export class UnitView {
             this.tiltP[i] += (pitch - this.tiltP[i]) * ease;
             this.tiltR[i] += (roll - this.tiltR[i]) * ease;
           } else if (alive) {
-            const reach = 1.1;
-            const half = 0.6;
+            const reach = LARGE ? 1.6 : 1.1;
+            const half = LARGE ? 0.85 : 0.6;
             const ht = this.terrain;
             const front = ht.heightAt(x + sin * reach, z + cos * reach);
             const back = ht.heightAt(x - sin * reach, z - cos * reach);
@@ -1950,7 +2000,7 @@ export class UnitView {
         const squad = this.squads[this.kind[i]] ?? this.squads[KIND_INFANTRY]!;
         if (alive && fall === 0) {
           if (lod >= 1 || !this.realShadows)
-            this.shade.put(x, y + 0.07, z, 0, 3.2, 1, 0, 0, 0, shadeAlpha);
+            this.shade.put(x, y + 0.07, z, 0, 3.2 * MAN_GROWN, 1, 0, 0, 0, shadeAlpha);
           if (this.moving[i] === 1) {
             walkers++;
             if (Math.random() < dt * dustRate) {
@@ -1980,7 +2030,18 @@ export class UnitView {
           );
         } else {
           if (fall > 0) {
-            this.chutes.put(x, y + 3.1, z, sin, cos, 1, team[0], team[1], team[2], BURN_BASE);
+            this.chutes.put(
+              x,
+              y + 3.1 * MAN_GROWN,
+              z,
+              sin * MAN_GROWN,
+              cos * MAN_GROWN,
+              MAN_GROWN,
+              team[0],
+              team[1],
+              team[2],
+              BURN_BASE,
+            );
           }
           // Men drop out of the squad as it loses health.
           const figures = squad.figures;
@@ -2188,6 +2249,7 @@ export class UnitView {
     }
     this.jamRings.flush();
     this.ownerRings.flush();
+    this.sideRings.flush();
     this.shade.flush();
     this.walkers = walkers;
     icons.batch.flush();

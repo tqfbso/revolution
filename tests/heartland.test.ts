@@ -12,6 +12,7 @@ import { fx } from '../src/sim/fixed';
 import { HL_BRIDGES } from '../src/sim/heartland-data';
 import { HOLD_SECONDS, Hold, holdFlags } from '../src/sim/hold';
 import {
+  BUILD_HP,
   CLASS_FOOT,
   CLASS_VEHICLE,
   MAP_CELLS,
@@ -26,7 +27,7 @@ import {
 import { falloff } from '../src/sim/nerve';
 import { step } from '../src/sim/sim';
 import { LARGE } from '../src/sim/size';
-import { KIND_ATGM, KIND_INFANTRY, KIND_TANK } from '../src/sim/units';
+import { KINDS, KIND_ATGM, KIND_INFANTRY, KIND_TANK } from '../src/sim/units';
 import { STATE_ALIVE, TICK_RATE, createWorld, hashWorld, type World } from '../src/sim/world';
 
 /** Every cell that can be walked or driven to from `from`. */
@@ -188,6 +189,15 @@ describe('fighting on the large ground', () => {
     const { marks, alive } = play('heartland', 2, 3);
     expect(alive).toBeGreaterThan(250);
     // (Three minutes: the same game in tools/crossbrowser.mjs would need its own page.)
-    expect(marks).toEqual(['5bc13a55', '603f751d', '7cd8600b']);
+    expect(marks).toEqual(['d9120289', '3e8ead9f', 'baf18435']);
+  });
+
+  it('moves at a pace a man or a tank could keep, and fights slowly (decision 201)', () => {
+    // Metres a second: two metres to the unit, twenty ticks to the second.
+    const pace = (k: number) => (KINDS[k].speed / 1024) * 2 * 20;
+    expect(pace(KIND_INFANTRY)).toBeLessThan(5);
+    expect(pace(KIND_TANK)).toBeGreaterThan(8);
+    expect(pace(KIND_TANK)).toBeLessThan(11);
+    expect(BUILD_HP).toEqual([225, 450, 705]);
   });
 });

@@ -603,6 +603,26 @@ export function buildEach(parts: Part[]): THREE.BufferGeometry {
   return merged;
 }
 
+/** Building `s` as it stands in its square's mesh, as a geometry of its own. */
+function cutOut(
+  from: THREE.BufferGeometry,
+  ranges: Int32Array,
+  s: number,
+): THREE.BufferGeometry | null {
+  const [v0, vn, i0, iN] = ranges.subarray(4 * s, 4 * s + 4);
+  if (vn === 0) return null;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(from.attributes)) {
+    const a = from.getAttribute(name) as THREE.BufferAttribute;
+    const part = (a.array as Float32Array).slice(v0 * a.itemSize, (v0 + vn) * a.itemSize);
+    out.setAttribute(name, new THREE.BufferAttribute(part, a.itemSize));
+  }
+  const index = new Uint32Array(iN);
+  for (let k = 0; k < iN; k++) index[k] = from.index!.array[i0 + k] - v0;
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  return out;
+}
+
 /**
  * One square's buildings as one geometry: each building's vertices and indices come from
  * its new look in `fresh` if it has one, else are copied from where `ranges` says they lie
@@ -3339,6 +3359,20 @@ interface Surveyed {
   house: House;
 }
 
+/** A building on its way down: its last look, sinking about a point on its plot. */
+interface Fall {
+  s: number;
+  mesh: THREE.Mesh;
+  at: THREE.Vector3;
+  axis: THREE.Vector3;
+  lean: number;
+  high: number;
+  age: number;
+  lasts: number;
+}
+/** At most this many are seen falling at once; the rest are gone in a frame, as before. */
+const MAX_FALLS = 10;
+
 export class StructureView {
   readonly landmarks = new Map<number, Landmark>();
   private readonly debris: Debris;
@@ -3406,6 +3440,11 @@ export class StructureView {
   seeThrough = false;
   private readonly chunkOf: number[][] = Array.from({ length: CHUNKS * CHUNKS }, () => []);
   private readonly dirty = new Set<number>();
+  /** Buildings that have just come down, until they are on their way (`topple`), and those. */
+  private readonly falling = new Set<number>();
+  private readonly falls: Fall[] = [];
+  private readonly fallTurn = new THREE.Matrix4();
+  private readonly fallBack = new THREE.Matrix4();
   /** Latest state per structure (STAGE_*) and its breached faces, one bit each (FACE_*). */
   readonly stage = new Uint8Array(MAX_STRUCTS);
   readonly breached = new Uint8Array(MAX_STRUCTS);
@@ -3892,7 +3931,8 @@ export class StructureView {
     const old = this.meshes[s];
     if (old) {
       this.group.remove(old);
-      old.geometry.dispose();
+      if (state === 2 && this.falling.delete(s)) this.topple(s, old);
+      else old.geometry.dispose();
     }
     const x0 = m.sX[s] * CELL;
     const z0 = m.sY[s] * CELL;
@@ -3992,6 +4032,14 @@ export class StructureView {
       const list = this.chunkOf[k];
       const near = this.chunks[k];
       const far = this.farChunks[k];
+      // What is coming down is lifted out of the old mesh before its ruin takes its place.
+      if (near)
+        for (const s of list)
+          if (this.falling.has(s) && this.fresh.has(s)) {
+            this.falling.delete(s);
+            const own = cutOut(near.geometry, this.near, s);
+            if (own) this.topple(s, this.mesh(own));
+          }
       const nearGeo = remerge(list, this.near, near?.geometry ?? null, this.fresh, false);
       const farGeo = remerge(list, this.far, far?.geometry ?? null, this.fresh, true);
       for (const s of list) {
@@ -4066,7 +4114,10 @@ export class StructureView {
     const n = Math.min(s.structHp.length, map.structCount);
     for (let k = 0; k < n; k++) {
       const hp = s.structHp[k];
-      if (hp === 0 && this.hp[k] !== 0) this.fellAt[k] = seconds;
+      if (hp === 0 && this.hp[k] !== 0) {
+        this.fellAt[k] = seconds;
+        if (LARGE && this.ready && map.sKind[k] !== S_BRIDGE) this.falling.add(k);
+      }
       this.hp[k] = hp;
       const bits = s.structStage[k] ?? 0;
       this.stage[k] = bits & 3;
@@ -4433,8 +4484,75 @@ export class StructureView {
     }
   }
 
+  /**
+   * The large ground: a building that has fallen is seen to fall (decision 201). What stood
+   * there goes down into its own dust over a few seconds, the taller the slower, on top of
+   * the ruin that is already there.
+   */
+  private topple(s: number, mesh: THREE.Mesh): void {
+    const { x, z } = this.centreOf(s);
+    if (this.falls.length >= MAX_FALLS || !this.fog.sees(x, z)) {
+      mesh.geometry.dispose();
+      return;
+    }
+    mesh.geometry.computeBoundingBox();
+    const base = fromFx(this.map.sBase[s]);
+    const high = Math.max(1, mesh.geometry.boundingBox!.max.y - base);
+    const lean = 0.05 + rand(s, 77) * 0.09;
+    const way = rand(s, 78) * Math.PI * 2;
+    this.group.add(mesh);
+    this.falls.push({
+      s,
+      mesh,
+      at: new THREE.Vector3(x, base, z),
+      axis: new THREE.Vector3(Math.cos(way), 0, Math.sin(way)),
+      lean,
+      high,
+      age: 0,
+      lasts: Math.min(4.5, 1.6 + high * 0.22),
+    });
+  }
+
+  private fall(dt: number): void {
+    if (dt <= 0) return;
+    const m = this.map;
+    for (let k = this.falls.length - 1; k >= 0; k--) {
+      const f = this.falls[k];
+      f.age += dt;
+      const t = f.age / f.lasts;
+      if (t >= 1) {
+        this.group.remove(f.mesh);
+        f.mesh.geometry.dispose();
+        this.falls.splice(k, 1);
+        continue;
+      }
+      // It sags, then goes: slow at first, all at once at the end.
+      const down = 0.12 * t + 0.88 * t * t * t;
+      f.mesh.matrix
+        .makeTranslation(f.at.x, f.at.y - down * (f.high + 0.3), f.at.z)
+        .multiply(this.fallTurn.makeRotationAxis(f.axis, f.lean * t * t))
+        .multiply(this.fallBack.makeTranslation(-f.at.x, -f.at.y, -f.at.z));
+      f.mesh.matrixWorldNeedsUpdate = true;
+      const hw = (m.sW[f.s] * CELL) / 2;
+      const hd = (m.sH[f.s] * CELL) / 2;
+      const puffs = Math.min(12, dt * 26 * (0.4 + t) * Math.sqrt(hw * hd));
+      for (let i = 0; i < puffs; i++) {
+        if (i + 1 > puffs && Math.random() > puffs - i) break;
+        const a = Math.random() * Math.PI * 2;
+        this.effects.dust(
+          f.at.x + Math.max(-1, Math.min(1, Math.cos(a) * 1.5)) * (hw + 0.8),
+          f.at.y + 0.2 + Math.random() * 1.2 * (1 - t),
+          f.at.z + Math.max(-1, Math.min(1, Math.sin(a) * 1.5)) * (hd + 0.8),
+          false,
+          2.6,
+        );
+      }
+    }
+  }
+
   update(seconds: number, dt: number, motionDt = dt): void {
     this.debris.update(motionDt);
+    this.fall(motionDt);
     for (const model of this.landmarks.values()) model.update(motionDt);
     const m = this.map;
     // About 2 ms a frame for changed buildings: a wall that turns to rubble a frame or two

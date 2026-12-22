@@ -576,8 +576,10 @@ Revolution I, built with `HEARTLAND=1`, live at `/heartland/`. What it is and wh
 - 0.1 BUILT: a real river town, 4 km square, 3,200 buildings at their true places and
   angles; long ranges, suppression, breaking and rallying; armies of hundreds; hold seven of
   ten flags for seven minutes, or take the headquarters.
-- Next, after Fabio's play test: his notes first; then trees and gardens in the town, sounds
-  for men breaking, a second real place.
+- 0.2 BUILT, from Fabio's play test: units in their own colours at any zoom, units at the
+  map's true scale, slower movement, slower destruction (decision 201).
+- Next: nothing planned here. Fabio chose on 2026-12-22 to build a new version 2 battle on this
+  map, with new units, look and sound, so the models of this version are not reworked.
 
 ## Revolution II (from 2026-12-12)
 
