@@ -31,8 +31,8 @@ not asked to keep the live build as it is while he plays it.
   `tests/sim.test.ts` say whether the game itself changed. If one moves and the task was not to
   change the game, the change is wrong; if it was, update the hash in the same pull request and
   say so there.
-- The "Workers Builds: revolution" check on GitHub always fails (an old Cloudflare link). Ignore
-  it.
+- The "Workers Builds: revolution" check (Cloudflare's copy of `main`) fails on every branch but
+  `main`, whatever the change. Ignore it on a pull request.
 
 ## Things the code does not say
 
