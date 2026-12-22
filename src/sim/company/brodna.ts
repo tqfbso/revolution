@@ -25,8 +25,8 @@ export const PLACES: Place[] = [
 ];
 
 const ours: [number, Kind, number, number, number][] = [
-  [0, 'mech', -128, 330, 170],
-  [1, 'mech', -150, 170, 170],
+  [0, 'mech', -128, 380, 170],
+  [1, 'mech', -160, 245, 170],
   [2, 'tank', -140, 440, 175],
   [3, 'mech', -480, 150, 140],
   [4, 'foot', -170, 560, 175],
@@ -34,7 +34,7 @@ const ours: [number, Kind, number, number, number][] = [
 ];
 const theirs: [number, Kind, number, number, number][] = [
   [0, 'foot', 20, -165, 0],
-  [1, 'foot', -255, -245, 10],
+  [1, 'mech', -255, -245, 10],
   [2, 'tank', 60, -520, 0],
   [3, 'mech', 175, -215, -30],
   [4, 'mech', -45, -560, 0],

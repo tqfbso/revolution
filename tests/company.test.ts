@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { TPS } from '../src/sim/company/battle';
+import { cellOf, cellX, cellZ, N, openField } from '../src/sim/company/field';
+import { game } from '../src/sim/company/game';
+import { dir, downhill, nearest, startWay, workOn } from '../src/sim/company/ways';
+
+const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
+const field = openField(
+  raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
+);
+const M = 1000;
+
+function play(seed: number, seconds: number, ai: (0 | 1)[] = [1]) {
+  const g = game(field, seed, { ai });
+  if (!ai.includes(0)) {
+    g.give({ k: 'order', side: 0, co: 1, task: 'attack', x: -62 * M, z: 150 * M });
+    g.give({ k: 'order', side: 0, co: 0, task: 'attack', x: 96 * M, z: -92 * M });
+  }
+  g.start();
+  const said: string[] = [];
+  for (let i = 0; i < seconds * TPS && !g.over; i++) {
+    g.step();
+    for (const e of g.battle.events) if (e.t === 'say') said.push(`${e.side}:${e.key}`);
+    g.battle.events.length = 0;
+  }
+  return { g, said };
+}
+
+describe('ways across the town', () => {
+  it('leads over a bridge and never through a house or the river', () => {
+    const [x, z] = [20 * M, -215 * M];
+    const from = nearest(field.foot, -150 * M, 300 * M);
+    const w = startWay(field.foot, x, z, [from]);
+    // In pieces as in a battle, which has to come to the same as all at once.
+    while (!w.done) workOn(w, 5000);
+    let [px, pz] = [cellX(from), cellZ(from)];
+    let n = 0;
+    let shut = 0;
+    while (downhill(w, px, pz) && n++ < 4000) {
+      px += Math.trunc((dir.x * 1000) / 1024);
+      pz += Math.trunc((dir.z * 1000) / 1024);
+      if (!field.foot[cellOf(px, pz)]) shut++;
+    }
+    expect(Math.hypot(px - x, pz - z)).toBeLessThan(6 * M);
+    // A metre's step may clip a corner; nothing more.
+    expect(shut * 50).toBeLessThan(n);
+  });
+  it('knows its cells', () => {
+    for (const k of [0, N + 1, N * N - 1]) expect(cellOf(cellX(k), cellZ(k))).toBe(k);
+  });
+});
+
+describe('the company battle', () => {
+  it('is the same battle from the same seed and orders', { timeout: 60000 }, () => {
+    const a = play(3, 150);
+    // A different battle in between must leave nothing behind.
+    play(4, 20);
+    expect(play(3, 150).g.hash()).toBe(a.g.hash());
+    // Moves whenever the rules do: change it with them, and say so in the pull request.
+    expect(a.g.hash()).toBe(455937535);
+  });
+
+  it('keeps whole numbers only', { timeout: 60000 }, () => {
+    const { g } = play(5, 60);
+    const whole = (o: object) =>
+      Object.entries(o).filter(([, v]) => typeof v === 'number' && !Number.isInteger(v));
+    for (const o of [...g.battle.men, ...g.battle.cars, ...g.battle.squads, ...g.battle.companies])
+      expect(whole(o)).toEqual([]);
+  });
+
+  it('is fought by both sides: places change hands, lorries come', { timeout: 120000 }, () => {
+    const { g, said } = play(1, 480, [0, 1]);
+    expect(said).toContain('0:took:south');
+    expect(said).toContain('0:supplied');
+    expect(said).toContain('1:supplied');
+    expect(g.count(0)).toBeLessThan(g.sent[0]);
+    expect(g.count(1)).toBeLessThan(g.sent[1]);
+  });
+
+  it('a lost convoy leaves its company without', { timeout: 60000 }, () => {
+    const g = game(field, 1, { ai: [] });
+    g.start();
+    const co = g.battle.companies[1];
+    co.ammo = 0;
+    while (!g.convoys.some((v) => v.to === 1)) g.step();
+    for (const c of g.battle.cars) if (c.kind === 'lorry' && c.side === 0) c.dead = 1;
+    for (let i = 0; i < 40 * TPS; i++) g.step();
+    expect(co.ammo).toBe(0);
+  });
+
+  it('sends a reserve company when one is spent, and no more than there are', () => {
+    const g = game(field, 1, { ai: [] });
+    g.start();
+    for (const m of g.battle.men) if (m.co === 0) m.down = true;
+    for (const c of g.battle.cars) if (c.co === 0) c.dead = 1;
+    for (let i = 0; i < 45 * TPS; i++) g.step();
+    const fresh = g.battle.companies.filter((c) => c.side === 0 && c.slot === 0);
+    expect(fresh.map((c) => c.gone)).toEqual([true, false]);
+    expect(g.reserve[0].length).toBe(1);
+  });
+});

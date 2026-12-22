@@ -18,6 +18,7 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
   const jobs = new Map<number, { place: number; task: Task; since: number }>();
   let thought = 0;
   let fired = -s(60);
+  let smoked = -s(60);
   const dist = (ax: number, az: number, bx: number, bz: number) =>
     isqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
   const weight = (c: Company) => {
@@ -47,13 +48,15 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
   const free = () =>
     b.companies.filter((c) => c.side === side && c.kind !== 'supply' && !c.gone && !c.spent);
 
-  const send = (c: Company, place: number, task: Task, x?: number, z?: number) => {
+  /** An order, unless it has the same one or has only just had another. */
+  const send = (c: Company, place: number, task: Task, x?: number, z?: number): boolean => {
     const j = jobs.get(c.id);
-    if (j && j.place === place && j.task === task && b.tick - j.since < s(150)) return;
-    if (j && b.tick - j.since < s(35)) return;
+    if (j && j.place === place && j.task === task && b.tick - j.since < s(150)) return true;
+    if (j && j.task !== 'hold' && b.tick - j.since < s(35)) return false;
     jobs.set(c.id, { place, task, since: b.tick });
     const p = PLACES[place];
     b.order(c.id, { task, x: x ?? p.x, z: z ?? p.z });
+    return true;
   };
 
   const guns = () => {
@@ -79,93 +82,147 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
     }
   };
 
+  /** Who is where, worked out once a thought. */
+  let mine: Company[] = [];
+  const at = new Map<number, { x: number; z: number }>();
+  const might = new Map<number, number>();
+  const far = (id: number, p: number) =>
+    dist(at.get(id)!.x, at.get(id)!.z, PLACES[p].x, PLACES[p].z);
+  const by = (ids: number[], p: number) =>
+    ids.map((id) => ({ id, d: far(id, p) })).sort((x, y) => x.d - y.d || x.id - y.id);
+  /** a point some way from a place toward the rear, in hundredths */
+  const behind = (p: number, k: number) => {
+    const { x, z } = PLACES[p];
+    const r = b.rear[side];
+    return { x: x + idiv((r.x - x) * k, 100), z: z + idiv((r.z - z) * k, 100) };
+  };
+  const pull = (c: Company, k: number) => {
+    const m = at.get(c.id)!;
+    const r = b.rear[side];
+    jobs.set(c.id, { place: -1, task: 'back', since: b.tick });
+    const [x, z] = [m.x + idiv((r.x - m.x) * k, 100), m.z + idiv((r.z - m.z) * k, 100)];
+    b.order(c.id, { task: 'back', x, z });
+  };
+
   const think = () => {
-    const mine = free();
+    mine = free();
     if (!mine.length) return;
-    const at = new Map(mine.map((c) => [c.id, b.middle(c.id)]));
-    const might = new Map(mine.map((c) => [c.id, weight(c)]));
-    const idle = new Set(mine.map((c) => c.id));
-    const danger = PLACES.map((p) => seen(p.x, p.z, 170000));
-    // The hurt and the empty go back a place and wait for the lorries.
+    at.clear();
+    might.clear();
+    for (const c of mine) {
+      at.set(c.id, b.middle(c.id));
+      might.set(c.id, weight(c));
+    }
+    const danger = PLACES.map((p) => seen(p.x, p.z, 150000));
+    const worth = WORTH[side];
+    const pool = new Set<number>();
+
     for (const c of mine) {
       const j = jobs.get(c.id);
-      const tired = c.ammo < 18000 || b.strength(c) < 420;
-      if (!tired) continue;
-      idle.delete(c.id);
       const m = at.get(c.id)!;
-      const r = b.rear[side];
-      if (j?.task === 'back') continue;
-      if (b.threat(side, m.x, m.z, 200000) >= 200000) continue;
-      jobs.set(c.id, { place: -1, task: 'back', since: b.tick });
-      b.order(c.id, {
-        task: 'back',
-        x: m.x + idiv((r.x - m.x) * 45, 100),
-        z: m.z + idiv((r.z - m.z) * 45, 100),
-      });
+      // The hurt and the empty go back and wait for the lorries.
+      if (c.ammo < 18000 || b.strength(c) < 420) {
+        if (j?.task !== 'back' && b.threat(side, m.x, m.z, 200000) < 200000) pull(c, 45);
+        continue;
+      }
+      pool.add(c.id);
     }
-    const near = (p: number) =>
-      [...idle]
-        .map((id) => ({ id, d: dist(at.get(id)!.x, at.get(id)!.z, PLACES[p].x, PLACES[p].z) }))
-        .sort((x, y) => x.d - y.d || x.id - y.id);
+
+    // Everyone already standing at a place that is held looks after it.
+    const guard: number[][] = PLACES.map(() => []);
+    PLACES.forEach((p, i) => {
+      if (holds[i].side !== side) return;
+      for (const { id, d } of by([...pool], i)) {
+        if (d > p.r + 25000) break;
+        guard[i].push(id);
+        pool.delete(id);
+        if (!jobs.has(id)) jobs.set(id, { place: i, task: 'hold', since: b.tick });
+      }
+      const have = guard[i].reduce((n, id) => n + might.get(id)!, 0);
+      if (worth[i] < 4 && danger[i] > have * 2) {
+        // An outpost has done its work when it has seen them come.
+        for (const id of guard[i]) pull(b.companies[id], 40);
+        guard[i].length = 0;
+      } else if (!danger[i] && guard[i].length > 1)
+        // Nobody near: one is enough, the others can be used.
+        for (const id of guard[i].splice(1)) pool.add(id);
+      else if (!danger[i] && worth[i] < 4) for (const id of guard[i].splice(0)) pool.add(id);
+    });
     const order = PLACES.map((_, i) => i).sort(
-      (x, y) => WORTH[side][y] * (10 + danger[y]) - WORTH[side][x] * (10 + danger[x]) || x - y,
+      (x, y) => worth[y] * (10 + danger[y]) - worth[x] * (10 + danger[x]) || x - y,
     );
-    // Hold what matters with enough, the nearest first; take back what is lost if there is weight.
+    const on = (p: number) => mine.filter((c) => jobs.get(c.id)?.place === p).map((c) => c.id);
+
+    // What matters and is threatened gets help. Men in houses are worth more than men who come.
     for (const p of order) {
-      const held = holds[p].side === side;
-      const worth = WORTH[side][p];
-      if (held) {
-        if (!danger[p] && worth < 4) continue;
-        let want = Math.max(danger[p], worth > 4 ? 25 : 12);
-        for (const { id, d } of near(p)) {
-          if (want <= 0) break;
-          // Not across the whole town for a place that may be gone by then.
-          if (d > 620000 && !danger[p]) continue;
-          const c = b.companies[id];
-          idle.delete(id);
-          want -= might.get(id)!;
-          if (d < PLACES[p].r + 15000 && jobs.get(id)?.place === p) continue;
-          if (d < PLACES[p].r && !jobs.has(id)) {
-            jobs.set(id, { place: p, task: 'hold', since: b.tick });
-            continue;
-          }
-          send(c, p, c.kind === 'tank' || danger[p] > 0 ? 'attack' : 'support');
-        }
-      } else if (worth > 2 || idle.size > 1) {
-        const theirs = danger[p] || 14;
-        const team: number[] = [];
-        let sum = 0;
-        for (const { id, d } of near(p)) {
-          if (d > 560000 || sum > theirs * 2) break;
-          team.push(id);
-          sum += might.get(id)!;
-        }
-        if (sum * 10 < theirs * 13) continue;
-        const going = team.some((id) => jobs.get(id)?.place === p);
-        if (!going && danger[p] && b.rounds[side].smoke > 1) {
-          const m = at.get(team[0])!;
-          const { x, z } = PLACES[p];
-          b.mortar(side, 'smoke', x + idiv((m.x - x) * 3, 10), z + idiv((m.z - z) * 3, 10));
-        }
-        for (const id of team) {
-          idle.delete(id);
-          send(b.companies[id], p, 'attack');
-        }
+      if (holds[p].side !== side || worth[p] < 3) continue;
+      const need = danger[p] ? idiv(danger[p] * 9, 10) : worth[p] > 4 ? 25 : 0;
+      let have = 0;
+      for (const id of new Set([...guard[p], ...on(p)])) have += might.get(id)!;
+      for (const { id, d } of by([...pool], p)) {
+        if (have >= need || d > 650000) break;
+        if (jobs.get(id)?.place === p) continue;
+        const c = b.companies[id];
+        const to = c.kind === 'tank' ? behind(p, 9) : PLACES[p];
+        if (!send(c, p, 'support', to.x, to.z)) continue;
+        have += might.get(id)!;
+        pool.delete(id);
       }
     }
-    // Anyone left over backs up the place in most trouble.
+
+    // Take back what is lost, one place at a time, when there is the weight for it.
+    const going = PLACES.findIndex(
+      (_, p) => holds[p].side !== side && on(p).some((id) => jobs.get(id)!.task === 'attack'),
+    );
+    let best = -1;
+    let bv = 0;
+    let team: number[] = [];
+    if (going < 0)
+      PLACES.forEach((_, p) => {
+        if (holds[p].side === side) return;
+        const theirs = Math.max(danger[p], 12);
+        const us: number[] = [];
+        let sum = 0;
+        // Quiet garrisons next door lend a hand.
+        const lend = guard.flatMap((g, i) => (danger[i] ? [] : g));
+        for (const { id, d } of by([...pool, ...lend], p)) {
+          if (d > 480000 || sum > theirs * 2) break;
+          us.push(id);
+          sum += might.get(id)!;
+        }
+        const v = idiv(sum * 10 * worth[p], theirs);
+        if (sum * 10 < theirs * (worth[p] > 3 ? 14 : 20) || v <= bv) return;
+        best = p;
+        bv = v;
+        team = us;
+      });
+    if (best >= 0) {
+      const { x, z } = PLACES[best];
+      if (danger[best] && b.rounds[side].smoke > 0 && b.tick - smoked > s(75)) {
+        smoked = b.tick;
+        const m = at.get(team[0])!;
+        b.mortar(side, 'smoke', x + idiv((m.x - x) * 3, 10), z + idiv((m.z - z) * 3, 10));
+      }
+      for (const id of team) {
+        send(b.companies[id], best, 'attack');
+        pool.delete(id);
+      }
+    } else if (going >= 0) {
+      // Call it off when it is no use any more.
+      const us = on(going);
+      const sum = us.reduce((n, id) => n + might.get(id)!, 0);
+      if (sum * 10 < danger[going] * 7)
+        for (const id of us) if (b.tick - jobs.get(id)!.since > s(35)) pull(b.companies[id], 30);
+      for (const id of us) pool.delete(id);
+    }
+
+    // Anyone left over stands behind the place in most trouble.
     const hot = order.find((p) => holds[p].side === side && danger[p]);
     if (hot !== undefined)
-      for (const id of idle) {
-        const { x, z } = PLACES[hot];
-        const r = b.rear[side];
-        send(
-          b.companies[id],
-          hot,
-          'support',
-          x + idiv((r.x - x) * 2, 10),
-          z + idiv((r.z - z) * 2, 10),
-        );
+      for (const id of pool) {
+        const { x, z } = behind(hot, 18);
+        if (dist(at.get(id)!.x, at.get(id)!.z, x, z) > 70000)
+          send(b.companies[id], hot, 'support', x, z);
       }
   };
 

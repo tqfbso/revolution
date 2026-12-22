@@ -14,6 +14,9 @@ const CONVOY = s(70);
 const RESERVE = s(35);
 /** how long the ground has to be held at the end */
 export const HOLD = s(180);
+/** men waiting to fill gaps, and when time runs out for the side that has to cross */
+const SPARE = 72;
+export const LAST = s(45 * 60);
 
 export type Command =
   | { k: 'order'; side: Side; co: number; task: Task; x: number; z: number }
@@ -50,6 +53,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
   ];
   const coming: { side: Side; slot: number; kind: Kind; at: number }[] = [];
   const replaced = new Set<number>();
+  const spare = [SPARE, SPARE];
   /** what each side had to begin with and was sent, in men */
   const sent = [0, 0];
   for (const m of b.men) sent[m.side]++;
@@ -88,7 +92,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
   /** How badly a company wants a convoy: ammunition first, then men. */
   const need = (c: Company): number => {
     if (c.kind === 'supply' || c.gone || c.spent) return 0;
-    const men = c.men ? 1000 - idiv(b.middle(c.id).n * 1000, c.men) : 0;
+    const men = c.men && spare[c.side] ? 1000 - idiv(b.middle(c.id).n * 1000, c.men) : 0;
     return idiv((MOST - c.ammo) * 1000, MOST) * 2 + (c.men ? men : 0);
   };
   const setOut = (side: Side) => {
@@ -145,7 +149,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
       }
       for (const c of left) {
         to.ammo = Math.min(MOST, to.ammo + 34000);
-        b.fill(v.to, 6, c.x, c.z);
+        spare[side] -= b.fill(v.to, Math.min(6, spare[side]), c.x, c.z);
       }
       b.say(side, v.to, 'supplied', s(30));
       return back();
@@ -194,7 +198,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
       (side) => !reserve[side].length && !coming.length && count(side) * 100 < sent[side] * 34,
     );
     if (weak[1] || holding(0) >= HOLD) over = 'won';
-    else if (weak[0] || holding(1) >= HOLD) over = 'lost';
+    else if (weak[0] || holding(1) >= HOLD || b.tick >= LAST) over = 'lost';
     if (over) b.say(0, -1, over);
   };
   /** How long a side has had what it needs, in ticks: five of the seven, the square among them; for
@@ -222,6 +226,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
     holds,
     convoys,
     reserve,
+    spare,
     coming,
     sent,
     count,
@@ -261,6 +266,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
     hash() {
       let h = b.hash();
       for (const p of holds) h = hashNum(h, (p.side + 1) * 4194304 + p.since);
+      h = hashNum(h, spare[0] * 256 + spare[1]);
       return hashNum(h, next[0] * 65536 + next[1]);
     },
   };

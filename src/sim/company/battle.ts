@@ -804,7 +804,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       const d = dist(m.x - x, m.z - z);
       if (d > r * 3) return;
       let p = d < r ? idiv(k * (r - d), r) : 0;
-      if (m.low) p = idiv(p * 45, 100);
+      if (m.low || m.squad.broken) p = idiv(p * 45, 100);
       p = idiv(p * (200 - m.cover), 200);
       if (p && chance(p)) hurt(m, fx, fz);
       else scare(m, idiv(600 * (r * 3 - d), r * 3) + 100);
@@ -872,6 +872,8 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       looked++;
       let v = idiv(d * (m.house >= 0 ? 10 : 7), 10) + roll(40000);
       if (tick - m.fired < s(3)) v = idiv(v * 7, 10);
+      // Men who run are let go while there are others who shoot.
+      if (q.broken) v = v * 3 + 60000;
       if (v >= bs) continue;
       if (sight(from, aim(m, x, z), h, m.house) > (h >= 0 ? 30 : 20)) {
         bs = v;
@@ -931,6 +933,8 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     p = idiv(p * Math.min(200, idiv(9000000, d + 15000)), 100);
     p = idiv(p * (1000 - idiv(m.fear * 7, 10)), 1000);
     if (m.mg) p = idiv(p * 17, 10);
+    // He runs from wall to wall, not down the street.
+    if (t.squad.broken) p = idiv(p * 4, 10);
     if (chance(p)) hurt(t, m.x, m.z);
   };
 
@@ -1313,7 +1317,12 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     else if (fear > 800) q.will -= 5;
     if (q.broken) {
       // Runs until it is clear of them, gets its breath back, then goes to where it was sent.
-      if (!q.there && threat(q.side, lead.x, lead.z, 260000) > 190000 && tick - q.contact > s(5)) {
+      q.will = Math.max(q.will, -200);
+      const near = threat(q.side, lead.x, lead.z, 260000);
+      // Found again: on, further back.
+      if (q.there && near < 80000 && tick - q.contact < s(3)) q.there = false;
+      const unseen = up.every((m) => tick - m.seen > s(6));
+      if (!q.there && tick - q.contact > s(5) && near > (unseen ? 90000 : 190000)) {
         q.there = true;
         for (const m of up) shelter(m, 9000);
       }
@@ -1641,7 +1650,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     step() {
       if (!live) return;
       tick++;
-      let work = 36000;
+      let work = 12000;
       while (work > 0 && jobs.length) {
         work -= workOn(jobs[0], work) || 1;
         if (jobs[0].done) jobs.shift();
