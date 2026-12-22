@@ -23,6 +23,7 @@ import {
   KIND_TANK,
   KIND_TRUCK,
 } from '../sim/units';
+import { LARGE } from '../sim/size';
 import { Batch } from './batch';
 
 const GRID = 5; // symbols per row of the sheet
@@ -41,8 +42,9 @@ export const COMMANDER_RGB: readonly (readonly [number, number, number])[] = [
 ];
 const TILE = 64;
 /** Camera distance at which the symbols start to show, and at which they are solid. */
-export const ICON_FROM = 250;
-export const ICON_FULL = 380;
+/** (On the large ground the men themselves stay on show until they are specks: decision 201.) */
+export const ICON_FROM = LARGE ? 470 : 250;
+export const ICON_FULL = LARGE ? 680 : 380;
 
 type Draw = (c: CanvasRenderingContext2D) => void;
 

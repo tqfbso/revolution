@@ -59,9 +59,11 @@ export const MAX_STRUCTS = LARGE ? 4096 : 2048;
 export const BUILD_HOUSE = 0;
 export const BUILD_BLOCK = 1;
 export const BUILD_HALL = 2;
+/** On the large ground a house stands three times as long under fire (decision 201). */
+const STANDS = LARGE ? 3 : 1;
 /** Structure per cell of ground plan, and wall strength per cell of face, by class. */
-export const BUILD_HP: readonly number[] = [75, 150, 235];
-export const WALL_HP: readonly number[] = [50, 90, 135];
+export const BUILD_HP: readonly number[] = [75, 150, 235].map((hp) => hp * STANDS);
+export const WALL_HP: readonly number[] = [50, 90, 135].map((hp) => hp * STANDS);
 /** The faces of a building, in the order its wall strengths are stored: -y, +x, +y, -x. */
 export const FACE_NORTH = 0;
 export const FACE_EAST = 1;

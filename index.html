@@ -172,8 +172,13 @@
         pointer-events: none;
         z-index: 5;
       }
-      #left > * {
+      #left > *,
+      #status > * {
         pointer-events: auto;
+      }
+      /* The empty strip beside the flags is not a panel: a drag may start there. */
+      #left > #status {
+        pointer-events: none;
       }
       #resources {
         display: flex;

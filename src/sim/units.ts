@@ -607,7 +607,11 @@ const SPECS: readonly UnitSpec[] = [
  * and men see as far as they do there, within what still reads on a screen: a rifle squad
  * 80 metres, a tank 200, a missile 270, a gun across half the map. What a shot does falls
  * off with the distance (see falloff in the simulation), so the reach opens a fight and
- * closing in ends it. Vehicles keep to the pace of a road march.
+ * closing in ends it.
+ *
+ * Pace (decision 201; Fabio's first battle: "way too fast"): a rifleman jogs at under 5
+ * metres a second and a tank crosses country at 35 km/h, on the way to what they do there.
+ * The first build had men at 8 metres a second and carriers at 80 km/h.
  */
 interface Field {
   range?: number;
@@ -621,23 +625,23 @@ interface Field {
 }
 const FIELD: readonly Field[] = (() => {
   const t = new Array<Field>(KIND_COUNT);
-  t[KIND_TANK] = { range: 100, sight: 82, pace: 140 };
-  t[KIND_INFANTRY] = { range: 42, sight: 92, pace: 125 };
-  t[KIND_ATGM] = { range: 135, sight: 100, pace: 125 };
-  t[KIND_IFV] = { range: 78, sight: 86, pace: 135 };
-  t[KIND_ARTILLERY] = { range: 480, minRange: 70, sight: 60, pace: 140, blast: 7 };
-  t[KIND_RECON] = { sight: 190, pace: 130 };
-  t[KIND_DRONE] = { sight: 140, pace: 150 };
-  t[KIND_STRIKE] = { range: 1.5, sight: 80, pace: 150 };
-  t[KIND_AD] = { range: 130, sight: 130, pace: 140 };
-  t[KIND_EW] = { sight: 70, pace: 140, jam: 95 };
-  t[KIND_TRUCK] = { sight: 50, pace: 160 };
-  t[KIND_ENGINEER] = { range: 34, sight: 80, pace: 125 };
-  t[KIND_HELI] = { range: 88, sight: 120, pace: 140 };
-  t[KIND_LIFT] = { sight: 90, pace: 140 };
-  t[KIND_PARA] = { range: 45, sight: 92, pace: 125 };
-  t[KIND_PLANE] = { sight: 40, pace: 180 };
-  t[KIND_MORTAR] = { range: 190, minRange: 30, sight: 70, pace: 120, blast: 5 };
+  t[KIND_TANK] = { range: 100, sight: 82, pace: 80 };
+  t[KIND_INFANTRY] = { range: 42, sight: 92, pace: 75 };
+  t[KIND_ATGM] = { range: 135, sight: 100, pace: 75 };
+  t[KIND_IFV] = { range: 78, sight: 86, pace: 70 };
+  t[KIND_ARTILLERY] = { range: 480, minRange: 70, sight: 60, pace: 85, blast: 7 };
+  t[KIND_RECON] = { sight: 190, pace: 70 };
+  t[KIND_DRONE] = { sight: 140, pace: 100 };
+  t[KIND_STRIKE] = { range: 1.5, sight: 80, pace: 100 };
+  t[KIND_AD] = { range: 130, sight: 130, pace: 85 };
+  t[KIND_EW] = { sight: 70, pace: 85, jam: 95 };
+  t[KIND_TRUCK] = { sight: 50, pace: 100 };
+  t[KIND_ENGINEER] = { range: 34, sight: 80, pace: 75 };
+  t[KIND_HELI] = { range: 88, sight: 120, pace: 85 };
+  t[KIND_LIFT] = { sight: 90, pace: 85 };
+  t[KIND_PARA] = { range: 45, sight: 92, pace: 75 };
+  t[KIND_PLANE] = { sight: 40, pace: 130 };
+  t[KIND_MORTAR] = { range: 190, minRange: 30, sight: 70, pace: 75, blast: 5 };
   return t;
 })();
 
@@ -667,7 +671,8 @@ const BASE_KINDS: readonly UnitKind[] = SPECS.map(({ vs, ...kind }, k) => {
  * by the same factor, so each target still takes as many of them as the table says.
  */
 export const TOUGHNESS_NUM = 5;
-export const TOUGHNESS_DEN = 3;
+/** On the large ground everything on the ground lasts half as long again (decision 201). */
+export const TOUGHNESS_DEN = LARGE ? 2 : 3;
 
 export const KINDS: readonly UnitKind[] = BASE_KINDS.map((k) => {
   const scale = (n: number) => Math.round((n * TOUGHNESS_NUM) / TOUGHNESS_DEN);

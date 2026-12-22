@@ -10,10 +10,15 @@
 // distance. So the silhouette of the far model is the near model's own, not a guess at it.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LARGE } from '../sim/size';
 import { creases, dress, loft, setWear, type Ring } from './shape';
 
-/** Map units per metre for vehicles and aircraft (a man is 0.344: a touch over scale). */
-export const M = 0.36;
+/**
+ * Map units per metre for vehicles and aircraft (a man is 0.344: a touch over scale). The
+ * large ground is a real place at two metres to the unit, so there they are true to its
+ * houses and roads (decision 201: at the first game's scale they were a third too small).
+ */
+export const M = LARGE ? 0.5 : 0.36;
 /** A wear width on a vehicle, in metres: how wide the chipped band along an edge is. */
 const VEHICLE_WEAR = 0.07;
 

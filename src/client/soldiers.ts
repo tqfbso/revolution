@@ -11,6 +11,7 @@
 // right is -X, the origin is the ground under his hips.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LARGE } from '../sim/size';
 import type { Batch } from './batch';
 import { box, boxed, cyl, merge, under } from './kit';
 import { loft, setWear, type Ring } from './shape';
@@ -39,8 +40,11 @@ export const NEUTRAL: Uniform = {
   weapon: 0x17181a,
 };
 
-/** Map units per metre of soldier: 1.8 m of man stands 0.62 units tall. */
-const S = 0.62 / 1.8;
+/**
+ * Map units per metre of soldier: 1.8 m of man stands 0.62 units tall. On the large ground
+ * he is a tenth over true scale, to be seen among its houses.
+ */
+const S = LARGE ? 0.55 : 0.62 / 1.8;
 /** The same, for whoever sets a weapon down beside the men (models.ts, drills.ts). */
 export const MAN_SCALE = S;
 

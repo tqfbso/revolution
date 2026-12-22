@@ -4057,3 +4057,13 @@ A parallel to Revolution II on the engine of the first game: resource gathering 
 - Two ways to win (`src/sim/hold.ts`): the headquarters (three times as strong here), or seven of the ten flags for seven minutes. The clock runs back when the grip is lost. Before this, two computers of equal level fought for 45 minutes without an end.
 - The computer attacks at a third of the time it does on the small maps, with half the force, and from minute 14 takes poorer odds each minute (`pressOn`).
 - The land is explored from the start (everyone has a map); only the enemy is hidden.
+
+## 201. Heartland after Fabio's first battle: colour, scale and pace (2026-12-22)
+
+Fabio played 0.1: units turned into red and blue shapes when the camera drew back, everything moved and came down too fast, and units and map did not belong together. All of this is for the large ground only (`LARGE`); the first game is untouched.
+
+- Whose a unit is, is no longer painted on it. The tint by distance is gone, half-tinted cloth and hulls keep their own colour, and from 70 units out a thin ring on the ground says red or blue (`sideRings` in `units.ts`). Map symbols start at 470 units instead of 250.
+- The mismatch was a mistake of ours: men and vehicles were still drawn at the first game's scale (0.34 and 0.36 units a metre) on a map with half a unit a metre, about 30% too small for its houses and roads. Vehicles are now at true scale (0.5), men a tenth over it (0.55). Units keep more room between them (2.5 units instead of 1.8; at 3 the streets jammed and battles stopped ending).
+- The odd run had the same cause: men covered 8 metres a second with short legs. A rifleman now jogs at 4.8 metres a second and a tank does 35 km/h (`pace` in `FIELD`), and a man's stride fits his size and his speed. Full detail and jointed men reach further out, since the camera here stands further off.
+- Houses and walls take three times as much: four tanks need about 50 seconds for a three-storey house instead of 17. Everything on the ground takes half as much again (`TOUGHNESS_DEN`). A building that falls now sinks into its dust over 2 to 4 seconds (`topple` in `structures.ts`) instead of turning into a ruin in one frame.
+- Left alone: the helicopter models. The new version 2 battle Fabio chose the same day replaces every unit model.

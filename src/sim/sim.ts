@@ -292,7 +292,7 @@ import {
   type World,
 } from './world';
 
-const SEP_RADIUS = fx(1.8);
+const SEP_RADIUS = LARGE ? fx(2.5) : fx(1.8);
 const SEP_RADIUS_SQ = SEP_RADIUS * SEP_RADIUS;
 // Cap on neighbour tests per unit per tick. Bounds the cost of pathological pile-ups
 // (thousands of units on one spot) so a tick can never go quadratic.
@@ -300,7 +300,7 @@ const MAX_NEIGHBOUR_TESTS = 64;
 const MAX_PUSH = fx(0.2);
 // Below this speed a hull does not swing to follow its own drift.
 const FACE_MIN_SPEED_SQ = fx(0.05) * fx(0.05);
-const FORMATION_SPACING = fx(2.6);
+const FORMATION_SPACING = LARGE ? fx(3.6) : fx(2.6);
 const SQUAD_SIZE = 48;
 const SQUAD_SPREAD = fx(10);
 const WANDER_PERIOD = 600; // ticks between new roaming orders for a squad

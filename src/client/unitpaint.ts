@@ -1,8 +1,9 @@
 // The one material every unit, body and wreck is drawn with: service paint in the army's
 // coat, the team colour on its markings, field wear, and the burn that makes a wreck of it.
 import * as THREE from 'three/webgpu';
-import { attribute, max, mix, positionView, smoothstep, step, vec3 } from 'three/tsl';
+import { attribute, float, max, mix, positionView, smoothstep, step, vec3 } from 'three/tsl';
 import { COATS } from './kit';
+import { LARGE } from '../sim/size';
 import type { Look } from './look';
 import { fieldPaint } from './surface';
 
@@ -23,7 +24,10 @@ export function unitMaterial(
 ): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.82, metalness: 0.08 });
   const tint = attribute('aTint', 'vec4');
-  const marking = attribute('teamMask', 'float');
+  // On the large ground the army's colour stays on its panels and tapes: cloth and paint
+  // that are only part tinted keep (nearly all of) their own colour (decision 201).
+  const mask = attribute('teamMask', 'float');
+  const marking = LARGE ? mask.mul(mask).mul(mask) : mask;
   const army = tint.w.floor().div(SEEDS).floor();
   const coat = mix(
     mix(mix(vec3(1, 1, 1), vec3(...COATS[2]), step(1.5, army)), vec3(...COATS[3]), step(2.5, army)),
@@ -32,8 +36,10 @@ export function unitMaterial(
   );
   // The readability layer: from far off a man is a few pixels of drab on drab ground, so
   // with distance more of the whole figure takes its army's colour. Paint, not light: up
-  // close nothing changes.
-  const far = smoothstep(28, 120, positionView.z.negate()).mul(0.45);
+  // close nothing changes. Not on the large ground, where the camera is always far off and
+  // an army seen from there was a crowd of red or blue shapes: there every unit keeps its
+  // own colours, and a ring on the ground says whose it is (`sideRings` in units.ts).
+  const far = LARGE ? float(0) : smoothstep(28, 120, positionView.z.negate()).mul(0.45);
   const painted = mix(attribute('color', 'vec3').mul(coat), tint.xyz, max(marking, far));
   const burn = tint.w.fract().sub(BURN_BASE).div(BURN_SCALE).clamp(0, 1);
   if (look.rich) {

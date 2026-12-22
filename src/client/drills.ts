@@ -8,7 +8,7 @@
 //
 // Places are worked out once from where the weapon's parts are (models.ts), so the hands
 // meet the model. `serve` only chooses where a man's hands go; the rig does the rest.
-import { LAUNCHER_AT, LAUNCHER_GRIP, MORTAR_AT, MORTAR_MUZZLE } from './models';
+import { LAUNCHER_AT, LAUNCHER_GRIP, MAN_GROWN, MORTAR_AT, MORTAR_MUZZLE } from './models';
 import { MAN_SCALE, type Soldiers } from './soldiers';
 
 export const WEAPON_LAUNCHER = 1;
@@ -34,7 +34,7 @@ export const CREW: readonly (readonly Place[])[] = [
   [],
   [
     { x: LAUNCHER_AT[0], z: LAUNCHER_AT[1] - 0.75 * S, turn: 0 },
-    { x: 0.42, z: -0.3, turn: 0 },
+    { x: 0.42 * MAN_GROWN, z: -0.3 * MAN_GROWN, turn: 0 },
   ],
   [
     { x: MORTAR_AT[0] - 0.65 * S, z: MORTAR_AT[1] + 0.2 * S, turn: Math.PI / 2 },

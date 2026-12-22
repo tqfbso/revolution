@@ -6,6 +6,7 @@
 // Vertex attributes: `color` is the paint/metal albedo, `teamMask` says how much of the
 // per-instance team colour replaces it (0 = none, 1 = recognition panel).
 import * as THREE from 'three/webgpu';
+import { LARGE } from '../sim/size';
 import {
   KIND_AD,
   KIND_ARTILLERY,
@@ -123,6 +124,16 @@ export interface InfantryModel {
   far: THREE.BufferGeometry; // LOD 2: the whole squad in one mesh
 }
 
+/** Map units to the metre of a man: MAN_SCALE in soldiers.ts. */
+const MAN = LARGE ? 0.55 : 0.62 / 1.8;
+/** Everything laid out in map units around a man grows with him on the large ground. */
+export const MAN_GROWN = MAN / (0.62 / 1.8);
+/** A place around a squad's centre, spread out with the size of its men. */
+const spread = ([x, z]: readonly [number, number]): [number, number] => [
+  x * MAN_GROWN,
+  z * MAN_GROWN,
+];
+
 export const SQUAD_SIZE = 5;
 /** Wedge formation: where each soldier stands relative to the squad centre (x, z). */
 export const SQUAD_OFFSETS: readonly [number, number][] = [
@@ -131,14 +142,22 @@ export const SQUAD_OFFSETS: readonly [number, number][] = [
   [0.5, 0.1],
   [-0.95, -0.4],
   [0.95, -0.4],
-];
+].map((at) => spread(at as [number, number]));
+
+/** A far figure's part, as large as its man, standing at (x, z). */
+const grown = (g: THREE.BufferGeometry, x: number, z: number) =>
+  g.scale(MAN_GROWN, MAN_GROWN, MAN_GROWN).translate(x, 0, z);
 
 /** The far level of a rifle squad: one block per man. The men themselves are in soldiers.ts. */
 export function buildInfantry(): InfantryModel {
   const far = merge(
     SQUAD_OFFSETS.flatMap(([x, z]) => [
-      box(0.26, 0.5, 0.2, { at: [x, 0.25, z], top: [1.25, 1], color: 0x3a3d2e, team: 0.7 }),
-      box(0.16, 0.14, 0.17, { at: [x, 0.56, z], color: 0x3a3d2e, team: 0.4 }),
+      grown(
+        box(0.26, 0.5, 0.2, { at: [0, 0.25, 0], top: [1.25, 1], color: 0x3a3d2e, team: 0.7 }),
+        x,
+        z,
+      ),
+      grown(box(0.16, 0.14, 0.17, { at: [0, 0.56, 0], color: 0x3a3d2e, team: 0.4 }), x, z),
     ]),
   );
   return { far };
@@ -148,15 +167,14 @@ export function buildInfantry(): InfantryModel {
 export const TEAM_OFFSETS: readonly [number, number][] = [
   [-0.4, -0.05],
   [0.42, -0.3],
-];
+].map((at) => spread(at as [number, number]));
 
 /**
  * Where a crew-served weapon stands in its team, ahead of the unit's centre, and where its
- * two men kneel to serve it (drills.ts), in map units. A man is `MAN` units to the metre.
+ * two men kneel to serve it (drills.ts), in map units.
  */
-const MAN = 0.62 / 1.8;
-export const MORTAR_AT: readonly [number, number] = [0, 0.3];
-export const LAUNCHER_AT: readonly [number, number] = [0, 0.3];
+export const MORTAR_AT: readonly [number, number] = spread([0, 0.3]);
+export const LAUNCHER_AT: readonly [number, number] = spread([0, 0.3]);
 /** How high the mortar's muzzle is and how far ahead of its base plate, in metres. */
 export const MORTAR_MUZZLE: readonly [number, number] = [1.1, 0.6];
 
@@ -217,7 +235,7 @@ export function buildMortar(faction = 0): {
   }
   const far = merge([
     ...TEAM_OFFSETS.map(([x, z]) =>
-      box(0.3, 0.6, 0.3, { at: [x, 0.3, z], color: 0x3a3d2e, team: 0.7 }),
+      grown(box(0.3, 0.6, 0.3, { at: [0, 0.3, 0], color: 0x3a3d2e, team: 0.7 }), x, z),
     ),
     box(0.16, 0.16, 0.8, { at: [0, 0.35, 0.1], rot: [-0.87, 0, 0], color: 0x2c2f25, team: 0.5 }),
   ]);
@@ -276,7 +294,7 @@ export function buildLauncher(faction = 0): {
   }
   const far = merge([
     ...TEAM_OFFSETS.map(([x, z]) =>
-      box(0.3, 0.6, 0.3, { at: [x, 0.3, z], color: 0x3a3d2e, team: 0.7 }),
+      grown(box(0.3, 0.6, 0.3, { at: [0, 0.3, 0], color: 0x3a3d2e, team: 0.7 }), x, z),
     ),
     box(0.22, 0.2, 1.1, { at: [0, 0.45, 0.15], color: 0x2c2f25, team: 0.5 }),
   ]);
