@@ -648,7 +648,7 @@ export async function effects(ground: (x: number, z: number) => number) {
               y: s.y + s.size * 0.6,
               z,
               vx: WIND.x * 0.9,
-              vy: rnd(1.6, 2.6),
+              vy: s.kind === 'black' ? rnd(5, 7) : rnd(2.2, 3.4),
               vz: WIND.z * 0.9,
               size: s.size * 0.9,
               grow: s.size * 0.42,

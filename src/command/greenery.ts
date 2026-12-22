@@ -163,6 +163,8 @@ export async function greenery(
   m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
   m.alphaTest = samples > 1 ? 0.12 : 0.4;
   m.alphaToCoverage = true;
+  // Bare twigs throw almost no shadow; only what is nearly solid in the picture does.
+  m.maskShadowNode = card.lessThan(0.5).or(pic.a.greaterThan(0.72));
   m.normalNode = Fn(() => {
     const n = normalWorldGeometry;
     return transformNormalToView(mix(n, vec3(0.1, 1, 0.1), card.mul(0.75)).normalize());
