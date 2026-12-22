@@ -83,3 +83,18 @@ fire pins long before it kills. Hits wound three times in four. Element cohesion
 casualties, being flanked and shelling; side morale with casualties and broken elements.
 The player's and the AI's orders are the same commands. The client draws the exposure of
 a planned route with the same sight function.
+
+## 008 The company-scale battle starts as a scene of its own
+
+On 22 December 2026 Fabio chose to command companies on Heartland's map, with one condition: it
+"can't feel like the same game" as Revolution I. So the look and sound are judged before the rules
+are built. `/command/` is a page of its own (`command/index.html`, `src/command/`) with one fight:
+two rifle companies, a tank company and mortars take a bridge into the town.
+
+- Only the town comes from the earlier game: its survey data, drawn afresh. Soldiers, vehicles,
+  smoke, light, interface and most sounds are new. A few of Revolution II's own recordings stay.
+- The battle (`battle.ts`) is seeded but uses ordinary floating maths in the page, not the integer
+  simulation co-op needs. It exists to be looked at. If Fabio accepts the scene, the full rules go
+  into `src/sim` and this file goes.
+- The player orders companies, not squads: attack, cover, hold, fall back, and mortar missions.
+  Commanders report over the radio, recorded one take a line.

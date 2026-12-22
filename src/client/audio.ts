@@ -44,7 +44,9 @@ export type Name =
   | 'reload'
   | 'wind'
   | 'distant'
-  | 'ambience';
+  | 'ambience'
+  | 'rocket'
+  | 'smoke';
 
 const SPEED_OF_SOUND = 343;
 /** voices at once; the farthest new sound is dropped beyond this */

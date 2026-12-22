@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "golden": "node tools/crossbrowser.mjs",
-    "art": "node tools/art.mjs"
+    "art": "node tools/art.mjs",
+    "art:command": "cd art/command && python3 build.py && cd ../.. && node tools/compress.mjs art/command/out public/models/command"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
