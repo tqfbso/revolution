@@ -18,3 +18,33 @@ Source: ElevenLabs `eleven_text_to_sound_v3`, generated 2026-12-14 for Fabio's a
 | ambience.mp3 | Abandoned war-torn city ambience, cold wind through empty streets, distant sporadic gunfire, far dog bark, no music | jvs2See2ria3SGtdKuYb | 30.04        |
 
 All files: MP3, 44.1 kHz, stereo. Durations from ffprobe.
+
+# Batch 2: the bridge battle (`command/`)
+
+Generated 2026-12-22 for Fabio, who approved up to 3,000 credits; about 1,500 were used. One take
+each, nothing re-generated. Flow: "Revolution 2 command battle: radio and sounds"
+(`7W94vbTaW483G7XigMqG`). `tools/command/sfx.py` cuts these into `public/audio/command/`.
+
+The four `voice-*.mp3` files are `eleven_v4`. Each holds every line of one speaker in the order of
+`src/command/radio.ts`, with a long pause between lines, which is where the script cuts. Changing a
+line means a new take of that speaker.
+
+| File            | Speaker                     | Voice ID             | Credits |
+| --------------- | --------------------------- | -------------------- | ------- |
+| voice-alder.mp3 | Alder, first rifle company  | 7rQX8r6PVq3gfJ8rZzyE | 440     |
+| voice-birch.mp3 | Birch, second rifle company | qQ6yw8h6WDUGtFoZPHRq | 344     |
+| voice-anvil.mp3 | Anvil, tanks                | kVBPcEMsUF1nsAO1oNWw | 461     |
+| voice-hq.mp3    | Mortars, then Brigade       | GLSWsaquVBsIPLPPRi2s | 180     |
+
+The rest are `eleven_text_to_sound_v3`, 89 credits together.
+
+| File           | Prompt                                                                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| tank-gun.mp3   | Main battle tank firing its 120mm cannon outdoors in a town, one shot, violent crack and deep concussive boom, rolling echo off buildings, no music              |
+| autocannon.mp3 | One single 30mm autocannon shot from an infantry fighting vehicle, heavy metallic thump, outdoors, short echo                                                    |
+| mortar.mp3     | One 120mm mortar shell exploding on wet ground among houses, heavy dull blast, earth and roof tiles raining down after                                           |
+| tracks.mp3     | Tank diesel engine and steel tracks rolling steadily on asphalt, constant speed, close, continuous, seamless loop                                                |
+| fire.mp3       | Burning armoured vehicle, deep roaring fuel fire with crackling and small pops, continuous, seamless loop                                                        |
+| rocket.mp3     | Shoulder fired anti-tank rocket launch in a street, sharp bang and fast whoosh away                                                                              |
+| smoke.mp3      | Artillery smoke shell bursting, soft hollow pop then long hiss of smoke pouring out                                                                              |
+| morning.mp3    | Cold November morning by a wide river at the edge of a small town, low wind, water, a few crows, very faint artillery rumbling far away, no music, seamless loop |

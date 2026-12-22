@@ -8,6 +8,8 @@ plays the live build. He is not a programmer: write to him in plain words, outco
 - The default page is the battle-feel prototype (`src/field/`, `src/sim/field/`). The earlier
   block fight is still there at `?game=block`; `?bench`, `?view`, `?host` and similar go to it on
   their own.
+- `/command/` is the company-scale scene Fabio is judging (`command/index.html`, `src/command/`,
+  decision 008). It shares only the sound mixer and the noise functions with the rest.
 - `docs/ROADMAP.md` opens with the current direction; its later milestones wait to be re-planned.
   `docs/VISION.md` holds the art direction, `docs/DECISIONS.md` the choices that are expensive to
   reverse (add an entry for a new one). `docs/archive/` is Revolution I and a dropped plan.

@@ -7,6 +7,14 @@ RTS are kept under [archive/](archive/). Which Three.js rendering features land 
 milestone is in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md); the rules for rendering code are in
 [.claude/rules/rendering.md](../.claude/rules/rendering.md).
 
+## Now (22 December 2026): companies on a real town
+
+Fabio asked for a true version 2 and chose to command companies on Heartland's map. The first step
+is one playable scene, the bridge at Brodna, at `/v2/command/` (`src/command/`, decision 008). It
+waits for his verdict on whether it looks, sounds and feels like a new game. If it does, the proof
+battle follows: six companies a side, full rules in `src/sim`, supply lines instead of base
+building. The squad battle below is neither cancelled nor resumed.
+
 ## The reset (15 December 2026): Axis of Advance, battle first
 
 Fabio played the M1 and M2 work and judged it "a building breach game, not strategic

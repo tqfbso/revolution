@@ -60,7 +60,12 @@ export default defineConfig({
   define: {
     __BUILD__: JSON.stringify(buildId()),
   },
-  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 2000,
+    // The field prototype is the front page; the company battle has a page of its own.
+    rollupOptions: { input: { index: 'index.html', command: 'command/index.html' } },
+  },
   worker: { format: 'es' },
   // Whole games are simulated in the tests; a shared CI runner needs more than the 5 s default.
   test: { include: ['tests/**/*.test.ts'], testTimeout: 60000 },
