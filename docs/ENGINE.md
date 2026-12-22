@@ -74,7 +74,7 @@ a serious option again.
 
 ### Rendering
 
-The detailed adoption plan and rules for agents are in
+The detailed adoption plan is in
 [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md).
 
 - `WebGPURenderer` with TSL node materials. Target techniques for the Mac: cascaded or

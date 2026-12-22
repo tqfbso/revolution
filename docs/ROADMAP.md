@@ -1,10 +1,11 @@
 # Revolution II: roadmap
 
-Status: draft for Fabio's review, 14 December 2026 (Melbourne). The vision is in
+Status: approved by Fabio, 14 December 2026 (Melbourne), then reset the next day (below). The vision is in
 [VISION.md](VISION.md), the engine call in [ENGINE.md](ENGINE.md). Revolution I's roadmap
 stays on `main` (`docs/ROADMAP.md` there); the earlier Revolution II plans built on the
 RTS are kept under [archive/](archive/). Which Three.js rendering features land in which
-milestone, and the rules for rendering code, are in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md).
+milestone is in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md); the rules for rendering code are in
+[.claude/rules/rendering.md](../.claude/rules/rendering.md).
 
 ## The reset (15 December 2026): Axis of Advance, battle first
 
@@ -323,11 +324,3 @@ Done when: the campaign can be played over several evenings, alone or with frien
 - Competitive multiplayer.
 - A mission editor.
 - Larger battles than a reinforced company.
-
-## Model and effort plan
-
-- M1a spikes: Opus 5.5 at medium effort; spike 5 (destruction) and spike 3
-  (determinism) may need high effort.
-- M1b slice: Opus 5.5 at medium, split into several pull requests (art, simulation,
-  rendering, AI, interface).
-- Balance passes, UI from a written spec and doc updates: Sonnet 5.5 or Haiku 5.5.
