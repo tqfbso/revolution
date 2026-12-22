@@ -35,6 +35,7 @@ import {
   GARAGES,
   HALL,
   HOUSE,
+  LAND,
   SHED,
   TOWNHOUSE,
   type House,
@@ -50,17 +51,23 @@ const BZ = -190;
 const HOLES = 7;
 
 const PLASTER: Record<number, number[]> = {
-  [HOUSE]: [0xb3aa98, 0xa59a80, 0x9d9a93, 0xb0a07c, 0x99907f, 0xaaa49c, 0x8f8a80, 0xa38d78],
-  [TOWNHOUSE]: [0xb5a582, 0xa8a294, 0xa8937f, 0x9aa090, 0xb6ae9c, 0xa99a72, 0x9c9691, 0xa78f86],
+  [HOUSE]: [
+    0xada591, 0xa38f62, 0x9b9993, 0xa58763, 0x8a937d, 0x9f7d6c, 0x8b9294, 0x997455, 0xb3aa90,
+    0x90806a,
+  ],
+  [TOWNHOUSE]: [
+    0xa98f58, 0x9c7062, 0x848f76, 0xb0a78c, 0x95674a, 0x838d92, 0xa99272, 0x9f8a80, 0x8d7f50,
+    0xa6a196,
+  ],
   [FLATS]: [0xa3a19b, 0x9f9a8d, 0xaaa79f],
   [HALL]: [0x8f9190, 0x868a87, 0x99958a],
   [BARN]: [0x8d8271, 0x7d7263, 0x938a7c],
   [CHURCH]: [0xb8b1a0],
-  [CIVIC]: [0xaea58f, 0xa19c91],
+  [CIVIC]: [0xa89361, 0xa39a88, 0x9a7f70],
   [GARAGES]: [0x908d86, 0x858078],
   [SHED]: [0x6f6558, 0x7b746a, 0x655c52],
 };
-const ROOF = [0x6d4a3b, 0x5f4338, 0x764f3c, 0x584943, 0x664a3f, 0x4d4a49];
+const ROOF = [0x7d4b36, 0x6b4030, 0x8a5538, 0x5d443b, 0x74493a, 0x4c4b4d, 0x925f43, 0x63392d];
 
 /** kinds of surface */
 const WALL = 0;
@@ -69,11 +76,30 @@ const TRIM = 2;
 const ROOM = 3;
 const BLANK = 4;
 const FLAT = 5;
+const BRICK = 6;
+/** The wall with the front door (and the shops, in town), and a gable with a window in its top. */
+const FRONT = 7;
+const GABLE = 8;
 
 const hash = (a: number, b: number) => {
   const r = Math.sin(a * 91.17 + b * 47.63) * 43758.5453;
   return r - Math.floor(r);
 };
+
+/** The seed as the surface sees it, and the width of one window's piece of wall. */
+const coarse = (h: House) => Math.round(h.seed * 512) / 512;
+const pitchOf = (style: number) =>
+  style === TOWNHOUSE || style === CIVIC
+    ? 2.45
+    : style === FLATS
+      ? 2.9
+      : style === HALL || style === BARN
+        ? 4.6
+        : style === GARAGES
+          ? 3
+          : style === CHURCH
+            ? 4.2
+            : 3.1;
 
 class Shell {
   pos: number[] = [];
@@ -195,7 +221,7 @@ class Shell {
   }
 }
 
-function build(o: Shell, h: House, rooms: boolean) {
+function build(o: Shell, h: House, rooms: boolean, front: number) {
   o.at(h);
   const { hl, hw, style } = h;
   const H = h.h;
@@ -208,6 +234,15 @@ function build(o: Shell, h: House, rooms: boolean) {
       : ROOF[Math.floor(h.seed * 577) % ROOF.length];
   const flat = R < 0.05;
   const hip = !flat && !(h.ends & 3) && style !== BARN && hash(h.seed, 3) < 0.34 && hl > hw * 1.15;
+  const old = style === TOWNHOUSE || style === CIVIC;
+  // Small things nobody can see from the battle are left off the far houses.
+  const close = Math.hypot(h.x, h.z) < 750;
+  // The end of a town house may stand up past its roof in steps; a roof's end may be drawn in.
+  const free = (s: number) => !flat && !hip && !(h.ends & (s < 0 ? 1 : 2));
+  const steps = (s: number) => free(s) && old && R > 2 && hash(h.seed, 7) < 0.17;
+  const clip = (s: number) =>
+    free(s) && (old || style === HOUSE) && R > 2 && !steps(s) && hash(h.seed, 9) < 0.42;
+  const CUT = 0.62;
   const DOWN = -1.6; // the wall runs into the ground, so a slope never shows a gap
   // Long walls.
   for (const s of [-1, 1]) {
@@ -223,7 +258,7 @@ function build(o: Shell, h: House, rooms: boolean) {
       ],
       n,
       paint,
-      style === SHED ? BLANK : WALL,
+      style === SHED ? BLANK : s === front ? FRONT : WALL,
       [
         [u(-hl), DOWN],
         [u(hl), DOWN],
@@ -243,13 +278,21 @@ function build(o: Shell, h: House, rooms: boolean) {
       [s * hl, DOWN, hw],
       [s * hl, H, hw],
     ];
-    if (!flat && !hip) p.push([s * hl, H + R, 0]);
+    if (clip(s))
+      p.push([s * hl, H + R * CUT, hw * (1 - CUT)], [s * hl, H + R * CUT, -hw * (1 - CUT)]);
+    else if (!flat && !hip) p.push([s * hl, H + R, 0]);
     p.push([s * hl, H, -hw]);
     o.face(
       p,
       n,
       paint,
-      joined || style === SHED || hash(h.seed, s) < 0.25 ? BLANK : WALL,
+      joined || style === SHED
+        ? BLANK
+        : hash(h.seed, s) < 0.12
+          ? BLANK
+          : (old || style === HOUSE) && R > 2.6 && !hip
+            ? GABLE
+            : WALL,
       p.map((q) => [u(q[2]), q[1]]),
       2 * hw,
     );
@@ -290,24 +333,71 @@ function build(o: Shell, h: House, rooms: boolean) {
     const nn = new THREE.Vector3(0, hw, R).normalize();
     const in_ = hip ? Math.min(hw + over, hl * 0.8 + over) : 0;
     const T = 0.1; // tiles sit on the rafters
+    const c0 = clip(-1);
+    const c1 = clip(1);
+    const back = hw * (1 - CUT) * 0.9;
+    for (const s of [-1, 1]) {
+      if (!clip(s)) continue;
+      const l = s * (hl + (s < 0 ? e0 : e1));
+      const y = H + R * CUT + T;
+      const m = new THREE.Vector2(R * (1 - CUT), back).normalize();
+      const w = hw * (1 - CUT);
+      const up = Math.hypot(R * (1 - CUT), back);
+      const low = 0.18; // it hangs out a little over the wall below
+      const f = 1 + low / up;
+      const foot = [l + (s * back * low) / up, y - (R * (1 - CUT) * low) / up];
+      o.face(
+        [
+          [foot[0], foot[1], -w * f],
+          [foot[0], foot[1], w * f],
+          [l - s * back, H + R + T, 0],
+        ],
+        [s * m.x, m.y, 0],
+        tile,
+        TILES,
+        [
+          [-w, 0],
+          [w, 0],
+          [0, up],
+        ],
+        up,
+      );
+      o.face(
+        [
+          [foot[0], foot[1], -w * f],
+          [foot[0], foot[1], w * f],
+          [foot[0], foot[1] - 0.16, w * f],
+          [foot[0], foot[1] - 0.16, -w * f],
+        ],
+        [s, 0, 0],
+        0x55504a,
+        TRIM,
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
+        1,
+      );
+    }
     for (const s of [-1, 1]) {
       const p = [
         [-hl - e0, H - drop + T, s * (hw + over)],
         [hl + e1, H - drop + T, s * (hw + over)],
-        [hl + e1 - in_, H + R + T, 0],
-        [-hl - e0 + in_, H + R + T, 0],
+        [hl + e1 - in_ - (c1 ? back : 0), H + R + T, 0],
+        [-hl - e0 + in_ + (c0 ? back : 0), H + R + T, 0],
       ];
+      const roof = [p[0], p[1]];
+      if (c1) roof.push([hl + e1, H + R * CUT + T, s * hw * (1 - CUT)]);
+      roof.push(p[2], p[3]);
+      if (c0) roof.push([-hl - e0, H + R * CUT + T, s * hw * (1 - CUT)]);
       o.face(
-        p,
+        roof,
         [0, nn.y, s * nn.z],
         tile,
         TILES,
-        [
-          [p[0][0], 0],
-          [p[1][0], 0],
-          [p[2][0], slope],
-          [p[3][0], slope],
-        ],
+        roof.map((q) => [q[0], (slope * (q[1] - H + drop - T)) / (R + drop)]),
         slope,
       );
       // the edge of the roof seen from below and from the end
@@ -327,11 +417,14 @@ function build(o: Shell, h: House, rooms: boolean) {
       if (!hip)
         for (const e of [-1, 1]) {
           const l = e < 0 ? p[0][0] : p[1][0];
+          const cut = e < 0 ? c0 : c1;
+          const ty = cut ? H + R * CUT : H + R;
+          const tw = cut ? s * hw * (1 - CUT) : 0;
           o.face(
             [
               [l, p[0][1], p[0][2]],
-              [l, H + R + T, 0],
-              [l, H + R - 0.12, 0],
+              [l, ty + T, tw],
+              [l, ty - 0.12, tw],
               [l, p[0][1] - 0.22, p[0][2]],
             ],
             [e, 0, 0],
@@ -390,44 +483,89 @@ function build(o: Shell, h: House, rooms: boolean) {
     }
     if (!hip)
       o.box(
-        -hl - e0,
+        -hl - e0 + (c0 ? back : 0),
         H + R + T - 0.03,
         -0.13,
-        hl + e1,
+        hl + e1 - (c1 ? back : 0),
         H + R + T + 0.09,
         0.13,
         new THREE.Color(tile).multiplyScalar(0.85).getHex(),
       );
     // Chimneys.
     if (style === HOUSE || style === TOWNHOUSE || style === CIVIC) {
-      const n = hl > 7 ? 2 : 1;
+      const n = Math.min(5, hl > 7 ? Math.round(hl / 5) + 1 : 1);
       for (let i = 0; i < n; i++) {
-        const l =
-          (hash(h.seed, 11 + i) - 0.5) * hl * (n > 1 ? 0.7 : 1.1) + (n > 1 ? (i - 0.5) * hl : 0);
+        const l = (((i + 0.5 + (hash(h.seed, 11 + i) - 0.5) * 0.7) / n) * 2 - 1) * (hl - 0.8);
         const w = (hash(h.seed, 21 + i) - 0.5) * hw * 0.5;
-        if (hip && Math.abs(l) > hl - hw) continue;
+        if ((hip && Math.abs(l) > hl - hw) || (Math.abs(l) > hl - 3 && (c0 || c1))) continue;
+        const tall = 0.8 + hash(h.seed, 25 + i) * 0.7;
         const y = H + R * (1 - Math.abs(w) / hw);
         o.box(
           l - 0.42,
           y - 0.5,
           w - 0.3,
           l + 0.42,
-          H + R + 1.0,
+          H + R + tall,
           w + 0.3,
-          i ? 0x6f5a4c : 0x857a6c,
-          BLANK,
+          paint,
+          hash(h.seed, 27 + i) < 0.75 ? BRICK : BLANK,
         );
-        o.box(l - 0.5, H + R + 1.0, w - 0.38, l + 0.5, H + R + 1.12, w + 0.38, 0x6d6a64);
+        o.box(l - 0.5, H + R + tall, w - 0.38, l + 0.5, H + R + tall + 0.12, w + 0.38, 0x77736b);
+        for (const e of close ? [-0.2, 0.2] : [])
+          o.box(
+            l + e - 0.11,
+            H + R + tall + 0.12,
+            w - 0.11,
+            l + e + 0.11,
+            H + R + tall + 0.42,
+            w + 0.11,
+            0x7a4a35,
+          );
       }
     }
     // Dormers.
-    if ((style === HOUSE || style === TOWNHOUSE) && R > 2.6 && hash(h.seed, 5) < 0.45) {
+    const lit = (old || style === HOUSE) && R > 2.6;
+    const dormers = lit && hash(h.seed, 5) < (old ? 0.62 : 0.35);
+    if (close && lit && !dormers) {
+      // Roof windows, flat in the tiles.
+      const n = Math.max(1, Math.floor(hl / 2.6));
+      for (let i = 0; i < n; i++)
+        for (const s of [-1, 1]) {
+          if (hash(h.seed, 61 + i * 2 + s) < 0.55) continue;
+          const l = -hl + ((i + 0.5) * 2 * hl) / n;
+          if ((hip || c0 || c1) && Math.abs(l) > hl - hw) continue;
+          for (const [a, t0, t1, up, col] of [
+            [0.48, 0.3, 0.3 + 1.3 / slope, 0.06, 0x55585a],
+            [0.38, 0.3 + 0.1 / slope, 0.3 + 1.2 / slope, 0.075, 0x1f262b],
+          ]) {
+            const q = (x: number, t: number) => [
+              x,
+              H + R * t + T + up * nn.y,
+              s * (hw * (1 - t) + up * nn.z),
+            ];
+            o.face(
+              [q(l - a, t0), q(l + a, t0), q(l + a, t1), q(l - a, t1)],
+              [0, nn.y, s * nn.z],
+              col,
+              TRIM,
+              [
+                [0, 0],
+                [1, 0],
+                [1, 1],
+                [0, 1],
+              ],
+              1,
+            );
+          }
+        }
+    }
+    if (dormers) {
       const n = Math.max(1, Math.floor(hl / 4));
       for (let i = 0; i < n; i++)
         for (const s of [-1, 1]) {
           if (hash(h.seed, 31 + s) < 0.3) continue;
           const l = -hl + ((i + 0.5) * 2 * hl) / n;
-          if (hip && Math.abs(l) > hl - hw) continue;
+          if ((hip || c0 || c1) && Math.abs(l) > hl - hw) continue;
           const y0 = H + R * 0.2;
           const w0 = s * hw * 0.8;
           const y1 = y0 + 1.35;
@@ -506,6 +644,275 @@ function build(o: Shell, h: House, rooms: boolean) {
             2,
           );
         }
+    }
+  }
+  // Gables that stand up past the roof in steps, each under a capping of tiles.
+  const pale = new THREE.Color(paint).lerp(new THREE.Color(0xc2bba9), 0.6).getHex();
+  for (const s of [-1, 1]) {
+    if (!steps(s)) continue;
+    const n = R > 4 ? 4 : 3;
+    for (let i = 0; i < n; i++) {
+      const y0 = H + (R * i) / n - (i ? 0 : 0.3);
+      const y1 = H + (R * (i + 1)) / n + 0.45;
+      const w = hw * (1 - i / n) + 0.12;
+      const l0 = s * (hl - 0.28);
+      const l1 = s * (hl + 0.24);
+      const a = Math.min(l0, l1);
+      const b = Math.max(l0, l1);
+      for (const e of [-1, 1])
+        o.face(
+          [
+            [e < 0 ? a : b, y0, -w],
+            [e < 0 ? a : b, y0, w],
+            [e < 0 ? a : b, y1, w],
+            [e < 0 ? a : b, y1, -w],
+          ],
+          [e, 0, 0],
+          paint,
+          BLANK,
+          [
+            [hw - w, y0],
+            [hw + w, y0],
+            [hw + w, y1],
+            [hw - w, y1],
+          ],
+          1,
+        );
+      for (const e of [-1, 1])
+        o.face(
+          [
+            [a, y0, e * w],
+            [b, y0, e * w],
+            [b, y1, e * w],
+            [a, y1, e * w],
+          ],
+          [0, 0, e],
+          paint,
+          BLANK,
+          [
+            [0, y0],
+            [0.5, y0],
+            [0.5, y1],
+            [0, y1],
+          ],
+          1,
+        );
+      const next = i < n - 1 ? hw * (1 - (i + 1) / n) + 0.12 : 0;
+      if (next)
+        for (const e of [-1, 1])
+          o.box(
+            a - 0.08,
+            y1,
+            Math.min(e * next, e * (w + 0.08)),
+            b + 0.08,
+            y1 + 0.13,
+            Math.max(e * next, e * (w + 0.08)),
+            0x7a5141,
+          );
+      else o.box(a - 0.08, y1, -w - 0.08, b + 0.08, y1 + 0.13, w + 0.08, 0x7a5141);
+    }
+    // the window in the top
+    const y = H + 0.75;
+    const l = s * (hl + 0.24);
+    for (const [a, b, d, col] of [
+      [0.62, 0.16, 0.03, pale],
+      [0.45, 0, 0.05, 0x22282c],
+    ])
+      o.box(Math.min(l, l + s * d), y - b, -a, Math.max(l, l + s * d), y + 1.25 + b, a, col);
+  }
+  // The wall between two town houses comes up through the tiles.
+  if (!flat && old && h.ends & 2 && hash(h.seed, 13) < 0.55)
+    for (const s of [-1, 1]) {
+      const at = (l: number, w: number, y: number) => [l, H + y, s * w];
+      const up = 0.42;
+      const a = hl - 0.2;
+      const b = hl + 0.2;
+      const q = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      o.face(
+        [at(a, hw, up), at(b, hw, up), at(b, 0, R + up), at(a, 0, R + up)],
+        [0, hw, s * R],
+        0x7a5141,
+        TRIM,
+        q,
+        1,
+      );
+      for (const e of [-1, 1]) {
+        const l = e < 0 ? a : b;
+        o.face(
+          [at(l, hw, -0.1), at(l, hw, up), at(l, 0, R + up), at(l, 0, R - 0.1)],
+          [e, 0, 0],
+          paint,
+          BLANK,
+          q,
+          1,
+        );
+      }
+      o.face(
+        [at(a, hw, -0.1), at(b, hw, -0.1), at(b, hw, up), at(a, hw, up)],
+        [0, 0, s],
+        paint,
+        BLANK,
+        q,
+        1,
+      );
+    }
+  // Mouldings along the walls: a cornice under the eaves, a course over the ground floor.
+  const band = (y0: number, y1: number, out: number) => {
+    const a = -hl - (h.ends & 1 ? 0 : out);
+    const b = hl + (h.ends & 2 ? 0 : out);
+    for (const s of [-1, 1]) {
+      const w = s * (hw + out);
+      const v = s * hw;
+      const q = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      o.face(
+        [
+          [a, y0, w],
+          [b, y0, w],
+          [b, y1, w],
+          [a, y1, w],
+        ],
+        [0, 0, s],
+        pale,
+        TRIM,
+        q,
+        1,
+      );
+      o.face(
+        [
+          [a, y1, w],
+          [b, y1, w],
+          [b, y1, v],
+          [a, y1, v],
+        ],
+        [0, 1, 0],
+        pale,
+        TRIM,
+        q,
+        1,
+      );
+      o.face(
+        [
+          [a, y0, w],
+          [b, y0, w],
+          [b, y0, v],
+          [a, y0, v],
+        ],
+        [0, -1, 0],
+        pale,
+        TRIM,
+        q,
+        1,
+      );
+    }
+    for (const s of [-1, 1]) {
+      if (h.ends & (s < 0 ? 1 : 2)) continue;
+      const l = s < 0 ? a : b;
+      const w = hw + out;
+      const q = [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ];
+      o.face(
+        [
+          [l, y0, -w],
+          [l, y0, w],
+          [l, y1, w],
+          [l, y1, -w],
+        ],
+        [s, 0, 0],
+        pale,
+        TRIM,
+        q,
+        1,
+      );
+      o.face(
+        [
+          [l, y1, -w],
+          [l, y1, w],
+          [s * hl, y1, w],
+          [s * hl, y1, -w],
+        ],
+        [0, 1, 0],
+        pale,
+        TRIM,
+        q,
+        1,
+      );
+    }
+  };
+  if (old || style === CHURCH) band(H - 0.42, H - 0.08, 0.2);
+  if (old && h.floors > 1) band(h.floorH - 0.12, h.floorH + 0.1, 0.09);
+  // Rain pipes, and the step and little roof at the front door.
+  if (close && (old || style === HOUSE))
+    for (const s of [-1, 1]) {
+      const l = (hash(h.seed, 41 + s) < 0.5 ? -1 : 1) * (hl - 0.22);
+      const w = s * (hw + 0.1);
+      o.box(l - 0.055, 0, w - 0.055, l + 0.055, H - 0.1, w + 0.055, 0x5c5f5e);
+    }
+  if (close && (style === HOUSE || (old && hash(h.seed, 15) < 0.5))) {
+    const cols = Math.max(1, Math.floor((2 * hl) / pitchOf(style)));
+    const k = (coarse(h) * 53) % 1;
+    const u = ((Math.floor(k * cols) + 0.5) * 2 * hl) / cols;
+    const l = front > 0 ? u - hl : hl - u;
+    const w = front * hw;
+    const span = (a: number, b: number) => [
+      Math.min(w + front * a, w + front * b),
+      Math.max(w + front * a, w + front * b),
+    ];
+    const [s0, s1] = span(0, 0.9);
+    o.box(l - 0.85, -0.6, s0, l + 0.85, 0.06, s1, 0x7d7a72);
+    if (style === HOUSE && hash(h.seed, 17) < 0.6) {
+      const y = 2.42;
+      const q = [
+        [0, 0],
+        [1.9, 0],
+        [1.9, 1.1],
+        [0, 1.1],
+      ];
+      const o1 = w + front * 1.05;
+      o.face(
+        [
+          [l - 0.95, y, o1],
+          [l + 0.95, y, o1],
+          [l + 0.95, y + 0.5, w],
+          [l - 0.95, y + 0.5, w],
+        ],
+        [0, 1.05, 0.5 * front],
+        tile,
+        TILES,
+        q,
+        1.1,
+      );
+      o.face(
+        [
+          [l - 0.95, y, o1],
+          [l + 0.95, y, o1],
+          [l + 0.95, y - 0.12, o1],
+          [l - 0.95, y - 0.12, o1],
+        ],
+        [0, 0, front],
+        0x55504a,
+        TRIM,
+        q,
+        1,
+      );
+      for (const e of [-1, 1]) {
+        const x = l + e * 0.86;
+        const [a, b] = span(0.85, 0.97);
+        o.box(x - 0.06, 0, a, x + 0.06, y, b, 0x5a4636);
+      }
     }
   }
   if (style === CHURCH && hl > 9) {
@@ -630,7 +1037,13 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
     const fine = fbm(hv.mul(2.1)).toVar();
 
     // ---- plaster, tiles, trim
-    const bareWall = kind.equal(WALL).or(kind.equal(BLANK));
+    const windowed = kind.equal(WALL).or(kind.greaterThanEqual(FRONT));
+    const bareWall = windowed.or(kind.equal(BLANK));
+    // What sort of house: smart fronts have white mouldings, stone corners and a grooved base.
+    const pick = (k: number) => seed.mul(k).fract();
+    const smart = style.equal(TOWNHOUSE).or(style.equal(CIVIC));
+    const groove = smart.and(pick(23).lessThan(0.4));
+    const pale = mix(paint, vec3(0.53, 0.5, 0.43), 0.62).toVar();
     const brick = Fn(() => {
       const q = vec2(hv.x.div(0.3), hv.y.div(0.105));
       const r = q.y.floor();
@@ -645,23 +1058,46 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       return mix(color(0x8a8275), mix(b, color(0x6b5648), 0.25), mix(float(0.75), joint, near));
     })();
     If(bareWall, () => {
-      const aged = mix(vec3(paint.dot(vec3(0.3, 0.6, 0.1))), paint, 0.62).mul(0.9);
+      const aged = mix(vec3(paint.dot(vec3(0.3, 0.6, 0.1))), paint, 0.86).mul(0.92);
       c.assign(aged.mul(grime.mul(0.24).add(fine.mul(0.1)).add(1)));
+      const foot = smart.select(0.85, 0.5);
+      If(windowed, () => {
+        // The ground floor in courses of mock stone, corner stones, and a hard plinth.
+        const low = smoothstep(fh.add(0.02), fh.sub(0.02), wall.y).mul(groove.select(1, 0));
+        const line = smoothstep(0.05, 0.02, wall.y.div(0.42).fract().sub(0.5).abs());
+        c.assign(mix(c, mix(c, pale, 0.35).mul(line.mul(near).mul(0.35).oneMinus()), low));
+        const edge = wall.x.min(wall.z.sub(wall.x));
+        const stone = smoothstep(
+          0.02,
+          0.0,
+          edge.sub(wall.y.div(0.84).fract().step(0.5).mul(0.22).add(0.38)),
+        );
+        c.assign(mix(c, pale, stone.mul(smart.and(pick(41).lessThan(0.45)).select(0.8, 0))));
+        const base = smoothstep(foot.add(0.02), foot, wall.y);
+        const tint = mix(vec3(0.2, 0.19, 0.17), paint.mul(0.5), pick(19).step(0.5));
+        c.assign(
+          mix(c, tint.mul(fine.mul(0.2).add(1)), base.mul(style.equal(HALL).select(0.3, 0.85))),
+        );
+        c.mulAssign(smoothstep(0.05, 0.0, wall.y.sub(foot).abs()).mul(near).mul(0.25).oneMinus());
+      });
       // Rain runs down it, damp climbs up it, and plaster has let go low down.
       const run = fbm(vec2(hv.x.mul(1.9), hv.y.mul(0.16)).add(seed.mul(13)));
-      c.mulAssign(smoothstep(0.1, 0.9, run).mul(0.34).oneMinus());
+      c.mulAssign(smoothstep(0.1, 0.9, run).mul(0.24).oneMinus());
       const damp = smoothstep(1.7, 0.0, wall.y.add(grime.mul(1.4)).sub(0.4));
       c.assign(mix(c, c.mul(vec3(0.62, 0.62, 0.56)), damp.mul(0.8)));
       const gone = smoothstep(
-        0.52,
         0.6,
+        0.67,
         grime
           .add(smoothstep(2.6, 0.2, wall.y).mul(0.42))
           .add(fine.mul(0.14))
           .sub(seed.mul(0.35)),
       );
-      c.assign(mix(c, brick, gone.mul(kind.equal(WALL).select(0.9, 0.7))));
+      c.assign(mix(c, brick, gone.mul(windowed.select(0.9, 0.7))));
       rough.assign(0.93);
+    });
+    If(kind.equal(BRICK), () => {
+      c.assign(brick.mul(grime.mul(0.3).add(0.9)));
     });
     If(kind.equal(TILES), () => {
       // Courses of clay tiles, each a little different, moss where it stays wet.
@@ -672,15 +1108,19 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       const shade = smoothstep(0.0, 0.22, q.y.fract()).mul(0.42).add(0.58);
       const side = smoothstep(0.0, 0.1, x.fract()).mul(0.2).add(0.8);
       c.assign(paint.mul(tone.mul(0.34).add(0.82).mul(shade).mul(side).sub(1).mul(near).add(1)));
+      // Where the roof has been mended the tiles are newer, in straight-edged patches.
+      const patch = vec2(wall.x.div(2.4).floor(), wall.y.div(1.5).floor()).add(seed.mul(61));
+      const mended = patch.dot(vec2(41.3, 17.9)).sin().mul(43758.5).fract().step(0.95);
+      c.assign(mix(c, mix(c, vec3(0.3, 0.13, 0.07), 0.55), mended.mul(0.3)));
       c.mulAssign(grime.mul(0.22).add(0.98));
       c.assign(
         mix(
           c,
           color(0x4e5139),
-          smoothstep(0.25, 0.85, grime.add(fine.mul(0.4)).add(n.z.mul(-0.25))).mul(0.62),
+          smoothstep(0.25, 0.85, grime.add(fine.mul(0.4)).add(n.z.mul(-0.25))).mul(0.42),
         ),
       );
-      rough.assign(mix(float(0.62), float(0.9), smoothstep(-0.3, 0.5, fine)));
+      rough.assign(mix(float(0.76), float(0.9), smoothstep(-0.3, 0.5, fine)));
     });
     If(kind.equal(TRIM), () => {
       c.assign(paint.mul(grime.mul(0.16).add(fine.mul(0.1)).add(1)));
@@ -695,14 +1135,26 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
     });
 
     // ---- windows and doors
-    If(kind.equal(WALL), () => {
-      const isTown = style.equal(TOWNHOUSE).or(style.equal(CIVIC));
+    If(windowed, () => {
+      const isTown = smart;
+      const church = style.equal(CHURCH);
       const big = style.equal(HALL).or(style.equal(BARN));
       const pitch = isTown.select(
-        2.35,
-        style.equal(FLATS).select(2.9, big.select(4.6, style.equal(GARAGES).select(3, 3.1))),
+        pitchOf(TOWNHOUSE),
+        style
+          .equal(FLATS)
+          .select(
+            pitchOf(FLATS),
+            big.select(
+              pitchOf(HALL),
+              style
+                .equal(GARAGES)
+                .select(pitchOf(GARAGES), church.select(pitchOf(CHURCH), pitchOf(HOUSE))),
+            ),
+          ),
       );
-      const cols = wall.z.div(pitch).floor().max(1);
+      const top = kind.equal(GABLE).and(wall.y.greaterThan(floors.mul(fh)));
+      const cols = top.select(1, wall.z.div(pitch).floor().max(1)).toVar();
       const cw = wall.z.div(cols);
       const T = cross(vec3(0, 1, 0), n);
       const depth = float(0.17);
@@ -717,36 +1169,94 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       const rnd = id.dot(vec2(12.9898, 78.233)).sin().mul(43758.5453).fract().toVar();
       const rnd2 = id.dot(vec2(39.346, 11.135)).sin().mul(43758.5453).fract().toVar();
       const ground = fi.equal(0);
+      const face = kind.equal(FRONT);
       const door = ground
+        .and(face)
         .and(ci.equal(seed.mul(53).fract().mul(cols).floor()))
-        .or(style.equal(GARAGES));
-      const shop = ground.and(isTown).and(seed.mul(17).fract().greaterThan(0.45)).and(door.not());
+        .or(style.equal(GARAGES).and(face));
+      const shop = ground.and(isTown).and(face).and(pick(17).greaterThan(0.4)).and(door.not());
       const has = fi
         .greaterThanEqual(0)
-        .and(fi.lessThan(floors))
-        .and(rnd.greaterThan(big.select(0.45, 0.07)).or(door));
+        .and(fi.lessThan(floors).or(top))
+        .and(style.notEqual(GARAGES).or(face))
+        .and(
+          rnd
+            .greaterThan(big.select(0.45, church.select(-1, 0.07)))
+            .or(door)
+            .or(top),
+        );
       const hw = door
         .select(
           style.equal(GARAGES).select(1.2, big.select(1.5, 0.56)),
-          shop.select(cw.mul(0.36), big.select(1.1, style.equal(FLATS).select(0.78, 0.53))),
+          shop.select(
+            cw.mul(0.38),
+            big.select(
+              1.1,
+              style.equal(FLATS).select(0.8, church.select(0.75, top.select(0.45, 0.57))),
+            ),
+          ),
         )
         .toVar();
-      const y0 = door.select(-0.05, shop.select(0.45, big.select(1.9, 0.92))).toVar();
+      const y0 = door
+        .select(-0.05, shop.select(0.5, big.select(1.9, top.select(0.8, church.select(1.3, 0.9)))))
+        .toVar();
       const y1 = door
-        .select(big.select(3.0, 2.2), shop.select(2.55, big.select(3.1, isTown.select(2.55, 2.3))))
+        .select(
+          big.select(3.0, 2.2),
+          shop.select(
+            2.55,
+            big.select(3.1, top.select(1.95, church.select(4.3, isTown.select(2.6, 2.35)))),
+          ),
+        )
         .toVar();
       const e = fwidth(wall.x).add(fwidth(wall.y)).mul(0.5).add(0.004);
-      const inside = (a: F, b: F, m: number) =>
-        smoothstep(hw.add(m), hw.add(m).sub(e), a.abs())
+      // Church windows and some shops and doors in town are round at the top.
+      const arch = church
+        .or(ground.and(isTown).and(pick(31).lessThan(0.45)))
+        .select(1, 0)
+        .toVar();
+      const inside = (a: F, b: F, m: number) => {
+        const r = hw.add(m);
+        const k = a.div(r).abs().min(1);
+        const drop = k.mul(k).oneMinus().max(0).sqrt().oneMinus().mul(r).mul(arch);
+        return smoothstep(r, r.sub(e), a.abs())
           .mul(smoothstep(y0.sub(m), y0.sub(m).add(e), b))
-          .mul(smoothstep(y1.add(m), y1.add(m).sub(e), b));
+          .mul(smoothstep(y1.add(m), y1.add(m).sub(e), b.add(drop)));
+      };
       const on = has.select(1, 0);
       const hole = inside(x, y, 0).mul(on).toVar();
       // the raised surround and the stone sill, and rain marks below its ends
       const frameAround = inside(x, y, 0.15)
         .mul(on)
-        .mul(isTown.select(0.8, 0.3))
-        .mul(door.select(0.6, 1));
+        .mul(isTown.select(0.95, pick(11).greaterThan(0.45).select(0.85, 0.25)))
+        .mul(door.select(0.7, 1));
+      // Shutters folded back on cottages; a moulded hood over the windows of a smart front.
+      const wing = style
+        .equal(HOUSE)
+        .and(pick(13).lessThan(0.36))
+        .and(has)
+        .and(door.not())
+        .and(top.not())
+        .select(1, 0);
+      const across = x.abs().sub(hw).sub(0.3);
+      const shutter = smoothstep(0.27, 0.27 - 0.02, across.abs())
+        .mul(smoothstep(y0.sub(0.06), y0.sub(0.03), y))
+        .mul(smoothstep(y1.add(0.06), y1.add(0.03), y))
+        .mul(wing);
+      const slat = smoothstep(0.1, 0.5, y.div(0.075).fract())
+        .mul(0.45)
+        .add(0.6)
+        .mul(smoothstep(0.2, 0.22, across.abs()).mul(0.35).add(0.85));
+      const hood = isTown
+        .and(has)
+        .and(door.not())
+        .and(shop.not())
+        .and(pick(47).lessThan(0.6))
+        .select(1, 0);
+      const over = y.sub(y1);
+      const wide = smoothstep(hw.add(0.27), hw.add(0.25), x.abs()).mul(hood);
+      const ledge = wide.mul(smoothstep(0.2, 0.21, over)).mul(smoothstep(0.34, 0.33, over));
+      const under = wide.mul(smoothstep(0.02, 0.2, over)).mul(smoothstep(0.21, 0.2, over));
       const sill = smoothstep(hw.add(0.14), hw.add(0.1), x.abs())
         .mul(smoothstep(y0.sub(0.12), y0.sub(0.1), y))
         .mul(smoothstep(y0.add(0.01), y0, y))
@@ -759,8 +1269,12 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         .mul(door.select(0, 1));
       c.mulAssign(drip.mul(0.2).oneMinus());
       c.assign(
-        mix(c, mix(paint, vec3(0.5, 0.485, 0.45), 0.5).mul(grime.mul(0.1).add(1)), frameAround),
+        mix(c, mix(paint, vec3(0.56, 0.535, 0.47), 0.75).mul(grime.mul(0.1).add(1)), frameAround),
       );
+      c.mulAssign(under.mul(0.35).oneMinus());
+      c.assign(mix(c, vec3(0.55, 0.525, 0.46), ledge));
+      const green = mix(vec3(0.075, 0.12, 0.085), vec3(0.15, 0.085, 0.05), pick(43).step(0.5));
+      c.assign(mix(c, green.mul(mix(float(1), slat, near)), shutter));
       c.assign(mix(c, vec3(0.42, 0.41, 0.38), sill));
       // what is in the opening
       const gx = x.add(du).toVar();
@@ -871,6 +1385,29 @@ export interface Houses {
   breakable(h: House): boolean;
 }
 
+/** Which long side looks on the street: 1 or -1. */
+function streetSide(town: Town, h: House): number {
+  let best = 0;
+  let side = h.seed < 0.5 ? -1 : 1;
+  for (const e of [-1, 1]) {
+    let score = 0;
+    for (const a of [-0.6, 0, 0.6])
+      for (let d = 2; d < 26; d += 3) {
+        const l = a * h.hl;
+        const w = e * (h.hw + d);
+        if (town.kind(h.x + l * h.c - w * h.s, h.z + l * h.s + w * h.c) === LAND.street) {
+          score += 30 - d;
+          break;
+        }
+      }
+    if (score > best) {
+      best = score;
+      side = e;
+    }
+  }
+  return side;
+}
+
 export function houses(town: Town): Houses {
   const group = new THREE.Group();
   const whole = new THREE.MeshStandardNodeMaterial();
@@ -902,7 +1439,7 @@ export function houses(town: Town): Houses {
     let s = tiles.get(key);
     if (!s) tiles.set(key, (s = new Shell(h)));
     s.row = r ?? 0;
-    build(s, h, r !== undefined);
+    build(s, h, r !== undefined, streetSide(town, h));
   }
   for (const [key, s] of tiles) {
     const mesh = new THREE.Mesh(s.geometry(), key[0] === 'w' ? whole : broken);
