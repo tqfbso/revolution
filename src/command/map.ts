@@ -1,15 +1,15 @@
 // The staff map: where every battle starts, and where you go back to when you need to think. It
 // is drawn from the survey like a printed sheet, with the plan marked on it in grease pencil.
-import type { Battle, Company, Order, Task } from './battle';
-import { HEAD, SOUTH, SQUARE } from './battle';
-import { BARN, CHURCH, HALL, LAND, SHED, WATER, type Town } from './town';
+import type { Company, Play } from './play';
+import { places } from './play';
 import { NAMES } from './radio';
+import { BARN, CHURCH, HALL, LAND, SHED, WATER, type Town } from './town';
 
 const PAPER = '#e4dfd0';
 const BLUE = '#23507f';
 const RED = '#a3352b';
 /** what the sheet shows, in metres */
-const VIEW = { x: 0, z: -34, h: 690 };
+const VIEW = { x: 0, z: 56, h: 1330 };
 
 export interface Sheet {
   el: HTMLElement;
@@ -18,6 +18,8 @@ export interface Sheet {
   show(on: boolean): void;
   readonly shown: boolean;
   at(e: MouseEvent): { x: number; z: number };
+  /** our company whose symbol is under the pointer, or -1 */
+  hit(e: MouseEvent): number;
   sheet: HTMLCanvasElement;
 }
 
@@ -42,7 +44,7 @@ function pencil(g: CanvasRenderingContext2D, pts: [number, number][], seed: numb
   g.stroke();
 }
 
-export function map(town: Town, battle: () => Battle, state: { pick: Company | null }): Sheet {
+export function map(town: Town, battle: () => Play, state: { slot: number }): Sheet {
   const el = document.createElement('div');
   el.className = 'map';
   const base = document.createElement('canvas');
@@ -52,7 +54,9 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
   let H = 0;
   let k = 1;
   let shown = true;
-  const X = (x: number) => W / 2 + (x - VIEW.x) * k;
+  /** pixels the sheet lies to the right, so that the order slip does not cover our left */
+  let shift = 0;
+  const X = (x: number) => W / 2 + shift + (x - VIEW.x) * k;
   const Z = (z: number) => H / 2 + (z - VIEW.z) * k;
 
   const draw = () => {
@@ -60,6 +64,7 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     W = innerWidth;
     H = innerHeight;
     k = H / VIEW.h;
+    shift = Math.max(0, 400 - (W / 2 - 480 * k));
     for (const c of [base, over]) {
       c.width = W * dpr;
       c.height = H * dpr;
@@ -100,7 +105,10 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     const hs = new Float32Array(nx * nz);
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++)
-        hs[j * nx + i] = town.ground(VIEW.x + (i * q - W / 2) / k, VIEW.z + (j * q - H / 2) / k);
+        hs[j * nx + i] = town.ground(
+          VIEW.x + (i * q - W / 2 - shift) / k,
+          VIEW.z + (j * q - H / 2) / k,
+        );
     g.fillStyle = '#a9c2cc';
     for (let j = 0; j < nz - 1; j++)
       for (let i = 0; i < nx - 1; i++)
@@ -128,16 +136,16 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     g.strokeStyle = '#5b8494';
     g.lineWidth = 1.1;
     contour(WATER);
-    for (let l = 2; l < 140; l += 2) {
-      g.strokeStyle = l % 10 ? 'rgba(160,116,72,0.42)' : 'rgba(150,100,56,0.75)';
-      g.lineWidth = l % 10 ? 0.7 : 1.2;
+    for (let l = 5; l < 140; l += 5) {
+      g.strokeStyle = l % 25 ? 'rgba(160,116,72,0.42)' : 'rgba(150,100,56,0.75)';
+      g.lineWidth = l % 25 ? 0.7 : 1.2;
       contour(l);
     }
     // Roads: a dark casing, then the fill.
     const roads = [...f.roads].sort((a, b) => b[0] - a[0]);
     for (const pass of [0, 1])
       for (const r of roads) {
-        const wide = r[0] < 2 ? 7.5 : r[0] < 4 ? 5 : 2;
+        const wide = r[0] < 2 ? 5.6 : r[0] < 4 ? 3.4 : 2;
         if (r[0] >= 4) {
           if (pass) continue;
           g.setLineDash([4, 3]);
@@ -146,7 +154,7 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
         } else {
           g.setLineDash([]);
           g.strokeStyle = pass ? (r[0] < 2 ? '#e3b98a' : '#f4f0e4') : '#6d665a';
-          g.lineWidth = wide * Math.max(1, k * 0.8) + (pass ? 0 : 1.7);
+          g.lineWidth = wide * Math.max(0.8, k * 0.9) + (pass ? 0 : 1.5);
         }
         trace(town.line(r, 2), false);
         g.stroke();
@@ -229,11 +237,21 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
       g.fillText(t, 0, 0);
       g.restore();
     };
-    name('Velna', -120, 0, 24, '#3f6f82', -0.42, 9);
-    name('BRODNA', SQUARE.x - 6, SQUARE.z - 62, 25, '#2d2a25', 0, 8);
-    name('town square', SQUARE.x, SQUARE.z - 6, 12, '#2d2a25', 0, 0.5);
-    name('main bridge', 66, 40, 13, '#2d2a25', 0, 0.5);
-    name('old bridge', -330, -168, 13, '#2d2a25', 0, 0.5);
+    name('Velna', -170, -34, 21, '#3f6f82', -0.42, 8);
+    name('BRODNA', -70, -330, 24, '#2d2a25', 0, 8);
+    name('main bridge', 40, 62, 12, '#2d2a25', 0, 0.5);
+    for (const [key, text, dy] of [
+      ['south', 'south bank', 84],
+      ['west', 'west bank', 84],
+      ['old', 'old bridge', -70],
+      ['square', 'town square', -74],
+      ['cross', 'bridgehead', 74],
+      ['junction', 'crossroads', -66],
+      ['station', 'station', -80],
+    ] as const) {
+      const p = places.find((q) => q.key === key)!;
+      name(text, p.x, p.z + dy, 14, '#2d2a25', 0, 0.5);
+    }
     // Folds and wear.
     for (const x of [W / 4, W / 2, (3 * W) / 4]) {
       const s = g.createLinearGradient(x - 14, 0, x + 14, 0);
@@ -257,7 +275,7 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     x: number,
     y: number,
     side: number,
-    kind: 'inf' | 'mech' | 'tank' | 'mortar',
+    kind: Company['kind'],
     label: string,
     on: boolean,
     strong = 1,
@@ -278,15 +296,17 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     g.lineWidth = 1.8;
     g.beginPath();
     const r = side ? 9 : 1;
-    if (kind === 'inf' || kind === 'mech') {
+    if (kind !== 'tank' && kind !== 'supply') {
       const [p, q] = side ? [r, r] : [w, h];
       g.moveTo(-p, -q);
       g.lineTo(p, q);
-      g.moveTo(-p, q);
-      g.lineTo(p, -q);
+      if (kind !== 'scout') {
+        g.moveTo(-p, q);
+        g.lineTo(p, -q);
+      }
     }
     g.stroke();
-    if (kind !== 'inf') {
+    if (kind === 'mech' || kind === 'tank') {
       g.beginPath();
       g.ellipse(0, 0, 11, 6, 0, 0, 7);
       g.stroke();
@@ -294,6 +314,9 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     g.fillStyle = col;
     g.font = '700 12px "Helvetica Neue", Arial, sans-serif';
     g.textAlign = 'left';
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(228,223,208,0.9)';
+    g.strokeText(label, side ? 20 : w + 5, 4);
     g.fillText(label, side ? 20 : w + 5, 4);
     if (!side) {
       g.fillStyle = 'rgba(35,80,127,0.25)';
@@ -304,34 +327,11 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     g.restore();
   };
 
-  const middle = (co: Company): [number, number] => {
-    const b = battle();
-    let x = 0;
-    let z = 0;
-    let n = 0;
-    for (const m of b.men)
-      if (m.squad.company === co && !m.down) [x, z, n] = [x + m.x, z + m.z, n + 1];
-    if (!n)
-      for (const c of b.cars)
-        if (c.company === co && !c.dead && c.kind !== 'lorry')
-          [x, z, n] = [x + c.x, z + c.z, n + 1];
-    return n ? [x / n, z / n] : [0, 0];
-  };
-
-  const arrow = (g: CanvasRenderingContext2D, from: [number, number], o: Order, seed: number) => {
-    const a: [number, number] = [X(from[0]), Z(from[1])];
-    const b: [number, number] = [X(o.x), Z(o.z)];
-    const pts: [number, number][] = [a];
-    // Over the bridge, not through the river.
-    if (from[1] > 20 && o.z < -20) {
-      const west =
-        Math.hypot(from[0] + 287, from[1] + 100) + Math.hypot(o.x + 287, o.z + 220) <
-        Math.hypot(from[0] - SOUTH.x, from[1] - SOUTH.z) +
-          Math.hypot(o.x - HEAD.x, o.z - HEAD.z) +
-          60;
-      if (west) pts.push([X(-274), Z(-96)], [X(-300), Z(-224)]);
-      else pts.push([X(SOUTH.x), Z(SOUTH.z)], [X(HEAD.x), Z(HEAD.z)]);
-    }
+  const arrow = (g: CanvasRenderingContext2D, p_: Play, co: Company, seed: number) => {
+    const o = co.order;
+    const pts = p_.path(co).map(([x, z]): [number, number] => [X(x), Z(z)]);
+    const a = pts[0];
+    const b = pts.pop()!;
     pts.push(b);
     g.strokeStyle = g.fillStyle = 'rgba(28,66,120,0.86)';
     g.lineWidth = o.task === 'support' ? 3 : 4.4;
@@ -348,10 +348,8 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
           seed + s,
         );
     } else if (o.task === 'support') {
-      const n = [-Math.sin(an), Math.cos(an)];
-      const up = Math.atan2(Z(SQUARE.z) - b[1], X(SQUARE.x) - b[0]);
-      n[0] = -Math.sin(up);
-      n[1] = Math.cos(up);
+      const up = Math.PI / 2 - (co.face / 65536) * 2 * Math.PI;
+      const n = [-Math.sin(up), Math.cos(up)];
       pencil(
         g,
         [
@@ -374,14 +372,34 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
     }
   };
 
+  interface Piece {
+    x: number;
+    y: number;
+    side: number;
+    kind: Company['kind'];
+    label: string;
+    on: boolean;
+    strong: number;
+    slot: number;
+  }
+  const pieces: Piece[] = [];
+  const theirs = (x: number, z: number, kind: Company['kind']) =>
+    pieces.push({ x: X(x), y: Z(z), side: 1, kind, label: '', on: false, strong: 1, slot: -1 });
+
   const self: Sheet = {
     el,
+    hit(e) {
+      const on = pieces.filter(
+        (q) => q.slot >= 0 && Math.abs(q.x - e.clientX) < 22 && Math.abs(q.y - e.clientY) < 18,
+      );
+      return on.length ? on[on.length - 1].slot : -1;
+    },
     sheet: over,
     get shown() {
       return shown;
     },
     at(e) {
-      return { x: VIEW.x + (e.clientX - W / 2) / k, z: VIEW.z + (e.clientY - H / 2) / k };
+      return { x: VIEW.x + (e.clientX - W / 2 - shift) / k, z: VIEW.z + (e.clientY - H / 2) / k };
     },
     show(on) {
       shown = on;
@@ -389,61 +407,94 @@ export function map(town: Town, battle: () => Battle, state: { pick: Company | n
       if (on) self.mark();
     },
     mark() {
-      const b = battle();
+      const p = battle();
+      const b = p.battle;
       const g = over.getContext('2d')!;
       const dpr = over.width / W;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, W, H);
       g.lineCap = g.lineJoin = 'round';
-      // The objective, ringed in red pencil.
-      g.strokeStyle = 'rgba(170,45,35,0.85)';
-      g.lineWidth = 3;
-      const ring: [number, number][] = [];
-      for (let i = 0; i <= 26; i++) {
-        const a = (i / 25) * 6.283;
-        ring.push([X(SQUARE.x) + Math.cos(a) * 60 * k, Z(SQUARE.z) + Math.sin(a) * 48 * k]);
-      }
-      pencil(g, ring, 3);
-      (['A', 'B', 'C'] as Company[]).forEach((co, i) => {
-        const o = b.orders.get(co);
-        if (o && o.task !== 'hold') arrow(g, middle(co), o, i * 5 + 1);
+      // The places, ringed in the colour of whoever has them.
+      places.forEach((q, n) => {
+        const side = p.game.holds[n].side;
+        const main = q.key === 'square' || q.key === 'cross';
+        g.strokeStyle = side ? 'rgba(170,45,35,0.85)' : 'rgba(28,66,120,0.9)';
+        g.fillStyle = side ? 'rgba(170,45,35,0.07)' : 'rgba(28,66,120,0.12)';
+        g.lineWidth = main ? 3.6 : 2.2;
+        const ring: [number, number][] = [];
+        for (let i = 0; i <= 26; i++) {
+          const a = (i / 25) * 6.283;
+          ring.push([X(q.x) + Math.cos(a) * q.r * k, Z(q.z) + Math.sin(a) * q.r * 0.86 * k]);
+        }
+        pencil(g, ring, 3 + n);
+        g.fill();
       });
-      // Theirs: what is known, or before the start, what the scouts think.
-      const before = b.now < 0.02;
-      for (const q of b.squads) {
-        if (q.side !== 1 || q.broken) continue;
-        const up = q.men.filter((m) => !m.down);
-        if (!up.length) continue;
-        if (!before && !up.some((m) => b.now - m.seen < 25)) continue;
-        if (before && q.id % 2) continue;
-        symbol(g, X(up[0].x), Z(up[0].z), 1, 'inf', before ? '?' : '', false);
+      const mine = p.mine();
+      mine.forEach((co, i) => {
+        if (p.ready(co) && co.order.task !== 'hold') arrow(g, p, co, i * 5 + 1);
+      });
+      pieces.length = 0;
+      // Theirs: a company where men of it have been seen, or before the start where the scouts
+      // think there is one.
+      for (const co of b.companies) {
+        if (!co.side || co.kind === 'supply' || co.gone || co.spent) continue;
+        if (!b.live) {
+          if (co.kind === 'tank' || co.slot === 4) continue;
+          const m = p.middle(co.id);
+          theirs(m.x, m.z, 'foot');
+          continue;
+        }
+        let [x, z, n] = [0, 0, 0];
+        for (const m of [...b.men, ...b.cars])
+          if (m.co === co.id && b.alive(m) && p.since(m.seen) < 40)
+            [x, z, n] = [x + m.x / 1000, z + m.z / 1000, n + 1];
+        if (n) theirs(x / n, z / n, co.kind);
       }
-      for (const c of b.cars)
-        if (c.side === 1 && !c.dead && b.now - c.seen < 20)
-          symbol(g, X(c.x), Z(c.z), 1, 'tank', '', false);
-      for (const co of ['C', 'B', 'A'] as Company[]) {
-        const [x, z] = middle(co);
-        const s = strength(b, co);
-        if (s > 0)
-          symbol(g, X(x), Z(z), 0, co === 'C' ? 'tank' : 'mech', NAMES[co], state.pick === co, s);
+      // Our lorries on the road.
+      for (const v of p.game.convoys) {
+        const co = b.companies[v.co];
+        if (co.side || co.gone) continue;
+        const m = p.middle(v.co);
+        if (!m.n) continue;
+        g.fillStyle = BLUE;
+        g.strokeStyle = '#f4f0e4';
+        g.lineWidth = 1.5;
+        g.fillRect(X(m.x) - 7, Z(m.z) - 4, 14, 8);
+        g.strokeRect(X(m.x) - 7, Z(m.z) - 4, 14, 8);
       }
+      for (let i = mine.length - 1; i >= 0; i--) {
+        const co = mine[i];
+        if (!p.ready(co)) continue;
+        const m = p.middle(co.id);
+        const who = NAMES[p.who(co.id)];
+        if (m.n)
+          pieces.push({
+            x: X(m.x),
+            y: Z(m.z),
+            side: 0,
+            kind: co.kind,
+            label: who,
+            on: state.slot === i,
+            strong: p.strength(co),
+            slot: i,
+          });
+      }
+      // Companies that stand together are put side by side, so that each can be read and clicked.
+      for (let r = 0; r < 12; r++)
+        for (let i = 0; i < pieces.length; i++)
+          for (let j = 0; j < i; j++) {
+            const [a, c] = [pieces[i], pieces[j]];
+            const [dx, dy] = [a.x - c.x, a.y - c.y];
+            const [ox, oy] = [44 - Math.abs(dx), 38 - Math.abs(dy)];
+            if (ox <= 0 || oy <= 0) continue;
+            const s = (dy < 0 ? -oy : oy) / 2;
+            a.y += s;
+            c.y -= s;
+          }
+      for (const m of pieces) symbol(g, m.x, m.y, m.side, m.kind, m.label, m.on, m.strong);
     },
   };
   addEventListener('resize', draw);
   draw();
   return self;
 }
-
-export function strength(b: Battle, co: Company): number {
-  const men = b.men.filter((m) => m.squad.company === co);
-  const cars = b.cars.filter((c) => c.company === co && c.kind !== 'lorry');
-  const total = men.length + cars.length * 6;
-  const left = men.filter((m) => !m.down).length + cars.filter((c) => !c.dead).length * 6;
-  return total ? left / total : 0;
-}
-export const TASKS: [Task, string][] = [
-  ['attack', 'Attack'],
-  ['support', 'Cover from'],
-  ['hold', 'Hold here'],
-  ['back', 'Fall back to'],
-];

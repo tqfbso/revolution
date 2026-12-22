@@ -98,3 +98,22 @@ two rifle companies, a tank company and mortars take a bridge into the town.
   into `src/sim` and this file goes.
 - The player orders companies, not squads: attack, cover, hold, fall back, and mortar missions.
   Commanders report over the radio, recorded one take a line.
+
+## 009 The company battle has a simulation of its own, in whole numbers
+
+`src/sim/company/` replaces the floating scene battle of decision 008 and follows the same rules as
+the other simulations: millimetres, 1/65536 turns, 20 ticks a second, chances out of 10000, a seeded
+generator, orders by tick. It shares nothing with the block fight or the element battle, because it
+plans for a company, not a man: the player gives six companies a task and a place.
+
+- The ground is baked (`tools/command/`, `public/models/command/field.bin`): 2 m cells with what it
+  costs to walk or drive there, cover, height and which house stands on it.
+- Ways are worked out backwards from the goal, once for a whole company, in a counted number of
+  cells a tick. A tick has the same cost on every machine and no order stops the game.
+- Supply is the economy: lorries drive the road to the company that needs them most. Lorries that
+  burn are not replaced at once. Replacements and reserves are finite, so a battle ends.
+- It is won by holding five of seven places, square and bridgehead among them, for three minutes,
+  within 45 minutes. Without the limit two careful sides never finish.
+- Vehicles hit hard back out behind smoke and are mended out of sight or by the lorries. In the
+  first version half the carriers burned in ninety seconds; Fabio wants long fights.
+- `src/command/play.ts` is the only door between the rules and the picture.

@@ -1,7 +1,7 @@
 // The sound of a battle heard from above it: every shot placed, late and dull with distance; the
 // guns with a weight of their own; engines; and the radio net, which is always in your ear.
 import type * as THREE from 'three/webgpu';
-import { LINES } from './radio';
+import { SPOKEN } from './radio';
 import { build, mixer, type Mixer, type Name } from '../client/audio';
 
 /** What each sound is made from, in public/audio. The built sound stands in until it loads. */
@@ -166,7 +166,7 @@ export function sound(): Sound {
       void load(file)
         .then((b) => bank.set(n, [b]))
         .catch(() => {});
-    for (const key of Object.keys(LINES))
+    for (const key of Object.keys(SPOKEN))
       void load(`command/${key.replaceAll(':', '_')}`)
         .then((b) => voices.set(key, b))
         .catch(() => {});

@@ -44,9 +44,9 @@ import {
 type F = THREE.Node<'float'>;
 
 /** Houses this close to the middle of the fight can be broken. */
-const BREAK = 330;
-const BX = 60;
-const BZ = -170;
+const BREAK = 420;
+const BX = -40;
+const BZ = -190;
 const HOLES = 7;
 
 const PLASTER: Record<number, number[]> = {

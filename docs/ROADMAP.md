@@ -9,11 +9,14 @@ milestone is in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md); the rules for rend
 
 ## Now (22 December 2026): companies on a real town
 
-Fabio asked for a true version 2 and chose to command companies on Heartland's map. The first step
-is one playable scene, the bridge at Brodna, at `/v2/command/` (`src/command/`, decision 008). It
-waits for his verdict on whether it looks, sounds and feels like a new game. If it does, the proof
-battle follows: six companies a side, full rules in `src/sim`, supply lines instead of base
-building. The squad battle below is neither cancelled nor resumed.
+Fabio asked for a true version 2 and chose to command companies on Heartland's map. The first
+scene, the bridge at Brodna, he accepted as the base ("this is it"). It is now the full battle, at
+`/v2/command/`: six companies a side, an enemy commander, supply by road, reserves (decision 009,
+`src/sim/company/` for the rules, `src/command/` for the picture).
+
+In his order: no lag on his Mac, houses at least as good as Heartland's, then how soldiers and
+tanks move. Then he plays the full battle. A force that carries over between battles, and co-op,
+wait until he has. The squad battle below is neither cancelled nor resumed.
 
 ## The reset (15 December 2026): Axis of Advance, battle first
 

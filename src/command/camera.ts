@@ -87,8 +87,8 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
         goal.x += (r * c - f * s) * v;
         goal.z += (-r * s - f * c) * v;
       }
-      goal.x = Math.max(-440, Math.min(440, goal.x));
-      goal.z = Math.max(-440, Math.min(400, goal.z));
+      goal.x = Math.max(-560, Math.min(500, goal.x));
+      goal.z = Math.max(-640, Math.min(600, goal.z));
       const k = 1 - Math.exp(-dt * 7);
       now.x += (goal.x - now.x) * k;
       now.z += (goal.z - now.z) * k;

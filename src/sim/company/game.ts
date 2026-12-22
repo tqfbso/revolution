@@ -149,6 +149,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
       }
       for (const c of left) {
         to.ammo = Math.min(MOST, to.ammo + 34000);
+        b.mend(v.to, 20);
         spare[side] -= b.fill(v.to, Math.min(6, spare[side]), c.x, c.z);
       }
       b.say(side, v.to, 'supplied', s(30));
