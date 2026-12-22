@@ -1,5 +1,9 @@
 # Revolution II: vision
 
+> Superseded on 14 December 2026. Revolution II is now a separate squad-scale game on the branch
+> `v2`, with its own plan. What was built from this one is part of Revolution on `main`. Kept as
+> a record: don't plan work from it.
+
 Decided by Fabio on 12 December 2026: Revolution II is built on the Revolution I engine, by
 one builder, through pull requests. A separate from-scratch engine ("Vesper Square") was
 tried on the branch `revolution-ii/block` and dropped; the audit is in the project files

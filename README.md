@@ -1,8 +1,9 @@
-# Revolution II
+# Revolution
 
-Revolution II is built on the Revolution I engine. It adds **City of Ash**, a
-three-operation solo campaign, and is growing better demolition, graphics and performance.
-See the [vision](docs/v2/VISION.md) and the [milestones](docs/v2/PLAN.md).
+A real-time strategy game for the browser: large battles over cities, against the computer
+or with friends. It includes **City of Ash**, a three-operation solo campaign. The same code
+built with `HEARTLAND=1` is Revolution: Heartland, a larger battle on a real place.
+Revolution II, a separate squad-scale game, is on the branch `v2`.
 Run `npm ci` and `npm run dev` to play. For static hosting, run
 `npm run build` and serve the contents of `dist/` over HTTP.
 
@@ -44,7 +45,7 @@ headquarters, six trucks and a patrol; the enemy base stays unknown until you sc
 that names a battle skips the menu. URL options: `?ai=recruit`, `?ai=normal`, `?ai=hard` or `?ai=off` (the default is
 easy), `?demo=1` to watch the AI play both sides, `?speed=4` to run the game faster,
 `?seed=7` a different map, `?scenario=assault` the old attack on a held town (`clash` and
-`roam` are stress tests, sized with `?units=6000`), `?map=river` the old river map (the skirmish defaults to the ridge map), `?quality=low` (or `high`) graphics detail, `?shadows=0` no shadows, `?lod=0.5` drop
+`roam` are stress tests, sized with `?units=6000`), `?map=river` or `?map=ridge` the older maps (the skirmish defaults to the city), `?quality=low` (or `high`) graphics detail, `?shadows=0` no shadows, `?lod=0.5` drop
 detail sooner (or `2` to keep it longer), `?renderer=webgl` force the WebGL2 fallback.
 
 ## Controls
