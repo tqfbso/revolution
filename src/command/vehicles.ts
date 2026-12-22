@@ -157,7 +157,7 @@ export async function machineView(): Promise<MachineView> {
         [far, gf, null],
       ] as const) {
         const geo = pack([...geos.values()][0], ['_part', '_rm', '_run']);
-        const c = new Crowd(geo, look(make, geo, map, n), 12, 4);
+        const c = new Crowd(geo, look(make, geo, map, n), 30, 4);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
         set.set(make, c);
         group.add(c.mesh);

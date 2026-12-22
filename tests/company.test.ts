@@ -59,7 +59,7 @@ describe('the company battle', () => {
     play(4, 20);
     expect(play(3, 150).g.hash()).toBe(a.g.hash());
     // Moves whenever the rules do: change it with them, and say so in the pull request.
-    expect(a.g.hash()).toBe(455937535);
+    expect(a.g.hash()).toBe(1919321869);
   });
 
   it('keeps whole numbers only', { timeout: 60000 }, () => {
@@ -77,6 +77,26 @@ describe('the company battle', () => {
     expect(said).toContain('1:supplied');
     expect(g.count(0)).toBeLessThan(g.sent[0]);
     expect(g.count(1)).toBeLessThan(g.sent[1]);
+  });
+
+  it('a vehicle half shot to pieces backs out of it, and is mended', { timeout: 60000 }, () => {
+    const g = game(field, 1, { ai: [] });
+    g.start();
+    const c = g.battle.cars.find((o) => o.co === 2)!;
+    g.give({ k: 'order', side: 0, co: 2, task: 'hold', x: 0, z: 0 });
+    c.hurt = true;
+    c.hp = 170;
+    c.back = 10 * TPS;
+    const [x, z] = [c.x, c.z];
+    let slow = 0;
+    for (let i = 0; i < 9 * TPS; i++) {
+      g.step();
+      slow = Math.min(slow, c.speed);
+    }
+    expect(slow).toBeLessThan(-1000);
+    expect(Math.hypot(c.x - x, c.z - z)).toBeGreaterThan(8 * M);
+    for (let i = 0; i < 40 * TPS; i++) g.step();
+    expect(c.hurt).toBe(false);
   });
 
   it('a lost convoy leaves its company without', { timeout: 60000 }, () => {

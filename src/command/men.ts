@@ -161,7 +161,7 @@ export async function menView(): Promise<MenView> {
   geos.forEach((g, i) => {
     const geo = g.get(names[i]) ?? [...g.values()][0];
     pack(geo, ['_part', '_bones']);
-    const c = new Crowd(geo, look(i % 2, i < 2), i < 2 ? 90 : 260, 3);
+    const c = new Crowd(geo, look(i % 2, i < 2), i < 2 ? 90 : 420, 3);
     const rm = geo.getAttribute('_rm');
     c.mesh.geometry.setAttribute('_rm', rm);
     c.mesh.castShadow = c.mesh.receiveShadow = true;

@@ -1,10 +1,16 @@
-// The paper on the commander's table: the order sheet, the company strip, the radio log, and the
-// tags that say who is who on the ground.
-import type { Battle, Company, Task } from './battle';
-import { strength, TASKS } from './map';
-import { LINES, NAMES, type Who } from './radio';
+// The paper on the commander's table: the order sheet, a card for each company, the radio log,
+// the slip that says how the battle stands, and what comes at the end.
+import type { Company, Play, Task, Who } from './play';
+import { line, NAMES, PLACE } from './radio';
 
-export type Pick = { kind: 'co'; co: Company; task: Task } | { kind: 'he' | 'smoke' } | null;
+export type Pick = { kind: 'co'; slot: number; task: Task } | { kind: 'he' | 'smoke' } | null;
+
+export const TASKS: [Task, string][] = [
+  ['attack', 'Attack'],
+  ['support', 'Cover from'],
+  ['hold', 'Hold here'],
+  ['back', 'Fall back to'],
+];
 
 const el = (tag: string, cls = '', html = ''): HTMLElement => {
   const e = document.createElement(tag);
@@ -12,28 +18,33 @@ const el = (tag: string, cls = '', html = ''): HTMLElement => {
   e.innerHTML = html;
   return e;
 };
+const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export interface Ui {
   pick: Pick;
-  company: Company | null;
-  choose(co: Company | null): void;
+  /** the place among the six of the company picked, or -1 */
+  slot: number;
+  choose(slot: number): void;
   arm(p: Pick): void;
-  refresh(b: Battle): void;
-  say(who: Who, key: string, seconds: string): string;
-  end(b: Battle): void;
+  refresh(p: Play): void;
+  say(who: Who, key: string, clock: string): string;
+  end(p: Play): void;
   started(): void;
   orders: HTMLElement;
   onStart: () => void;
-  onHold: (co: Company) => void;
+  onHold: (slot: number) => void;
+  /** a card pressed twice: go and look */
+  onFind: (slot: number) => void;
 }
 
 export function ui(): Ui {
   const orders = el('div', 'slip');
   orders.id = 'orders';
-  orders.innerHTML = `<h1>The bridge at Brodna</h1><div class="when">26 November, 07:40. Two degrees, mist on the river.</div>
-    <p>They hold the old town with about eighty men and some armour behind it. Everything we send north has to cross this river, and there are two bridges.</p>
-    <p>A plan is drawn. <b>Alder</b> goes over the main bridge behind smoke. <b>Birch</b> covers from the bank. <b>Anvil</b>'s tanks shoot them in, then follow.</p>
-    <p>Change it if you like: click a company, pick a task, click the map.</p>`;
+  orders.innerHTML = `<h1>Brodna</h1><div class="when">26 November, 07:40. Two degrees, mist on the river.</div>
+    <p>They hold the town with five companies and armour. Everything we send north has to cross this river, and there are two bridges.</p>
+    <p><b>Take five of the seven ringed places, the square and the bridgehead among them, and hold them for three minutes.</b> You have until 08:25.</p>
+    <p>Lorries come up the road to whoever is lowest. Lose the road and that company goes without. When a company is spent, one of two in reserve sets out.</p>
+    <p>A plan is drawn. To change it click a company, pick a task, click the map.</p>`;
   const go = el('button', 'go', 'Loading the ground') as HTMLButtonElement;
   go.disabled = true;
   orders.append(
@@ -41,7 +52,7 @@ export function ui(): Ui {
     el(
       'p',
       'keys',
-      'In the battle: W A S D move, Q E turn, wheel zooms. M brings back this map. N turns sound off.',
+      'In the battle: W A S D move, Q E turn, wheel zooms. F1 to F6 pick a company, twice to go there. M brings back this map. N turns sound off.',
     ),
     el('p', 'keys', 'Map data © OpenStreetMap contributors'),
   );
@@ -49,104 +60,116 @@ export function ui(): Ui {
   strip.id = 'strip';
   const log = el('div');
   log.id = 'radio';
-  document.body.append(orders, strip, log);
+  const state = el('div', 'slip');
+  state.id = 'state';
+  document.body.append(orders, strip, log, state);
   go.onclick = () => self.onStart();
 
-  const cards = new Map<string, HTMLElement>();
-  const what: Record<Company, string> = {
-    A: '6 squads, 4 carriers',
-    B: '6 squads, 4 carriers',
-    C: '5 tanks',
-  };
-  for (const co of ['A', 'B', 'C'] as Company[]) {
-    const c = el(
-      'div',
-      'co slip',
-      `<div class="n">${NAMES[co]}<small>${what[co]}</small></div><div class="k"></div><div class="bar"><i></i></div>`,
-    );
+  const buttons = (list: [string, string, string][], press: (i: number) => void) => {
     const t = el('div', 'tasks slip');
-    TASKS.forEach(([task, label], i) => {
-      const b = el('button', '', `${label}<kbd>${i + 1}</kbd>`);
+    list.forEach(([, label, key], i) => {
+      const b = el('button', '', `${label}<kbd>${key}</kbd>`);
       b.onclick = (e) => {
         e.stopPropagation();
-        if (task === 'hold') {
-          self.onHold(co);
-          self.arm(null);
-        } else self.arm({ kind: 'co', co, task });
+        press(i);
       };
       t.append(b);
     });
-    c.append(t);
-    c.onclick = () => self.choose(self.company === co ? null : co);
-    cards.set(co, c);
-    strip.append(c);
-  }
-  const m = el(
-    'div',
-    'co slip',
-    `<div class="n">Mortars<small>off the map</small></div><div class="k"></div><div class="bar"></div>`,
-  );
-  const t = el('div', 'tasks slip');
-  for (const [kind, label, key] of [
-    ['he', 'High explosive', '5'],
-    ['smoke', 'Smoke', '6'],
-  ] as const) {
-    const b = el('button', '', `${label}<kbd>${key}</kbd>`);
-    b.onclick = (e) => {
-      e.stopPropagation();
-      self.arm({ kind });
+    return t;
+  };
+  const cards = Array.from({ length: 6 }, (_, slot) => {
+    const c = el(
+      'div',
+      'co slip',
+      `<b></b><div class="n"></div><div class="k"></div><div class="bar"><i></i></div><div class="bar ammo"><i></i></div>`,
+    );
+    c.append(
+      buttons(
+        TASKS.map(([t, label], i) => [t, label, String(i + 1)]),
+        (i) => {
+          const task = TASKS[i][0];
+          if (task === 'hold') {
+            self.onHold(slot);
+            self.arm(null);
+          } else self.arm({ kind: 'co', slot, task });
+        },
+      ),
+    );
+    let last = 0;
+    c.onclick = () => {
+      const t = performance.now();
+      if (t - last < 350) self.onFind(slot);
+      else self.choose(self.slot === slot ? -1 : slot);
+      last = t;
     };
-    t.append(b);
-  }
-  m.append(t);
+    strip.append(c);
+    return c;
+  });
+  const m = el('div', 'co slip', `<b>Mortars</b><div class="n"></div>`);
+  m.append(
+    buttons(
+      [
+        ['he', 'High explosive', '5'],
+        ['smoke', 'Smoke', '6'],
+      ],
+      (i) => self.arm({ kind: i ? 'smoke' : 'he' }),
+    ),
+  );
   m.onclick = () => {
     const on = !m.classList.contains('on');
-    self.choose(null);
+    self.choose(-1);
     m.classList.toggle('on', on);
   };
   strip.append(m);
 
-  const doing = (b: Battle, co: Company): string => {
-    const o = b.orders.get(co);
-    const mine = b.squads.filter((q) => q.company === co && q.men.some((x) => !x.down));
-    const up = b.men.filter((x) => x.squad.company === co && !x.down);
-    const fear = up.reduce((a, x) => a + x.fear, 0) / Math.max(1, up.length);
-    if (fear > 0.55) return 'Pinned down';
-    if (!o) return 'Waiting for orders';
-    const fight =
-      mine.some((q) => b.now - q.contact < 5) ||
-      b.cars.some((c) => c.company === co && b.now - c.fired < 6);
+  const set = (e: Element, sel: string, text: string) => {
+    const q = e.querySelector(sel)!;
+    if (q.textContent !== text) q.textContent = text;
+  };
+  const bar = (e: Element, sel: string, k: number) => {
+    const i = e.querySelector<HTMLElement>(sel)!;
+    i.style.width = `${Math.round(Math.min(1, k) * 100)}%`;
+    i.classList.toggle('low', k < 0.3);
+  };
+
+  const doing = (p: Play, co: Company): string => {
+    const b = p.battle;
+    if (co.gone || co.spent) return p.game.reserve[0].length ? 'Pulled out' : 'Out of the battle';
+    let fear = 0;
+    let up = 0;
+    for (const x of b.men) if (x.co === co.id && b.alive(x)) [fear, up] = [fear + x.fear, up + 1];
+    if (up && fear / up > 550) return 'Pinned down';
+    const mine = b.squads.filter((q) => q.co === co.id && q.men.some((x) => b.alive(x)));
     const there = mine.length
-      ? mine.filter((q) => q.there).length > mine.length / 2
-      : b.cars.filter((c) => c.company === co).every((c) => c.there || c.dead);
-    const w =
-      b.now < 0.02
-        ? {
-            attack: 'Will attack',
-            support: 'Will cover',
-            hold: 'Will hold',
-            back: 'Will fall back',
-          }[o.task]
+      ? mine.filter((q) => q.there && !q.broken).length > mine.length / 2
+      : b.cars.every((c) => c.co !== co.id || !b.alive(c) || c.there);
+    const t = co.order.task;
+    const w = !b.live
+      ? {
+          attack: 'Will attack',
+          support: 'Will cover',
+          hold: 'Will hold',
+          back: 'Will fall back',
+        }[t]
+      : t === 'hold'
+        ? 'Holding'
         : there
           ? 'In position'
-          : {
-              attack: 'Attacking',
-              support: 'Moving to cover',
-              hold: 'Holding',
-              back: 'Falling back',
-            }[o.task];
-    return fight ? `${w}, in contact` : w;
+          : { attack: 'Attacking', support: 'Moving to cover', back: 'Falling back' }[t];
+    if (b.live && co.ammo < 8000) return 'Out of ammunition';
+    return b.live && p.since(co.contact) < 6 ? `${w}, in contact` : w;
   };
 
   const self: Ui = {
     pick: null,
-    company: null,
+    slot: -1,
     orders,
     onStart: () => {},
     onHold: () => {},
-    choose(co) {
-      self.company = co;
-      for (const [k, c] of cards) c.classList.toggle('on', k === co);
+    onFind: () => {},
+    choose(slot) {
+      self.slot = slot;
+      cards.forEach((c, i) => c.classList.toggle('on', i === slot));
       m.classList.remove('on');
       self.arm(null);
     },
@@ -154,36 +177,66 @@ export function ui(): Ui {
       self.pick = p;
       document.body.classList.toggle('aim', !!p);
       if (p && p.kind !== 'co') {
-        self.company = null;
-        for (const c of cards.values()) c.classList.remove('on');
+        self.slot = -1;
+        for (const c of cards) c.classList.remove('on');
         m.classList.add('on');
       }
       strip.querySelectorAll('.tasks button').forEach((b) => b.classList.remove('on'));
       if (p?.kind === 'co') {
         const i = TASKS.findIndex((x) => x[0] === p.task);
-        cards.get(p.co)!.querySelectorAll('.tasks button')[i].classList.add('on');
+        cards[p.slot].querySelectorAll('.tasks button')[i].classList.add('on');
       } else if (p)
         m.querySelectorAll('.tasks button')[p.kind === 'he' ? 0 : 1].classList.add('on');
     },
-    refresh(b) {
-      for (const [k, c] of cards) {
-        const co = k as Company;
-        c.querySelector<HTMLElement>('.k')!.textContent = doing(b, co);
-        const sq = b.squads.filter((q) => q.company === co && q.men.some((x) => !x.down)).length;
-        const wh = b.cars.filter((v) => v.company === co && !v.dead && v.kind !== 'lorry').length;
+    refresh(p) {
+      const b = p.battle;
+      p.mine().forEach((co, i) => {
+        const c = cards[i];
+        if (!co) return;
+        const out = !p.ready(co);
+        c.classList.toggle('out', out);
+        const sq = b.squads.filter((q) => q.co === co.id && q.men.some((x) => b.alive(x))).length;
+        const own = b.cars.filter((v) => v.co === co.id && b.alive(v));
+        const wh = own.length;
+        const hurt = own.filter((v) => v.hurt).length;
         const some = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
-        c.querySelector<HTMLElement>('small')!.textContent =
-          co === 'C' ? some(wh, 'tank') : `${some(sq, 'squad')}, ${some(wh, 'carrier')}`;
-        c.querySelector<HTMLElement>('.bar i')!.style.width =
-          `${Math.round(strength(b, co) * 100)}%`;
-      }
-      m.querySelector<HTMLElement>('.k')!.textContent =
-        `Explosive ${b.rounds.he}, smoke ${b.rounds.smoke}`;
+        set(c, 'b', NAMES[p.who(co.id)]);
+        set(
+          c,
+          '.n',
+          (co.kind === 'tank'
+            ? some(wh, 'tank')
+            : wh
+              ? `${some(sq, 'squad')}, ${some(wh, 'carrier')}`
+              : some(sq, 'squad')) + (hurt ? `, ${hurt} hit` : ''),
+        );
+        const next = p.game.coming.find((r) => r.side === 0 && r.slot === i);
+        set(
+          c,
+          '.k',
+          next
+            ? `Reserve sets out in ${time(Math.max(0, -p.since(next.at)))}`
+            : doing(p, co) +
+                (p.game.convoys.some((v) => !v.done && v.to === co.id) ? ', lorries coming' : ''),
+        );
+        bar(c, '.bar i', out ? 0 : p.strength(co));
+        bar(c, '.ammo i', out ? 0 : co.ammo / 100000);
+      });
+      set(m, '.n', `Explosive ${b.rounds[0].he}, smoke ${b.rounds[0].smoke}`);
+      const s = p.score();
+      const n = p.game.reserve[0].length;
+      const text =
+        s.left >= 0
+          ? `Hold for ${time(s.left)}`
+          : s.theirs >= 0
+            ? `They win in ${time(s.theirs)}`
+            : `${s.ours} of 7 places`;
+      const html = `<b>${text}</b><span>${time(s.clock)} left. ${n === 1 ? 'One company' : n ? 'Two companies' : 'Nobody'} in reserve, ${p.game.spare[0]} replacements.</span>`;
+      if (state.innerHTML !== html) state.innerHTML = html;
     },
     say(who, key, clock) {
-      const all = LINES[`${who}:${key}`];
-      if (!all) return '';
-      const text = all[0];
+      const text = line(who, key);
+      if (!text) return '';
       const d = el('div', `slip ${who}`, `<span>${clock}</span>${text}`);
       log.append(d);
       while (log.children.length > 5) log.firstChild!.remove();
@@ -193,29 +246,33 @@ export function ui(): Ui {
     },
     started() {
       orders.remove();
+      document.body.classList.add('live');
     },
-    end(b) {
-      const lost = b.total[0] - b.count(0);
-      const cars = b.cars.filter((c) => c.side === 0 && c.dead).length;
-      const theirs = b.total[1] - b.count(1);
-      const min = Math.floor(b.now / 60);
-      const sec = String(Math.floor(b.now % 60)).padStart(2, '0');
+    end(p) {
+      const g = p.game;
+      const [ours, theirs] = [g.sent[0] - g.count(0), g.sent[1] - g.count(1)];
+      const cars = p.battle.cars.filter((c) => !c.side && c.dead).length;
+      const held = g.holds.flatMap((h, i) => (h.side ? [] : [PLACE[PLACE_KEYS[i]]]));
+      const tail = `${ours} of our men are down or out of it, and ${cars} vehicles are lost. ${theirs} of theirs.`;
       const e = el(
         'div',
         'slip',
-        b.over === 'won'
-          ? `<h2>The bridge is yours</h2><div>Taken in ${min}:${sec}. ${lost} of our men are down and ${cars} vehicles are lost. ${theirs} of theirs are out of it.</div>`
-          : `<h2>The attack has failed</h2><div>${lost} of our men are down and ${cars} vehicles are lost. They still hold the old town.</div>`,
+        p.over === 'won'
+          ? `<h2>Brodna is yours</h2><div>Taken in ${time(p.now)}. ${tail}</div>`
+          : `<h2>The attack has failed</h2><div>${tail} We still have ${held.length ? held.join(', ') : 'nothing north of the start line'}.</div>`,
       );
       e.id = 'end';
       const again = el('button', '', 'Fight it again');
       again.onclick = () => location.reload();
-      e.append(again);
+      const stay = el('button', 'plain', 'Look around');
+      stay.onclick = () => e.remove();
+      e.append(again, stay);
       document.body.append(e);
     },
   };
   return self;
 }
+const PLACE_KEYS = Object.keys(PLACE);
 
 export function ready() {
   const b = document.querySelector<HTMLButtonElement>('#orders .go')!;

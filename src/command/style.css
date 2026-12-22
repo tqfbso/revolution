@@ -106,13 +106,15 @@ canvas {
   bottom: 14px;
   transform: translateX(-50%);
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: flex-end;
+  width: min(1240px, calc(100vw - 24px));
 }
 .co {
   position: relative;
-  width: 176px;
-  padding: 9px 11px 9px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 11px 9px;
   cursor: pointer;
   border-top: 3px solid transparent;
   transition: transform 0.15s;
@@ -121,21 +123,16 @@ canvas {
   border-top-color: var(--blue);
   transform: translateY(-5px);
 }
-.co .n {
-  display: flex;
-  justify-content: space-between;
-  font-weight: 700;
+.co > b {
   font-size: 14px;
 }
-.co .n small {
-  font-weight: 400;
+.co .n {
   color: #6b6558;
-  font-size: 11px;
 }
+.co .n,
 .co .k {
   font-size: 11.5px;
-  color: #57524a;
-  height: 17px;
+  height: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -150,11 +147,25 @@ canvas {
   height: 100%;
   background: var(--blue);
 }
+.co .bar.ammo {
+  margin-top: 2px;
+  height: 2px;
+}
+.co .bar.ammo i {
+  background: #8a7a4c;
+}
+.co .bar i.low {
+  background: var(--red);
+}
+.co.out {
+  opacity: 0.62;
+}
 .co .tasks {
   display: none;
   position: absolute;
   left: 0;
   right: 0;
+  min-width: 128px;
   bottom: calc(100% + 8px);
 }
 .co.on .tasks {
@@ -236,6 +247,46 @@ canvas {
   border: 0;
   text-shadow: 0 1px 3px #000c;
   font-weight: 600;
+}
+#state {
+  position: fixed;
+  right: 20px;
+  top: 18px;
+  padding: 7px 13px 8px;
+  display: none;
+}
+.live #state {
+  display: block;
+}
+#state b {
+  display: block;
+  font-size: 15px;
+}
+#state span {
+  color: #57524a;
+  font-size: 11.5px;
+}
+.tag.on {
+  background: var(--blue);
+  color: #fff;
+}
+.tag.place {
+  background: none;
+  color: #f4f0e4;
+  border: 0;
+  border-left: 3px solid #cfc8b6;
+  font-weight: 600;
+  text-shadow: 0 1px 3px #000c;
+}
+.tag.place.s0 {
+  border-left-color: #6fa0d2;
+}
+.tag.place.s1 {
+  border-left-color: #d0695e;
+}
+#end button.plain {
+  background: none;
+  color: var(--blue);
 }
 #box {
   position: fixed;

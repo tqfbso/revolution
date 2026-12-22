@@ -1,11 +1,11 @@
-// The bridge at Brodna: a one-minute scene for the new battle. Everything here is new; from the
-// earlier games it takes only the real town's survey.
+// Brodna: the company battle on screen. The rules are in src/sim/company; this draws what they say
+// happened and hands them the player's orders. From the earlier games it takes only the real
+// town's survey.
 import * as THREE from 'three/webgpu';
 import './style.css';
 import { bench } from './bench';
 import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
-import { battle, HEAD, SQUARE, TICK, type Car, type Company, type Man, type Out } from './battle';
 import { eye } from './camera';
 import { effects, type Source } from './fx';
 import { greenery } from './greenery';
@@ -15,7 +15,8 @@ import { light } from './light';
 import { map } from './map';
 import { menView, type Figure, type Pose } from './men';
 import { BASE } from './models';
-import { NAMES, type Who } from './radio';
+import { loadField, M, places, play, TICK, TURN, type Car, type Man, type Who } from './play';
+import { NAMES, PLACE } from './radio';
 import { sound } from './sound';
 import { drawStreet, layStreet } from './street';
 import { openTown, type TownFile } from './town';
@@ -30,6 +31,9 @@ const q = new URLSearchParams(location.search);
 const PIXELS = 4.6e6;
 /** ms a still frame may take before the fight adds smoke and men to it */
 const ROOM = 10;
+type P3 = [number, number, number];
+/** wrecks that smoke at once */
+const BURN = 7;
 const samples = Number(q.get('aa') ?? 4);
 noiseSharpness(Number(q.get('sharp') ?? 8));
 
@@ -43,7 +47,11 @@ function fail(e: unknown) {
 }
 
 async function start() {
-  const town = openTown((await (await fetch(`${BASE}town.json`)).json()) as TownFile);
+  const [file, field] = await Promise.all([
+    fetch(`${BASE}town.json`).then((r) => r.json()) as Promise<TownFile>,
+    loadField(),
+  ]);
+  const town = openTown(file);
   const w = ways(town);
   const paper = ui();
   const build = document.createElement('div');
@@ -67,25 +75,24 @@ async function start() {
   };
 
   const scene = new THREE.Scene();
-  // eslint-disable-next-line prefer-const
-  let out: Out;
   let green: Awaited<ReturnType<typeof greenery>> | null = null;
-  const relay = new Proxy({} as Out, {
-    get: (_, k) => (out as unknown as Record<string | symbol, unknown>)[k],
-  });
   const lay = layStreet(town, w);
   const stand = greenery(town, w, samples).then((g) => (green = g));
-  const b = battle(town, w, lay.cover, relay, Number(q.get('seed') ?? Date.now() % 9973));
+  const p = play(field, Number(q.get('seed') ?? Date.now() % 9973));
+  const b = p.battle;
   const plan = () => {
-    b.order('A', { task: 'attack', x: SQUARE.x, z: SQUARE.z });
-    b.order('B', { task: 'support', x: -112, z: 40 });
-    b.order('C', { task: 'support', x: -62, z: 78, then: { x: 50, z: -120 } });
+    p.order(0, 'attack', 96, -92);
+    p.order(1, 'attack', -62, 150);
+    p.order(2, 'support', -48, 112);
+    p.order(3, 'attack', -268, -246);
+    p.order(4, 'support', -62, 165);
+    p.order(5, 'support', 70, 190);
   };
   plan();
-  const marks = { pick: null as Company | null };
-  const sheet = map(town, () => b, marks);
+  const marks = { slot: -1 };
+  const sheet = map(town, () => p, marks);
   document.body.insertBefore(sheet.el, paper.orders);
-  paper.refresh(b);
+  paper.refresh(p);
 
   await renderer.init();
   size();
@@ -108,6 +115,7 @@ async function start() {
   // ---- a thin ring under each man and vehicle of the company you have picked
   const ring = new THREE.RingGeometry(0.93, 1, 40);
   ring.rotateX(-Math.PI / 2);
+  const RINGS = 80;
   const rings = new THREE.InstancedMesh(
     ring,
     new THREE.MeshBasicNodeMaterial({
@@ -116,7 +124,7 @@ async function start() {
       opacity: 0.75,
       depthWrite: false,
     }),
-    64,
+    RINGS,
   );
   rings.frustumCulled = false;
   rings.count = 0;
@@ -125,27 +133,27 @@ async function start() {
   // ---------------------------------------------------------------- what the battle does to the world
   const figures = new Map<Man, Figure>();
   const bodies = new Map<Car, Machine>();
-  const fires = new Map<Car, Source[]>();
+  const fires: { x: number; z: number; from: Source[] }[] = [];
   const net: { who: Who; key: string }[] = [];
   let quiet = 0;
   const clock = () => {
-    const s = 7 * 3600 + 40 * 60 + b.now;
+    const s = 7 * 3600 + 40 * 60 + p.now;
     return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   };
-  out = {
-    shot(m, x, y, z, tx, ty, tz, trace) {
+  const seen = {
+    shot(m: Man, [x, y, z]: P3, [tx, ty, tz]: P3, trace: boolean) {
       const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
       const [dx, dy, dz] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
-      const o = m.house ? 0.1 : 0.85;
+      const o = m.house >= 0 ? 0.1 : 0.85;
       fx.muzzle(x + dx * o, y + dy * o, z + dz * o, dx, dy, dz, m.mg ? 0.5 : 0.36);
       if (trace) fx.tracer(x + dx, y + dy, z + dz, tx, ty, tz, 420);
       snd.play(m.mg ? 'mg' : 'rifle', x, y, z, m.mg ? 0.85 : 0.7, m.side ? 0.88 : 1);
     },
-    strike(x, y, z, wall, big) {
+    strike([x, y, z]: P3, wall: boolean, big: number) {
       fx.strike(x, y, z, wall, big);
       if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
     },
-    gun(c, x, y, z, tx, ty, tz) {
+    gun(c: Car, [x, y, z]: P3, [tx, ty, tz]: P3) {
       const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
       const d: [number, number, number] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
       const tank = c.kind === 'tank';
@@ -154,7 +162,7 @@ async function start() {
       if (tank) snd.tank(x, y, z);
       else snd.cannon(x, y, z);
     },
-    rocket(_, x, y, z, tx, ty, tz) {
+    rocket([x, y, z]: P3, [tx, ty, tz]: P3) {
       const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
       const [dx, dy, dz] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
       fx.muzzle(x, y, z, dx, dy, dz, 1.1);
@@ -174,8 +182,8 @@ async function start() {
         });
       snd.play('rocket', x, y, z, 1.3);
     },
-    hole(h, x, y, z, nx, nz, r, soot) {
-      build_.hit(h, x, y, z, r, soot);
+    hole(h: number, [x, y, z]: P3, nx: number, nz: number, r: number, soot: number) {
+      build_.hit(town.houses[h], x, y, z, r, soot);
       if (nx || nz) fx.burst(x, y, z, nx, nz, r);
       if (r > 1) {
         fx.blast(x + nx * 0.6, y - r, z + nz * 0.6, r * 0.62, true);
@@ -193,56 +201,95 @@ async function start() {
           });
       }
     },
-    blast(x, y, z, r) {
+    blast([x, y, z]: P3, r: number) {
       fx.blast(x, y, z, r);
       if (r > 0.7) land.scars.crater(x, z, r * 1.5);
       snd.boom(x, y, z, r);
     },
-    smoke(x, z, seconds) {
+    smoke(x: number, z: number, seconds: number) {
       const y = town.height(x, z);
       fx.source({ x, y, z, left: seconds - 12, every: 0.42, kind: 'screen', size: 5 });
       snd.play('smoke', x, y, z, 1.1);
     },
-    shell: (x, z, seconds) => snd.whistle(x, town.height(x, z), z, seconds),
-    knocked(c) {
-      const y = town.height(c.x, c.z) + 1.4;
-      fx.blast(c.x, y - 0.6, c.z, 0.9);
-      snd.boom(c.x, y, c.z, 2);
-      fires.set(c, [
+    shell: (x: number, z: number, seconds: number) => snd.whistle(x, town.height(x, z), z, seconds),
+    knocked(c: Car) {
+      const [x, z] = [c.x / M, c.z / M];
+      const y = town.height(x, z) + 1.4;
+      fx.blast(x, y - 0.6, z, 0.9);
+      snd.boom(x, y, z, 2);
+      const from = [
         fx.source({
-          x: c.x,
+          x,
           y,
-          z: c.z,
-          left: 260,
+          z,
+          left: 150,
           every: 0.7,
           kind: 'fire',
           size: c.kind === 'tank' ? 1.7 : 1.4,
         }),
-        fx.source({ x: c.x, y: y + 1, z: c.z, left: 400, every: 0.34, kind: 'black', size: 2.3 }),
-      ]);
+        fx.source({ x, y: y + 1, z, left: 220, every: 0.34, kind: 'black', size: 2.3 }),
+      ];
+      fires.push({ x, z, from });
+      // Only so many columns of smoke at once: the oldest burn out.
+      if (fires.length > BURN) for (const s of fires.shift()!.from) s.left = Math.min(s.left, 4);
     },
-    fell() {},
-    say(who, key) {
-      // Orders are answered at once; old news is dropped.
-      if (net.length > 3) net.splice(1, 1);
-      net.push({ who, key });
-    },
+  };
+  const m3 = (v: readonly number[]): P3 => [v[0] / M, v[1] / M, v[2] / M];
+  /** One tick of the battle, and everything it says happened. */
+  const tock = () => {
+    p.tick();
+    for (const e of b.events) {
+      if (e.t === 'shot') seen.shot(e.m, m3(e.at), m3(e.to), e.trace);
+      else if (e.t === 'strike') seen.strike(m3(e.at), e.wall, e.big / 1000);
+      else if (e.t === 'gun') seen.gun(e.c, m3(e.at), m3(e.to));
+      else if (e.t === 'rocket') seen.rocket(m3(e.at), m3(e.to));
+      else if (e.t === 'hole')
+        seen.hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
+      else if (e.t === 'blast') seen.blast(m3(e.at), e.r / M);
+      else if (e.t === 'smoke') seen.smoke(e.x / M, e.z / M, e.ticks * TICK);
+      else if (e.t === 'shell') seen.shell(e.x / M, e.z / M, e.ticks * TICK);
+      else if (e.t === 'knocked') seen.knocked(e.c);
+      else hear(e.side, e.co, e.key);
+    }
+    b.events.length = 0;
+  };
+  const hear = (side: 0 | 1, co: number, key: string) => {
+    if (side) return;
+    let who: Who = co < 0 ? 'H' : p.who(co);
+    if (key === 'shot' || key === 'smokeshot') who = 'M';
+    if (key === 'convoy') [who, key] = ['H', `convoy:${p.who(co)}`];
+    if (key === 'lost' && b.companies[co]?.kind === 'supply') return;
+    // Orders are answered at once; old news is dropped.
+    if (net.length > 3) net.splice(1, 1);
+    net.push({ who, key });
   };
 
   const pose = (m: Man): Pose => {
-    if (m.down) return m.back ? 'back' : 'fall';
+    if (m.down) return m.onBack ? 'back' : 'fall';
     if (m.tube > 0) return 'tube';
-    const v = m.speed;
-    if (m.low) return v > 0.12 ? 'crawl' : b.now - m.fired < 0.35 ? 'firep' : 'prone';
+    const v = m.speed / M;
+    const shot = p.since(m.fired) < 0.35;
+    if (m.low) return v > 0.12 ? 'crawl' : shot ? 'firep' : 'prone';
+    const fight = p.since(m.squad.contact) < 12;
     if (v > 2.45) return 'run';
-    if (v > 1.55) return b.now - m.squad.contact < 12 ? 'stalk' : 'walk';
+    if (v > 1.55) return fight ? 'stalk' : 'walk';
     if (v > 0.3) return 'walk';
     if (m.reload > 0) return 'reload';
-    const fight = b.now - m.squad.contact < 12;
-    const up = m.cover > 0.8 && m.seed > 0.4;
-    if (b.now - m.fired < 0.35) return up ? 'fire' : 'firek';
+    const up = m.cover > 80 && m.luck > 400;
+    if (shot) return up ? 'fire' : 'firek';
     if (fight || m.target) return up ? 'aim' : 'aimk';
-    return m.seed > 0.5 ? 'kneel' : 'idle';
+    return m.luck > 500 ? 'kneel' : 'idle';
+  };
+  /** The parts a man carries: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on
+   * the back, 6 radio, 7 goggles, 8 pouches. */
+  const kit = (m: Man): number => {
+    let k = m.mg ? 1 << 2 : 1 << 1;
+    if (m.spot === 0) k |= 1 << 6;
+    if (m.spot % 3 === 1 || m.mg) k |= 1 << 4;
+    if (m.luck % 10 < 4) k |= 1 << 7;
+    if (m.luck % 7 < 4) k |= 1 << 8;
+    if (m.tube > 0) return (k & ~2) | (1 << 3);
+    return m.rockets > 0 ? k | (1 << 5) : k;
   };
   const list: Figure[] = [];
   const things: Machine[] = [];
@@ -250,11 +297,15 @@ async function start() {
   const flat = new THREE.Quaternion();
   const turn = new THREE.Quaternion();
   const Y = new THREE.Vector3(0, 1, 0);
-  const seenBy = (o: { side: 0 | 1; seen: number }) => o.side === 0 || b.now - o.seen < 14;
+  const seenBy = (o: { side: 0 | 1; seen: number }) => o.side === 0 || p.since(o.seen) < 14;
+  const spotAt = { x: 0, z: 0, yaw: 0, turned: 0 };
+  /** what can be heard running */
+  const engines: { x: number; z: number; speed: number; dead: number; kind: string }[] = [];
 
   const draw = (a: number, dt: number) => {
     list.length = 0;
     for (const m of b.men) {
+      if (m.gone) continue;
       let f = figures.get(m);
       if (!f)
         figures.set(
@@ -264,50 +315,52 @@ async function start() {
             x: 0,
             y: 0,
             z: 0,
-            yaw: m.yaw,
+            yaw: m.yaw * TURN,
             pose: 'idle',
-            at: m.seed * 4,
+            at: m.luck * 0.004,
             from: 0,
             since: 9,
-            kit: m.kit,
-            seed: m.seed,
+            kit: 0,
+            seed: m.luck / 1000,
             hidden: false,
           }),
         );
-      f.x = m.px + (m.x - m.px) * a;
-      f.z = m.pz + (m.z - m.pz) * a;
+      p.manAt(m, a, f);
       f.y = town.height(f.x, f.z);
-      const dy = Math.atan2(Math.sin(m.yaw - f.yaw), Math.cos(m.yaw - f.yaw));
+      const to = m.yaw * TURN - f.yaw;
+      const dy = Math.atan2(Math.sin(to), Math.cos(to));
       f.yaw += dy * Math.min(1, dt * 11);
-      const p = pose(m);
+      const now = pose(m);
       const c = people.clips[f.pose];
-      if (p !== f.pose) {
+      if (now !== f.pose) {
         f.from = people.frame(f);
         f.since = 0;
-        const n = people.clips[p];
+        const n = people.clips[now];
         // Feet carry on from where they were.
         f.at =
           n.loop && c.loop && n.speed && c.speed
             ? ((f.at * c.fps) / c.n / n.fps) * n.n
             : n.loop
-              ? m.seed * 2
+              ? f.seed * 2
               : 0;
-        f.pose = p;
+        f.pose = now;
       }
-      const n = people.clips[p];
-      const rate = n.speed ? Math.max(0.5, Math.min(1.35, m.speed / n.speed)) : 1;
+      const n = people.clips[now];
+      const rate = n.speed ? Math.max(0.5, Math.min(1.35, m.speed / M / n.speed)) : 1;
       f.at += dt * rate;
-      if (p.startsWith('fire') && f.at > n.n / n.fps) f.at = 0;
+      if (now.startsWith('fire') && f.at > n.n / n.fps) f.at = 0;
       f.since += dt;
-      f.kit = m.tube > 0 ? (m.kit & ~34) | 8 : m.rockets > 0 || !(m.kit & 32) ? m.kit : m.kit & ~32;
-      f.hidden = !!m.house || (!m.down && !seenBy(m));
+      f.kit = kit(m);
+      f.hidden = m.house >= 0 || (!m.down && !seenBy(m));
       list.push(f);
     }
     people.draw(list, view.camera);
     green!.step(view.camera);
 
     things.length = 0;
+    engines.length = 0;
     for (const c of b.cars) {
+      if (c.gone) continue;
       let o = bodies.get(c);
       if (!o) {
         const make = c.kind === 'lorry' ? 'lorry' : c.side ? (`${c.kind}_e` as const) : c.kind;
@@ -328,9 +381,11 @@ async function start() {
           }),
         );
       }
-      o.x = c.px + (c.x - c.px) * a;
-      o.z = c.pz + (c.z - c.pz) * a;
-      const yaw = c.pyaw + Math.atan2(Math.sin(c.yaw - c.pyaw), Math.cos(c.yaw - c.pyaw)) * a;
+      p.carAt(c, a, spotAt);
+      o.x = spotAt.x;
+      o.z = spotAt.z;
+      const yaw = spotAt.yaw;
+      const speed = c.speed / M;
       const s = Math.sin(yaw);
       const k = Math.cos(yaw);
       const hf = town.height(o.x + s * 2.4, o.z + k * 2.4);
@@ -345,40 +400,55 @@ async function start() {
       else o.q.slerp(flat, Math.min(1, dt * 7));
       const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
       o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
-      const spin =
-        (Math.atan2(Math.sin(c.yaw - c.pyaw), Math.cos(c.yaw - c.pyaw)) / TICK) * dt * 1.4;
-      if (b.now > 0.02) {
-        o.runL += c.speed * dt - spin;
-        o.runR += c.speed * dt + spin;
-      }
-      const dt_ = Math.atan2(Math.sin(c.turret - o.turret), Math.cos(c.turret - o.turret));
-      o.turret += dt_ * Math.min(1, dt * 12);
-      o.lift += (c.lift - o.lift) * Math.min(1, dt * 8);
-      o.kick = c.kick * c.kick * (c.kind === 'tank' ? 0.42 : 0.07);
+      const spin = (spotAt.turned / TICK) * dt * 1.4;
+      o.runL += speed * dt - spin;
+      o.runR += speed * dt + spin;
+      const off = c.turret * TURN - o.turret;
+      o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
+      const at = c.dead ? null : c.target;
+      const lift = at
+        ? Math.atan2(
+            town.height(at.x / M, at.z / M) - town.height(o.x, o.z) - 0.8,
+            Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
+          )
+        : 0;
+      o.lift += (lift - o.lift) * Math.min(1, dt * 3);
+      const kick = Math.max(0, 1 - p.since(c.fired) * 3);
+      o.kick = kick * kick * (c.kind === 'tank' ? 0.42 : 0.07);
       if (c.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
-      else if (c.speed > 1.2 && Math.random() < dt * 5)
-        fx.wake(o.x - s * 3, o.z - k * 3, c.speed, w.road[cell(o.x, o.z)] === 1);
-      if (c.dead || seenBy(c)) things.push(o);
+      else if (
+        speed > 1.2 &&
+        Math.random() < dt * 5 &&
+        Math.hypot(o.x - view.look.x, o.z - view.look.z) < 400
+      )
+        fx.wake(o.x - s * 3, o.z - k * 3, speed, w.road[cell(o.x, o.z)] === 1);
+      if (!c.dead && !seenBy(c)) continue;
+      things.push(o);
+      engines.push({ x: o.x, z: o.z, speed, dead: c.dead, kind: c.kind });
     }
     machines.draw(things, view.camera);
 
     // rings
     let n = 0;
-    const co = paper.company;
+    const co = p.mine()[paper.slot];
     if (co && !sheet.shown) {
       const put = (x: number, z: number, r: number) => {
-        if (n < 64)
+        if (n < RINGS)
           rings.setMatrixAt(
             n++,
             mat.makeScale(r, 1, r).setPosition(x, town.height(x, z) + 0.09, z),
           );
       };
       for (const m of b.men)
-        if (m.squad.company === co && !m.down)
-          put(m.px + (m.x - m.px) * a, m.pz + (m.z - m.pz) * a, 0.62);
+        if (m.co === co.id && b.alive(m) && m.house < 0) {
+          p.manAt(m, a, spotAt);
+          put(spotAt.x, spotAt.z, 0.62);
+        }
       for (const c of b.cars)
-        if (c.company === co && !c.dead && c.kind !== 'lorry')
-          put(c.px + (c.x - c.px) * a, c.pz + (c.z - c.pz) * a, 4.4);
+        if (c.co === co.id && b.alive(c)) {
+          p.carAt(c, a, spotAt);
+          put(spotAt.x, spotAt.z, 4.4);
+        }
       rings.instanceMatrix.needsUpdate = true;
     }
     rings.count = n;
@@ -408,92 +478,106 @@ async function start() {
     on: boolean,
   ) => {
     const t = tag(id, cls);
+    if (t.className !== cls) t.className = cls;
     v.set(x, y, z).project(view.camera);
     const see = on && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
     t.style.display = see ? '' : 'none';
     if (!see) return;
-    t.textContent = text;
+    if (t.textContent !== text) t.textContent = text;
     t.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
   };
   const spots = () => {
-    for (const co of ['A', 'B', 'C'] as Company[]) {
-      let [x, z, n] = [0, 0, 0];
-      for (const m of b.men)
-        if (m.squad.company === co && !m.down) [x, z, n] = [x + m.x, z + m.z, n + 1];
-      if (co === 'C')
-        for (const c of b.cars)
-          if (c.company === co && !c.dead && c.kind === 'tank')
-            [x, z, n] = [x + c.x, z + c.z, n + 1];
-      pin(
-        co,
-        'tag slip',
-        NAMES[co],
-        x / n,
-        town.height(x / n, z / n) + 5 + view.dist * 0.03,
-        z / n,
-        n > 0 && !sheet.shown,
-      );
-      const o = b.orders.get(co);
-      pin(
-        `${co}!`,
-        'tag dest',
-        o
-          ? `${NAMES[co]}: ${o.task === 'attack' ? 'attack' : o.task === 'support' ? 'cover' : 'back'} ▾`
-          : '',
-        o?.x ?? 0,
-        town.height(o?.x ?? 0, o?.z ?? 0) + 1,
-        o?.z ?? 0,
-        !!o && o.task !== 'hold' && !sheet.shown && paper.company === co,
-      );
+    p.mine().forEach((co, i) => {
+      const on = p.ready(co) && !sheet.shown;
+      const { x, z } = on ? p.middle(co.id) : { x: 0, z: 0 };
+      const name = co ? NAMES[p.who(co.id)] : '';
+      const up = on ? town.height(x, z) + 5 + view.dist * 0.03 : 0;
+      pin(`c${i}`, `tag slip${paper.slot === i ? ' on' : ''}`, name, x, up, z, on);
+      const o = co?.order;
+      const [ox, oz] = o ? [o.x / M, o.z / M] : [0, 0];
+      const what = o?.task === 'attack' ? 'attack' : o?.task === 'support' ? 'cover' : 'back';
+      const show = on && !!o && o.task !== 'hold' && paper.slot === i;
+      pin(`o${i}`, 'tag dest', `${name}: ${what} ▾`, ox, town.height(ox, oz) + 1, oz, show);
+    });
+    // The places, once you are high enough to need telling.
+    const high = !sheet.shown && view.dist > 90;
+    places.forEach((q, i) => {
+      const side = p.game.holds[i].side;
+      const text = PLACE[q.key].replace('the ', '');
+      pin(q.key, `tag place s${side}`, text, q.x, town.height(q.x, q.z) + 24, q.z, high);
+    });
+    // Lorries: worth finding when they are late.
+    for (const v of p.game.convoys) {
+      const co = b.companies[v.co];
+      if (co.side) continue;
+      const m = p.middle(v.co);
+      const on = !v.done && m.n > 0 && !sheet.shown && view.dist > 60;
+      const to = `lorries for ${NAMES[p.who(v.to)]}`;
+      pin(`v${v.co}`, 'tag slip', to, m.x, town.height(m.x, m.z) + 5, m.z, on);
     }
   };
 
   // ---------------------------------------------------------------- giving orders
   let going = false;
+  const roger = (slot: number, task: string) => {
+    const co = p.mine()[slot];
+    if (going && co) net.unshift({ who: p.who(co.id), key: `roger:${task}` });
+  };
   const give = (x: number, z: number) => {
-    const p = paper.pick;
-    if (!p) return false;
-    if (p.kind === 'co') {
-      b.order(p.co, { task: p.task, x, z });
-      if (going) net.unshift({ who: p.co, key: `roger:${p.task}` });
-      paper.arm(null);
+    const o = paper.pick;
+    if (!o) return false;
+    if (o.kind === 'co') {
+      const co = p.mine()[o.slot];
+      if (p.ready(co)) {
+        p.order(co.id, o.task, x, z);
+        roger(o.slot, o.task);
+      }
     } else {
       if (!going) return false;
-      b.mortar(p.kind, x, z);
-      paper.arm(null);
+      p.fire(o.kind, x, z);
     }
-    paper.refresh(b);
+    paper.arm(null);
+    paper.refresh(p);
     sheet.mark();
     return true;
   };
-  paper.onHold = (co) => {
-    b.order(co, { task: 'hold', x: 0, z: 0 });
-    if (going) net.unshift({ who: co, key: 'roger:hold' });
-    paper.refresh(b);
+  paper.onHold = (slot) => {
+    const co = p.mine()[slot];
+    if (!p.ready(co)) return;
+    p.order(co.id, 'hold');
+    roger(slot, 'hold');
+    paper.refresh(p);
     sheet.mark();
   };
-  const nearest = (x: number, z: number, r: number): Company | null => {
-    let best: Company | null = null;
+  paper.onFind = (slot) => {
+    const co = p.mine()[slot];
+    if (!going || !p.ready(co)) return;
+    const m = p.middle(co.id);
+    view.to(m.x, m.z, Math.min(view.dist, 120));
+    if (sheet.shown) flip(false);
+    paper.choose(slot);
+  };
+  const nearest = (x: number, z: number, r: number): number => {
+    let best = -1;
     let d = r;
-    for (const m of b.men)
-      if (m.side === 0 && !m.down && Math.hypot(m.x - x, m.z - z) < d) {
-        d = Math.hypot(m.x - x, m.z - z);
-        best = m.squad.company as Company;
-      }
-    for (const c of b.cars)
-      if (c.side === 0 && !c.dead && c.company !== 'E' && Math.hypot(c.x - x, c.z - z) - 2 < d) {
-        d = Math.hypot(c.x - x, c.z - z) - 2;
-        best = c.company;
-      }
+    const all = p.mine();
+    for (const o of [...b.men, ...b.cars]) {
+      if (o.side || !b.alive(o) || b.companies[o.co].kind === 'supply') continue;
+      const e = Math.hypot(o.x / M - x, o.z / M - z) - ('hp' in o ? 2 : 0);
+      if (e < d) [best, d] = [all.findIndex((c) => c?.id === o.co), e];
+    }
     return best;
   };
   sheet.sheet.addEventListener('pointerdown', (e) => {
-    const p = sheet.at(e);
-    if (e.button === 2 && paper.company) {
-      paper.arm({ kind: 'co', co: paper.company, task: 'attack' });
-      give(p.x, p.z);
-    } else if (!give(p.x, p.z)) paper.choose(nearest(p.x, p.z, 45));
-    marks.pick = paper.company;
+    const s = sheet.at(e);
+    if (e.button === 2 && paper.slot >= 0) {
+      paper.arm({ kind: 'co', slot: paper.slot, task: 'attack' });
+      give(s.x, s.z);
+    } else if (!give(s.x, s.z)) {
+      const on = sheet.hit(e);
+      paper.choose(on >= 0 ? on : nearest(s.x, s.z, 55));
+    }
+    marks.slot = paper.slot;
     sheet.mark();
   });
   const ray = new THREE.Raycaster();
@@ -518,14 +602,14 @@ async function start() {
     if (e.button === 0) {
       drag = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
-    } else if (e.button === 2 && paper.company) {
-      const p = spot(e);
+    } else if (e.button === 2 && paper.slot >= 0) {
+      const s = spot(e);
       paper.arm({
         kind: 'co',
-        co: paper.company,
+        slot: paper.slot,
         task: paper.pick?.kind === 'co' ? paper.pick.task : 'attack',
       });
-      if (p) give(p.x, p.z);
+      if (s) give(s.x, s.z);
     }
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -544,24 +628,26 @@ async function start() {
     drag = null;
     box.style.display = 'none';
     if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 7) {
-      const p = spot(e);
-      if (p && !give(p.x, p.z)) paper.choose(nearest(p.x, p.z, 3 + view.dist * 0.03));
+      const s = spot(e);
+      if (s && !give(s.x, s.z)) paper.choose(nearest(s.x, s.z, 3 + view.dist * 0.03));
     } else {
       // The company with the most in the box.
-      const n: Record<string, number> = {};
+      const n = [0, 0, 0, 0, 0, 0];
+      const all = p.mine();
       const [x0, x1] = [from.x, e.clientX].sort((a, c) => a - c);
       const [y0, y1] = [from.y, e.clientY].sort((a, c) => a - c);
       for (const o of [...b.men, ...b.cars]) {
-        if (o.side || ('down' in o ? o.down : o.dead)) continue;
-        v.set(o.x, town.height(o.x, o.z) + 1, o.z).project(view.camera);
+        const i = all.findIndex((c) => c?.id === o.co);
+        if (i < 0 || !b.alive(o)) continue;
+        v.set(o.x / M, town.height(o.x / M, o.z / M) + 1, o.z / M).project(view.camera);
         const x = ((v.x + 1) / 2) * innerWidth;
         const y = ((1 - v.y) / 2) * innerHeight;
-        const co = 'squad' in o ? o.squad.company : o.company;
-        if (x > x0 && x < x1 && y > y0 && y < y1) n[co] = (n[co] ?? 0) + ('squad' in o ? 1 : 8);
+        if (x > x0 && x < x1 && y > y0 && y < y1) n[i] += 'hp' in o ? 8 : 1;
       }
-      paper.choose((Object.entries(n).sort((a, c) => c[1] - a[1])[0]?.[0] as Company) ?? null);
+      const most = Math.max(...n);
+      paper.choose(most ? n.indexOf(most) : -1);
     }
-    marks.pick = paper.company;
+    marks.slot = paper.slot;
   });
   addEventListener('contextmenu', (e) => e.preventDefault());
   const flip = (on: boolean) => {
@@ -572,8 +658,8 @@ async function start() {
   sheet.el.addEventListener('wheel', (e) => {
     if (!going || !sheet.shown) return;
     if (e.deltaY < 0) {
-      const p = sheet.at(e);
-      view.to(p.x, p.z, 210);
+      const s = sheet.at(e);
+      view.to(s.x, s.z, 210);
       flip(false);
     }
   });
@@ -583,34 +669,35 @@ async function start() {
       e.preventDefault();
       if (going) flip(!sheet.shown);
     } else if (e.code === 'KeyN') snd.mute();
-    else if (e.code === 'Escape') paper.choose(null);
-    else if (/^F[123]$/.test(e.code)) {
+    else if (e.code === 'Escape') paper.choose(-1);
+    else if (/^F[1-6]$/.test(e.code)) {
       e.preventDefault();
-      paper.choose((['A', 'B', 'C'] as Company[])[Number(e.code[1]) - 1]);
-    } else if (/^Digit[1-4]$/.test(e.code) && paper.company) {
+      const slot = Number(e.code[1]) - 1;
+      if (paper.slot === slot) paper.onFind(slot);
+      else paper.choose(slot);
+    } else if (/^Digit[1-4]$/.test(e.code) && paper.slot >= 0) {
       const task = (['attack', 'support', 'hold', 'back'] as const)[Number(e.code[5]) - 1];
-      if (task === 'hold') paper.onHold(paper.company);
-      else paper.arm({ kind: 'co', co: paper.company, task });
+      if (task === 'hold') paper.onHold(paper.slot);
+      else paper.arm({ kind: 'co', slot: paper.slot, task });
     } else if (going && (e.code === 'Digit5' || e.code === 'Digit6'))
       paper.arm({ kind: e.code === 'Digit5' ? 'he' : 'smoke' });
-    marks.pick = paper.company;
+    marks.slot = paper.slot;
     if (sheet.shown) sheet.mark();
   });
 
   // ---------------------------------------------------------------- the start, and every frame
-  view.to(-58, 96, 62, 0.42);
+  view.to(-128, 366, 85, 0.1);
   view.step(10);
   const begin = () => {
     if (going) return;
     going = true;
     snd.wake();
     paper.started();
-    b.start();
-    b.mortar('smoke', HEAD.x + 8, HEAD.z - 30);
+    p.game.start();
     // Down out of the map onto the head of the column.
-    view.to(-40, 78, 430, 0.1);
+    view.to(-128, 330, 430, 0.1);
     view.step(10);
-    view.to(-22, 58, 78, 0.5);
+    view.to(-128, 366, 85, 0.1);
     flip(false);
   };
   paper.onStart = begin;
@@ -636,7 +723,7 @@ async function start() {
     spare += dt;
     while (spare >= TICK) {
       spare -= TICK;
-      b.tick();
+      tock();
     }
   };
   const frame = () => {
@@ -648,23 +735,23 @@ async function start() {
     view.step(dt);
     draw(Math.min(1, spare / TICK), dt);
     fx.step(dt, view.camera);
-    let hot: Car | null = null;
+    let hot: { x: number; z: number } | null = null;
     let away = 1e9;
-    for (const c of fires.keys()) {
+    for (const c of fires) {
       const d = Math.hypot(c.x - view.look.x, c.z - view.look.z);
       if (d < away) [hot, away] = [c, d];
     }
     snd.fire(hot);
-    snd.step(view.camera, view.look, b.cars, dt);
+    snd.step(view.camera, view.look, engines, dt);
     talk(dt);
     tick += dt;
     if (tick > 0.4) {
       tick = 0;
-      if (going) paper.refresh(b);
+      if (going) paper.refresh(p);
       if (going && sheet.shown) sheet.mark();
-      if (b.over && !done) {
+      if (p.over && !done) {
         done = true;
-        setTimeout(() => paper.end(b), 5000);
+        setTimeout(() => paper.end(p), 5000);
       }
     }
     // Nothing to draw behind an opaque map.
@@ -712,7 +799,7 @@ async function start() {
     begin();
     const n = Number(q.get('go') ?? 75);
     for (let t = 0; t < n; t += TICK) {
-      b.tick();
+      tock();
       draw(1, TICK);
       fx.step(TICK, view.camera);
       talk(TICK);
@@ -729,7 +816,7 @@ async function start() {
       fx.step(0.001, view.camera);
     }
     for (let i = 0; i < 3; i++) await sky.timed();
-    paper.refresh(b);
+    paper.refresh(p);
     spots();
     if (!going) ready();
     document.title = 'ready';
@@ -757,7 +844,7 @@ async function start() {
       },
       render: () => sky.render(),
       work: {
-        rules: () => b.tick(),
+        rules: tock,
         figures: () => draw(1, 1 / 60),
         effects: () => fx.step(1 / 60, view.camera),
         labels: spots,
