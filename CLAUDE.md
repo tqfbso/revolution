@@ -21,9 +21,10 @@ not asked to keep the live build as it is while he plays it.
   `npx vitest run --changed origin/main` to let Vitest pick. Then `npm run lint`,
   `npm run format:check` and `npm run typecheck`.
 - The full `npm test` plays whole games and takes several minutes; run it once at the end, in
-  the background, when `src/sim` changed. CI runs it on every pull request, plus the same games
-  in three browsers.
-- For anything a player sees or clicks, follow the `verify` skill.
+  the background, when `src/sim` changed. CI runs it on every pull request, and plays shorter
+  versions of Revolution's two pinned games in three browsers. Heartland is not played there.
+- For anything a player sees or clicks, follow the `verify` skill. Fabio wants before and after
+  pictures of visual changes.
 - Don't benchmark, compare old and new, or re-run passing tests unless the change is about speed
   or balance, or Fabio asks. For a determinism or co-op bug, check as much as you need to.
 - The pinned hashes in `tests/determinism.test.ts`, `tests/heartland.test.ts` and

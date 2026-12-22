@@ -30,7 +30,8 @@ change there needs both. Rebuild after an edit, and stop the servers when you ar
 - Heartland's look: `PORT=4174 node tools/heartland/shots.mjs /tmp/heart "start:0,0,0,0"`.
 - Something else: write a short Playwright script in a temporary folder in the way of
   `tools/ordercheck.mjs`. `window.__revolution` holds the units, the camera and, with
-  `?debug=1`, `send` for orders. The README lists the page's other parameters.
+  `?debug=1`, `send` for orders. `MATCH_KEYS` in `src/client/setup.ts` lists the parameters that
+  set up a battle; for the others, search `src` for `params.get`.
 
 Then try one thing that should be refused or fail (an order to a unit that is not yours, a
 building on blocked ground, a click with nothing selected) and see that it is.
