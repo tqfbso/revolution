@@ -29,8 +29,8 @@ plays the live build. He is not a programmer: write to him in plain words, outco
 - The pinned hash in `tests/determinism.test.ts` says whether the block battle changed. If it moves
   and the task was not to change the battle, the change is wrong; if it was, update it in the same
   pull request and say so there.
-- The "Workers Builds: revolution" check on GitHub always fails (an old Cloudflare link). Ignore
-  it.
+- The "Workers Builds: revolution" check (Cloudflare's copy of `main`) fails on every branch but
+  `main`, whatever the change. Ignore it on a pull request.
 
 ## Things the code does not say
 
