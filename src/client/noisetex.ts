@@ -146,10 +146,16 @@ function build(): THREE.DataTexture {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = false;
-  tex.anisotropy = 8;
+  tex.anisotropy = sharpness;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+let sharpness = 8;
+/** How many samples a fetch may take where a surface is seen at a slant; set before the first use. */
+export function noiseSharpness(n: number): void {
+  sharpness = n;
 }
 
 let shared: THREE.DataTexture | null = null;

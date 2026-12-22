@@ -2,6 +2,8 @@
 // earlier games it takes only the real town's survey.
 import * as THREE from 'three/webgpu';
 import './style.css';
+import { bench } from './bench';
+import { noiseSharpness } from '../client/noisetex';
 import { battle, HEAD, SQUARE, TICK, type Car, type Company, type Man, type Out } from './battle';
 import { eye } from './camera';
 import { effects, type Source } from './fx';
@@ -26,6 +28,7 @@ const q = new URLSearchParams(location.search);
 /** the most pixels worth drawing: a laptop driving a 5K screen would drown in more */
 const PIXELS = 4.6e6;
 const samples = Number(q.get('aa') ?? 4);
+noiseSharpness(Number(q.get('sharp') ?? 8));
 
 function fail(e: unknown) {
   const d = document.createElement('div');
@@ -671,11 +674,34 @@ async function start() {
     }
   };
 
-  if (q.has('go')) {
+  // Every look that can turn up is drawn once before the button lights, so the first shell does not
+  // stutter: also what is out of sight, or not there yet.
+  const warm = async () => {
+    const undo: (() => void)[] = [];
+    scene.traverse((o) => {
+      const { visible, frustumCulled } = o;
+      undo.push(() => Object.assign(o, { visible, frustumCulled }));
+      Object.assign(o, { visible: true, frustumCulled: false });
+      const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined;
+      if (g?.isInstancedBufferGeometry && !g.instanceCount) {
+        g.instanceCount = 1;
+        undo.push(() => (g.instanceCount = 0));
+      }
+      if (o instanceof THREE.InstancedMesh && !o.count) {
+        o.count = 1;
+        undo.push(() => (o.count = 0));
+      }
+    });
+    await sky.compile();
+    sky.render();
+    for (const f of undo) f();
+  };
+
+  if (q.has('go') || q.has('bench')) {
     sheet.el.style.transition = 'none';
     // For pictures: play this many seconds unseen, then hold still.
     begin();
-    const n = Number(q.get('go') || 0);
+    const n = Number(q.get('go') ?? 75);
     for (let t = 0; t < n; t += TICK) {
       b.tick();
       draw(1, TICK);
@@ -700,9 +726,37 @@ async function start() {
     document.title = 'ready';
     return;
   }
-  // Every material is made ready before the button lights, so the first shell does not stutter.
-  await renderer.compileAsync(scene, view.camera);
+  await warm();
+  if (q.has('bench')) {
+    await bench({
+      renderer,
+      build: __BUILD__,
+      parts: {
+        ground: land.group,
+        houses: build_.group,
+        trees: green!.group,
+        men: people.group,
+        machines: machines.group,
+        smoke: fx.group,
+      },
+      shadow: sky.sun.shadow,
+      look(x, z, dist, yaw) {
+        view.to(x, z, dist, yaw);
+        view.step(10);
+        draw(1, 0.001);
+        fx.step(0.001, view.camera);
+      },
+      render: () => sky.render(),
+      work: {
+        rules: () => b.tick(),
+        figures: () => draw(1, 1 / 60),
+        effects: () => fx.step(1 / 60, view.camera),
+        labels: spots,
+      },
+    });
+    return;
+  }
   void renderer.setAnimationLoop(frame);
-  ready();
+  if (!going) ready();
 }
 start().catch(fail);

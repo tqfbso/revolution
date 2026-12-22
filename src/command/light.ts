@@ -145,6 +145,8 @@ export interface Light {
   /** 0 the scene, 1 faded to the paper of the map */
   veil: { value: number };
   render(): void;
+  /** Makes ready every look in the scene. */
+  compile(): Promise<void>;
 }
 
 export function light(
@@ -167,8 +169,8 @@ export function light(
   const sun = new SunLight(0xffffff, 3.1);
   sun.color.copy(SUN_COLOUR);
   sun.position.copy(SUN).multiplyScalar(100);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(o.shadow, o.shadow);
+  sun.castShadow = o.shadow > 0;
+  sun.shadow.mapSize.setScalar(o.shadow || 256);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 2.2;
@@ -194,6 +196,7 @@ export function light(
   return {
     sun,
     veil,
+    compile: () => scenePass.compileAsync(renderer),
     render() {
       camera.getWorldDirection(fwd);
       const high = Math.max(camera.position.y, 2);
