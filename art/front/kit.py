@@ -157,7 +157,7 @@ def some(k, f, other=gone):
 
 # The game's morning sun is strong: what is pale is painted darker, to sit beside its vehicles.
 SHADE = dict(
-    cloth=0.70, bag=0.76, conc=0.66, clad_x=0.72, clad_y=0.72, sheet_x=0.82, sheet_y=0.82, tan=0.72,
+    cloth=0.70, bag=0.76, conc=0.66, clad_x=0.72, clad_y=0.72, oxide=0.74, blue=0.70, rust_y=0.80, light_y=0.72, pale_x=0.74, pale_y=0.74, render=0.74, cabin=0.78, sheet_x=0.82, sheet_y=0.82, tan=0.72,
     ochre=0.74, white=0.78, linen=0.72, ply=0.78, sand=0.78, log=0.85, earth=0.84, tarp=0.84,
     canvas=0.84, oilfloor=0.8, zinc=0.85, wood=0.9, black=0.6, glass=0.8, blad=0.85,
 )  # fmt: skip
@@ -265,6 +265,17 @@ def paints():
     painted("grey", "6a6d69")
     painted("ochre", "77663b", vary=0.03)
     painted("sand", "8a7d60", vary=0.03)
+    painted("cabin", "a8a18a", vary=0.07, mud=0.9, rust=0.35)  # the walls of living containers
+    painted("oxide", "67463a", vary=0.05)
+    painted("blue", "4f5b60", vary=0.05)
+
+    n = P("render", "a59c84", 0.94, vary=0.05)  # plaster, streaked by rain, patched and chipped
+    n.patches("8b836d", 0.8, 0.45, 0.72, 0.7, (1, 1, 0.3), detail=6).patches("6a6352", 1.6, 0.56, 0.78, 0.6, (1, 1, 0.12), 5, 6)
+    n.patches("7a766c", 1.1, 0.63, 0.66, 0.9, off=11, detail=5).low("5a604c", 1.1, 0.75, 0, 9).low(MUD, 0.5, 0.8, 0, 4)
+    n.relief(n.noise(24, 3, 0.6), 0.004)
+    q = P("felt", "4a4945", 0.96, vary=0.10)  # tarred roofing, puddled and gritty
+    q.patches("5f5c52", 0.7, 0.45, 0.7, 0.8, detail=6).patches("363532", 1.6, 0.52, 0.72, 0.7, off=4).over("2f2e2c", q.line("x", 1.0, 0.05), 0.5)
+    q.relief(q.noise(30, 3, 0.6), 0.006)
 
     def sheet(key, col, axis, pitch, rust):
         s = P(key, col, 0.62, 0.35, 0.13)
@@ -277,6 +288,10 @@ def paints():
     sheet("sheet_y", "7c827d", "y", 0.25, 0.75)
     sheet("sheet_x", "7c827d", "x", 0.25, 0.75)
     sheet("clad_y", "5f6a5b", "y", 0.25, 0.55)
+    sheet("rust_y", "6b4c3f", "y", 0.25, 0.8)
+    sheet("pale_x", "8f866c", "x", 0.25, 0.7)
+    sheet("pale_y", "8f866c", "y", 0.25, 0.7)
+    sheet("light_y", "a5a893", "y", 0.25, 0.1)  # the sheets that let the day in
     sheet("clad_x", "5f6a5b", "x", 0.25, 0.55)
 
     s = P("steel", "373735", 0.55, 0.5, 0.05)
@@ -488,15 +503,19 @@ class Site(lib.Builder):
             k = q / max(1e-6, (abs(x) ** 9 + abs(y) ** 9) ** (1 / 9))
             x, y = x * k * w / 2, y * k * d / 2
             n = noise.noise(Vector((x * 0.6, y * 0.6, 3.1)))
-            e = 1 - (0.05 + 0.05 * n) * q**3
-            return x * e, y * e, -0.22 if q > 0.999 else z + 0.03 * n
+            rag = noise.noise(Vector((x * 0.9, y * 0.9, 7.7))) + 0.6 * noise.noise(Vector((x * 2.3, y * 2.3, 1.7)))
+            e = 1 - (0.05 + 0.09 * max(0, 0.5 + rag)) * q**3
+            # Runs out into the ground about it: the last ring lies under that.
+            return x * e, y * e, -0.10 if q > 0.999 else z + 0.03 * n
 
         def burnt(p):
             c = np.hypot(p[:, 0] / (w * 0.42), p[:, 1] / (d * 0.42))
             return np.clip(1.25 - c, 0.05, 0.85)
 
         with self.set(step=step, tx=0.62, fate=stay, char=burnt):
+            old, self.part = self.part, 9  # the game paints it like the ground round it
             self.cloth(f, nu, nv, surf)
+            self.part = old
 
     def mound(self, x, y, rx, ry, h, surf="earth", n=12, rings=4, z=0.0, seed=None):
         o = self.r.uniform(0, 99) if seed is None else seed

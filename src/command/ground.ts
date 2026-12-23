@@ -26,7 +26,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, grain, noise, slope, worleyNoise } from '../client/noisetex';
 import { LAND, NEAR, WATER, type Bridge, type Town } from './town';
 
+type F = THREE.Node<'float'>;
 type V2 = THREE.Node<'vec2'>;
+type V3 = THREE.Node<'vec3'>;
 
 const WIDE = 4096;
 
@@ -173,6 +175,15 @@ function paint(town: Town, half: number, size: number, cx: number, cz: number, f
 /** Shell holes and burnt ground, painted while the battle runs. */
 export interface Scars {
   crater(x: number, z: number, r: number): void;
+  /** Ground worn bare by those who work there: a yard of half sizes hw and hl turned by yaw, and the
+   * way out in front of it, `out` metres long and `wide` wide (0: a path, else wheel tracks). */
+  tread(x: number, z: number, yaw: number, hw: number, hl: number, out: number, wide: number): void;
+}
+
+/** Trodden earth with gravel in it, the same on the ground and under a building. */
+export function trodden(small: F, mid: F): V3 {
+  const c = mix(color(0x564c3b), color(0x6d6554), smoothstep(-0.45, 0.6, small));
+  return mix(c, color(0x443829), smoothstep(0.15, 0.75, mid).mul(0.55));
 }
 
 export function ground(
@@ -187,6 +198,7 @@ export function ground(
   // and only the patch round a new hole goes to the graphics card.
   const SCAR = 2048;
   const PATCH = 64;
+  const YARD = 192;
   const plain = (n: number) => {
     const t = new THREE.DataTexture(new Uint8Array(n * n * 4), n, n);
     t.minFilter = t.magFilter = THREE.LinearFilter;
@@ -195,6 +207,7 @@ export function ground(
   };
   const scarTex = plain(SCAR);
   const patch = plain(PATCH);
+  const yard = plain(YARD);
   const corner = new THREE.Vector2();
   const SH = 400;
 
@@ -318,6 +331,15 @@ export function ground(
       mix(c, mix(color(0x6a4a27), color(0x80602f), fleck.r.mul(0.5).add(0.5)), leaf.mul(0.85)),
     );
 
+    // Where people and wheels have worn it bare.
+    const worn = smoothstep(0.3, 0.62, scar.b.add(small.mul(0.16).add(mid.mul(0.12)).mul(scar.b)));
+    c.assign(
+      mix(
+        c,
+        trodden(small, mid).mul(grit.mul(0.16).add(1)),
+        worn.mul(road.mul(0.7).oneMinus()).mul(0.96),
+      ),
+    );
     // Where shells have fallen: turned earth, then soot.
     c.assign(
       mix(c, wetEarth.mul(0.8), smoothstep(0.1, 0.5, scar.r.add(small.mul(0.12).mul(scar.r)))),
@@ -489,6 +511,45 @@ export function ground(
         }
         patch.needsUpdate = true;
         renderer.copyTextureToTexture(patch, scarTex, null, corner.set(left, top));
+      },
+      tread(x, z, yaw, hw, hl, out, wide) {
+        const k = SCAR / (SH * 2);
+        const left = Math.round((x + SH) * k) - YARD / 2;
+        const top = Math.round((z + SH) * k) - YARD / 2;
+        if (Math.min(left, top) < 0 || Math.max(left, top) > SCAR - YARD) return;
+        const all = scarTex.image.data as Uint8Array;
+        const small = yard.image.data as Uint8Array;
+        const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
+        for (let j = 0; j < YARD; j++)
+          for (let i = 0; i < YARD; i++) {
+            const dx = (left + i + 0.5) / k - SH - x;
+            const dz = (top + j + 0.5) / k - SH - z;
+            // In the yard's own axes: u across, v out of its front.
+            const u = dx * cs - dz * sn;
+            const v = dx * sn + dz * cs;
+            const e = Math.hypot(
+              Math.max(0, Math.abs(u) - hw + 1),
+              Math.max(0, Math.abs(v) - hl + 1),
+            );
+            let f = 1 - Math.max(0, e - 0.6) / 4;
+            if (v > 0 && out > 0) {
+              // The way out bends a little and wears thin.
+              const s = v - hl;
+              const w = u - Math.sin(s * 0.16) * 0.9;
+              const off = wide ? Math.abs(Math.abs(w) - wide / 2) / 0.62 : Math.abs(w) / 1.1;
+              const far = 1 - Math.max(0, s) / out;
+              const near = Math.max(0, Math.min(1, 1.45 - off * 0.75));
+              if (s > -2 && far > 0) f = Math.max(f, near * Math.min(1, far * 1.7));
+            }
+            const o = ((top + j) * SCAR + left + i) * 4;
+            all[o + 2] = Math.max(all[o + 2], Math.round(Math.min(1, Math.max(0, f)) * 235));
+          }
+        for (let j = 0; j < YARD; j++) {
+          const o = ((top + j) * SCAR + left) * 4;
+          small.set(all.subarray(o, o + YARD * 4), j * YARD * 4);
+        }
+        yard.needsUpdate = true;
+        renderer.copyTextureToTexture(yard, scarTex, null, corner.set(left, top));
       },
     },
   };

@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm } from '../client/noisetex';
 import { Crowd, pack } from '../command/crowd';
+import { trodden } from '../command/ground';
 import { model, picture } from '../command/models';
 import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
 
@@ -57,6 +58,50 @@ function flag(h: number): G {
   g.translate(0.9, h - 0.6, 0);
   add(g, 0x888888, CLOTH);
   return mergeGeometries(parts);
+}
+
+/** Level ground for a building of half size 1 by 1, with its slopes: how far out a corner lies
+ * beyond the size, in metres, is kept in `extra`. */
+function bank(): G {
+  const N = 48;
+  // out of the size, down
+  const rings = [
+    [-1.2, 0],
+    [0.1, -0.02],
+    [1.3, -0.3],
+    [3.2, -1.1],
+    [6, -3],
+  ];
+  const pos: number[] = [0, 0, 0];
+  const way: number[] = [0, 0, 0, 0];
+  const nor: number[] = [0, 1, 0];
+  const idx: number[] = [];
+  rings.forEach(([out, down], j) => {
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      // A square with its corners rounded off.
+      const k = 1 / (c ** 8 + s ** 8) ** (1 / 8);
+      const rag =
+        j < 1
+          ? 0
+          : (Math.sin(a * 5 + 1) + Math.sin(a * 11 + 3) * 0.7 + Math.sin(a * 17) * 0.4) * 0.22;
+      pos.push(c * k, down, s * k);
+      way.push(c * (out + rag), s * (out + rag), 0, 0);
+      const up = j < 1 ? 1 : 0.93;
+      const flat = Math.sqrt(1 - up * up);
+      nor.push(c * flat, up, s * flat);
+      const [me, next] = [1 + j * N + i, 1 + j * N + ((i + 1) % N)];
+      if (j) idx.push(me - N, next - N, me, next - N, next, me);
+      else idx.push(0, next, me);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('extra', new THREE.Float32BufferAttribute(way, 4));
+  g.setIndex(idx);
+  return g;
 }
 
 /** Rubble in a unit square: chunks keep their size while the heap takes the size of the house. */
@@ -234,7 +279,7 @@ export async function baseView() {
         // Each piece is let down into its place when its turn in the work comes.
         const k = ruin ? float(1) : smoothstep(extra.z, extra.z.add(0.09), b.x.mul(1.1)).toVar();
         if (gun)
-          If(extra.x.greaterThan(0.5), () => {
+          If(extra.x.sub(1).abs().lessThan(0.5), () => {
             const c = t.x.cos().toVar();
             const s = t.x.sin().toVar();
             const swing = (v: THREE.Node<'vec3'>) =>
@@ -253,9 +298,16 @@ export async function baseView() {
       const hurt = varying(b.y);
       const ghost = varying(b.w);
       const soot = varying(extra.z);
+      /** the ground it stands on, which goes over into the ground about it */
+      const floor = varying(extra.x.greaterThan(8.5).select(float(1), float(0)));
       m.colorNode = Fn(() => {
         const base = texture(map, uv()).rgb.toVar();
         const q = positionWorld;
+        // Its picture keeps the shade of what stands on it.
+        If(floor.greaterThan(0.5), () => {
+          const mud = trodden(fbm(q.xz.mul(0.9)), fbm(q.xz.mul(0.13)));
+          base.assign(mud.mul(base.g.div(0.083).clamp(0.25, 1.15)));
+        });
         const f = fbm(q.xz.mul(0.8).add(q.yy.mul(0.7)));
         const char = mix(vec3(0.026, 0.023, 0.021), vec3(0.12, 0.095, 0.075), f.mul(0.5).add(0.5));
         if (ruin) base.assign(mix(base, char, soot.mul(0.92)));
@@ -337,12 +389,9 @@ export async function baseView() {
     }),
   ) as Record<keyof typeof flags, Crowd>;
 
-  // Earth thrown up to make the ground level: a block with its top at the building's foot.
-  const block = new THREE.BoxGeometry(2, 4, 2);
-  block.translate(0, -2, 0);
-  const earth = new Float32Array(block.attributes.position.count * 3);
-  for (let i = 0; i < earth.length; i += 3) new THREE.Color(0x6a604d).toArray(earth, i);
-  block.setAttribute('color', new THREE.BufferAttribute(earth, 3));
+  // Earth thrown up to make the ground level: flat at the building's foot, then sloping off in a
+  // ragged line until it meets the ground, which is painted the same there.
+  const block = bank();
   const pads = new Crowd(
     block,
     (slots) => {
@@ -351,22 +400,23 @@ export async function baseView() {
       m.positionNode = Fn(() => {
         const turn = turned(a);
         normalLocal.assign(turn(normalLocal));
-        // Wider at the bottom: loose earth does not stand up straight.
-        const out = positionLocal.y.mul(-0.3);
+        const way = attribute<'vec4'>('extra', 'vec4');
         const p = vec3(
-          positionLocal.x.mul(b.x.add(out)),
+          positionLocal.x.mul(b.x).add(way.x),
           positionLocal.y,
-          positionLocal.z.mul(b.y.add(out)),
+          positionLocal.z.mul(b.y).add(way.y),
         );
         return turn(p).add(a.xyz);
       })();
-      m.colorNode = skin();
+      m.colorNode = Fn(() => {
+        const q = positionWorld.xz;
+        return trodden(fbm(q.mul(0.9)), fbm(q.mul(0.13))).mul(0.74);
+      })();
       return m;
     },
     90,
     2,
   );
-  pads.mesh.geometry.setAttribute('color', block.getAttribute('color'));
   pads.mesh.receiveShadow = true;
   group.add(pads.mesh);
 

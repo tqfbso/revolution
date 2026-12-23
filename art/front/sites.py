@@ -10,156 +10,441 @@ from mathutils import Matrix, Vector, noise
 from kit import TAU, Site, buckle, crumple, gone, lean, scatter, seq, sink, some, stay, topple
 
 
+def bay(b, x, y, z, rot, W, H, kind="window", surf="render", step=0.3, fate=stay, char=0.7, T=0.24, shut=0):
+    """One bay of a wall, its outside towards -y: blank, with a window or with a door. shut: 1 the
+    window boarded up, 2 filled with sandbags half way."""
+    ow, oh, sill = dict(window=(1.30, 1.45, 0.95), door=(1.15, 2.15, 0.0), blank=(0, 0, 0), slit=(1.5, 0.5, 1.75))[kind]
+    with b.at(x, y, z, rot), b.piece(step=step, fate=fate, char=char):
+        if not ow:
+            b.box((0, 0, H / 2), (W, T, H), surf)
+            return
+        k = (W - ow) / 2
+        for s in (-1, 1):
+            b.box((s * (ow + k) / 2, 0, H / 2), (k, T, H), surf)
+        if sill:
+            b.box((0, 0, sill / 2), (ow, T, sill), surf)
+            b.box((0, -T / 2 - 0.05, sill - 0.03), (ow + 0.24, 0.16, 0.07), "conc")
+        top = sill + oh
+        b.box((0, 0, (H + top) / 2), (ow, T, H - top), surf)
+        b.box((0, -T / 2 - 0.02, top + 0.09), (ow + 0.36, 0.08, 0.18), "conc")
+        if kind == "door":
+            b.box((0, 0.02, oh / 2), (ow, 0.06, oh), "green", 0.0)
+            b.box((0, -0.03, oh * 0.74), (ow * 0.5, 0.05, 0.42), "glass")
+            b.box((ow * 0.36, -0.05, 1.0), (0.05, 0.07, 0.2), "zinc")
+            return
+        if shut == 1:
+            for i in range(5):
+                b.box((0, -T / 2 + 0.03, sill + oh * (i + 0.5) / 5), (ow - 0.02, 0.05, oh / 5 - 0.03), "ply", 0, (0, b.r.uniform(-2, 2), 0))
+            return
+        b.box((0, 0.02, sill + oh / 2), (ow, 0.04, oh), "glass")
+        for s in (-1, 0, 1):
+            b.box((s * (ow / 2 - 0.04), -0.02, sill + oh / 2), (0.08, 0.07, oh), "linen")
+        for t in (0.04, oh * 0.66, oh - 0.04) if oh > 1 else (0.04, oh - 0.04):
+            b.box((0, -0.02, sill + t), (ow, 0.07, 0.07), "linen")
+        if shut == 2:
+            for j in range(4):
+                for i in range(3):
+                    b.bag(-0.42 + 0.42 * i + 0.1 * (j % 2), -T / 2 - 0.02, sill + 0.02 + 0.15 * j, 0, 0.44)
+
+
+def drop(tilt=14, floor=0.4, d=0.4):
+    """A slab come straight down, and broken."""
+
+    def f(p, r):
+        c = p.mean(0)
+        a = r.uniform(0, TAU)
+        m = Matrix.Rotation(math.radians(r.uniform(0.4, 1) * tilt), 4, Vector((math.cos(a), math.sin(a), 0)))
+        q = (p - c) @ np.array(m.to_3x3()).T + c
+        q[:, 0] += r.uniform(-d, d)
+        q[:, 1] += r.uniform(-d, d)
+        q[:, 2] += floor * r.uniform(0.5, 1.3) - q[:, 2].min()
+        return q
+
+    return f
+
+
+def digits(b, text, x, y, z, h, surf="white"):
+    """Stencilled figures on a wall that looks towards -y, x their middle."""
+    on = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+    w, t = h * 0.5, h * 0.15
+    x -= (len(text) - 1) * h * 0.36
+    for ch in text:
+        for s in on[ch]:
+            px, pz, sx, sz = dict(
+                a=(0, 1, w - t * 1.3, t), g=(0, 0.5, w - t * 1.3, t), d=(0, 0, w - t * 1.3, t),
+                f=(-0.5, 0.75, t, h / 2 - t * 1.2), b=(0.5, 0.75, t, h / 2 - t * 1.2),
+                e=(-0.5, 0.25, t, h / 2 - t * 1.2), c=(0.5, 0.25, t, h / 2 - t * 1.2),
+            )[s]  # fmt: skip
+            b.box((x + px * (w - t), y, z + pz * (h - t)), (sx, 0.015, sz), surf)
+        x += h * 0.72
+
+
+def stairs(b, x, y0, y1, z0, z1, step, w=0.9):
+    """A steel stair going up from y0 to y1, with rails."""
+    n = round(abs(z1 - z0) / 0.24)
+    with b.piece(step=step, fate=topple(tilt=58), char=0.6):
+        for s in (-w / 2, w / 2):
+            b.beam((x + s, y0, z0), (x + s, y1, z1), 0.05, 0.22, "frame")
+            b.bar((x + s, y0, z0 + 1.0), (x + s, y1, z1 + 1.0), 0.026, "ochre", 4)
+            for i in range(4):
+                t = i / 3
+                y, z = y0 + (y1 - y0) * t, z0 + (z1 - z0) * t
+                b.bar((x + s, y, z), (x + s, y, z + 1.0), 0.02, "ochre", 4)
+        for i in range(n):
+            t = (i + 0.5) / n
+            b.box((x, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t + 0.08), (w, 0.27, 0.04), "frame")
+
+
+def rail(b, pts, z, step):
+    """A hand rail along points."""
+    with b.piece(step=step, fate=gone):
+        for h in (0.52, 1.0):
+            b.tube([(*p, z + h) for p in pts], 0.024, "ochre", 4, True, False)
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = max(1, round(math.hypot(x1 - x0, y1 - y0) / 1.3))
+            for i in range(n + 1):
+                x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+                b.bar((x, y, z), (x, y, z + 1.0), 0.022, "ochre", 4)
+
+
 def command():
-    """Containers joined into a headquarters, behind earth walls and under a net."""
+    """A headquarters of two floors in concrete, behind earth walls, its roof full of aerials."""
     b = Site(11)
     b.pad(16.4, 24.4)
     # earth walls: a ring open to the front, the opening covered by a wall set back
-    b.earthwall([(-2.6, -11.2), (-7.4, -11.2), (-7.4, 11.3), (7.4, 11.3), (7.4, -11.2), (3.0, -11.2)], 1.5, 1.15, 0.02, 0.20, 0.3)
+    b.earthwall([(-2.6, -11.2), (-7.4, -11.2), (-7.4, 11.3), (7.4, 11.3), (7.4, -11.2), (3.0, -11.2)], 1.5, 1.15, 0.02, 0.16, 0.3)
     for i, x in enumerate((-1.5, 1.9)):
         b.barrier(x, -11.7, 8 - 14 * i)
-    # two containers side by side, a third across them
-    b.container(-3.1, 2.6, 0.12, 0, step=0.30, doors=False, windows=((-1, 0.9), (-1, -1.2)), fate=crumple(0.5, 0.45))
-    b.container(2.2, 2.6, 0.12, 0, surf="tan", step=0.36, doors=False, windows=((1, 0.6),), fate=crumple(0.6, 0.45))
-    b.container(-0.45, 7.4, 0.12, 90, step=0.42, doors=True, fate=crumple(0.4, 0.45))
-    b.container(-0.45, 1.6, 2.74, 90, surf="green", step=0.55, doors=False, windows=((-1, 1.6), (-1, -0.2), (-1, -1.9)), fate=seq(crumple(0.8, 0.4), lean(17, 250), lambda p, r: p - [0, 0, 1.5]))
-    for x in (-3.1, 2.2):  # timbers they stand on
-        for y in (0.2, 5.0):
-            with b.set(step=0.27):
-                b.beam((x - 1.3, y, 0.10), (x + 1.3, y, 0.10), 0.22, 0.14, "wood")
-    # the passage between them, boarded and roofed
-    with b.set(step=0.60, fate=some(0.5, topple(tilt=80)), char=0.9):
-        for i in (0, 1, 3):
-            b.sheet((-1.86 + 0.70 * i, 0.0, 0.1), (-1.16 + 0.70 * i, 0.0, 0.1), (-1.16 + 0.70 * i, 0.0, 2.5), (-1.86 + 0.70 * i, 0.0, 2.5), "ply", 1, 2)
-        b.box((-0.11, 0.02, 1.1), (0.72, 0.05, 2.1), "wood", 0.01)
-        b.box((-0.45, 5.5, 1.3), (2.8, 0.05, 2.5), "ply")
-    with b.piece(step=0.64, fate=sink(0.3, 0.4), char=0.9):
-        b.cloth(lambda u, v: (-1.95 + 3.0 * u, 2.95 + 2.6 * v, 2.80 - 0.12 * math.sin(math.pi * u)), 5, 4, "tarp", True)
-    b.duckboard(-0.45, -2.2, 4.0, 0, 1.2, 0.24)
-    b.duckboard(-3.4, -1.5, 2.4, 0, 0.9, 0.24)
-    b.duckboard(2.0, -1.5, 2.4, 0, 0.9, 0.25)
-    # stairs and a rail to the upper one
-    with b.piece(step=0.62, fate=topple(200, 40), char=0.6):
-        for s in (-0.4, 0.4):
-            b.beam((4.7 + s, -2.2, 0.1), (4.7 + s, 1.2, 2.78), 0.05, 0.2, "frame")
-        for i in range(11):
-            b.box((4.7, -2.05 + 0.31 * i, 0.30 + 0.243 * i), (0.78, 0.27, 0.035), "frame")
-        for s in (4.3, 5.1):
-            b.bar((s, -2.0, 1.2), (s, 1.2, 3.75), 0.022, "zinc", 4)
-            for i in range(4):
-                b.bar((s, -2.0 + 1.05 * i, 0.22 + 0.83 * i), (s, -2.0 + 1.05 * i, 1.2 + 0.83 * i), 0.018, "zinc", 4)
-    with b.piece(step=0.61, fate=topple(200, 40), char=0.6):
-        b.box((4.0, 1.75, 2.76), (2.3, 1.1, 0.06), "frame")
-        for x, y in ((3.6, 2.25), (5.1, 2.25), (5.1, 1.25)):
-            b.bar((x, y, 0.05), (x, y, 3.75), 0.035, "frame", 4)
-        b.tube([(3.0, 2.25, 3.72), (5.1, 2.25, 3.72), (5.1, 1.25, 3.72)], 0.022, "zinc", 4, True, False)
-    # sandbags on the roof and against the walls
-    b.bagwall([(-3.3, 0.45), (2.4, 0.45)], 3, 0.68, 0.05, 1.0)
-    b.bagwall([(-4.62, -0.3), (-4.62, 5.7)], 4, 0.44, 0.08, 0.5)
-    b.bagwall([(3.72, 2.6), (3.72, 5.7)], 4, 0.46, 0.06, 0.5)
-    b.aircon(-4.55, 4.6, 2.2, -90)
-    b.aircon(3.66, 4.7, 2.2, 90)
-    # masts, dishes, aerials
-    b.lattice(-5.6, 7.6, 7.6, 0.88, 0.05)
-    for a in range(3):
-        c, s = math.cos(0.5 + a * TAU / 3), math.sin(0.5 + a * TAU / 3)
-        with b.piece(step=0.9, fate=gone):
-            b.rope((-5.6, 7.6, 6.2), (-5.6 + c * 2.1, 7.6 + s * 2.9, 0.1), 0.014)
-    b.whip(-5.6, 7.6, 7.5, 1.8)
-    for z in (5.6, 6.7):
-        with b.piece(step=0.92, fate=gone):
-            b.box((-5.6, 7.35, z), (0.34, 0.12, 0.62), "white", 0.02)
-    b.whip(-3.2, 2.5, 5.32, 2.6, 0.93)
-    b.whip(2.3, 0.7, 5.32, 2.2, 0.94)
-    b.dish(-1.7, 1.7, 6.0, 0.62, 215, 38, 0.95)
-    b.dish(5.9, 8.8, 0.95, 0.85, 235, 34, 0.96)
-    # the net: from the roof over the front yard and the side
+    # the house: four bays wide, three deep, each floor its bays, posts and slab
+    X0, Y0, BX, BY, H = -5.0, 1.6, 2.5, 2.8, 3.15
+    X1, Y1 = X0 + 4 * BX, Y0 + 3 * BY
+    r = b.r
+    with b.set(step=0.12, char=0.8):
+        b.box(((X0 + X1) / 2, (Y0 + Y1) / 2, 0.12), (X1 - X0 + 0.5, Y1 - Y0 + 0.5, 0.30), "conc", 0.03)
+    low = lambda az: some(0.62, crumple(0.10, 0.9), seq(topple(az, 80), crumple(0.12, 1.0)))
+    high = lambda az: some(0.34, seq(lambda p, q: p - [0, 0, 2.6], lean(r.uniform(8, 22), az + 180), crumple(0.12, 0.8)), seq(topple(az, 78, 0.2, 0.7), crumple(0.12, 1.0)))
+    front = (("window", 2), ("door", 0), ("window", 2), ("window", 0)), (("window", 0), ("window", 0), ("window", 1), ("window", 0))
+    side = (("window", 2), ("blank", 0), ("window", 1)), (("window", 0), ("window", 0), ("window", 0))
+    right = (("window", 0), ("blank", 0), ("window", 2)), (("window", 0), ("door", 0), ("window", 1))
+    back = (("window", 1), ("blank", 0), ("blank", 0), ("window", 0)), (("window", 0), ("window", 0), ("window", 1), ("window", 0))
+    for f in (0, 1):
+        z = 0.25 + f * (H + 0.22)
+        st = 0.20 + 0.20 * f
+        fate = high if f else low
+        for i in range(4):
+            k, s = front[f][i]
+            bay(b, X0 + BX * (i + 0.5), Y0, z, 0, BX, H, k, "render", st + 0.02 * i, fate(-90), shut=s)
+            k, s = back[f][i]
+            bay(b, X1 - BX * (i + 0.5), Y1, z, 180, BX, H, k, "render", st + 0.10 + 0.02 * i, fate(90), shut=s)
+        for i in range(3):
+            k, s = side[f][i]
+            bay(b, X0, Y1 - BY * (i + 0.5), z, -90, BY, H, k, "render", st + 0.12 - 0.02 * i, fate(180), shut=s)
+            k, s = right[f][i]
+            bay(b, X1, Y0 + BY * (i + 0.5), z, 90, BY, H, k, "render", st + 0.06 + 0.02 * i, fate(0), shut=s)
+        # posts stand a little proud of the walls
+        for i in range(5):
+            for y, d in ((Y0, -1), (Y1, 1)):
+                with b.set(step=st - 0.02, fate=some(0.55 if f else 0.9, seq(lambda p, q: p if p[:, 2].max() < 4 else p - [0, 0, 2.2], lean(r.uniform(2, 12))), topple(tilt=80)), char=0.7):
+                    b.box((X0 + BX * i, y + d * 0.05, z + H / 2), (0.36, 0.36, H), "conc", 0.015)
+        for i in (1, 2):
+            for x, d in ((X0, -1), (X1, 1)):
+                with b.set(step=st - 0.02, fate=some(0.5, lean(8), gone), char=0.7):
+                    b.box((x + d * 0.05, Y0 + BY * i, z + H / 2), (0.36, 0.36, H), "conc", 0.015)
+        # the slab above, in the pieces it breaks into
+        e = 0.22 if f == 0 else 0.42
+        for i in range(4):
+            for j in range(3):
+                x0 = X0 + BX * i - (e if i == 0 else 0)
+                x1 = X0 + BX * (i + 1) + (e if i == 3 else 0)
+                y0 = Y0 + BY * j - (e if j == 0 else 0)
+                y1 = Y0 + BY * (j + 1) + (e if j == 2 else 0)
+                with b.set(step=st + 0.14 + 0.008 * (i + j), fate=seq(drop(26, 0.45 + 0.7 * f, 0.5), crumple(0.10, 0.8)), char=0.85, tx=0.7):
+                    b.box(((x0 + x1) / 2, (y0 + y1) / 2, z + H + 0.11), (x1 - x0, y1 - y0, 0.22), "conc" if f == 0 else "felt")
+    T = 0.25 + 2 * (H + 0.22)  # the roof
+    # the edge of the roof
+    e = 0.36
+    for i in range(4):
+        for y, az in ((Y0 - e, -90), (Y1 + e, 90)):
+            with b.set(step=0.58 + 0.01 * i, fate=some(0.6, topple(az, 60, 0.4, 0.8), scatter(1.5, 60)), char=0.7):
+                w = BX + (e if i in (0, 3) else 0)
+                x = X0 + BX * (i + 0.5) + (-e / 2 if i == 0 else e / 2 if i == 3 else 0)
+                b.box((x, y, T + 0.10), (w, 0.20, 0.72), "render")
+                b.box((x, y, T + 0.49), (w, 0.30, 0.09), "zinc")
+    for i in range(3):
+        for x, az in ((X0 - e, 180), (X1 + e, 0)):
+            with b.set(step=0.60 + 0.01 * i, fate=some(0.6, topple(az, 60, 0.4, 0.8), scatter(1.5, 60)), char=0.7):
+                b.box((x, Y0 + BY * (i + 0.5), T + 0.10), (0.20, BY, 0.72), "render")
+                b.box((x, Y0 + BY * (i + 0.5), T + 0.49), (0.30, BY, 0.09), "zinc")
+    # over the door: a canopy, blast walls of sandbags, a number, a lamp
+    dx = X0 + 1.5 * BX
+    with b.piece(step=0.44, fate=topple(-90, 60), char=0.7):
+        b.box((dx, Y0 - 0.95, 2.78), (2.5, 1.7, 0.16), "conc", 0.02)
+        for s in (-1.1, 1.1):
+            b.bar((dx + s, Y0 - 1.65, 0.05), (dx + s, Y0 - 1.65, 2.7), 0.06, "frame", 8)
+    b.bagwall([(dx - 1.35, Y0 - 0.35), (dx - 1.35, Y0 - 2.4)], 8, 0.46, 0.08, 0.5)
+    b.bagwall([(dx + 1.35, Y0 - 0.35), (dx + 1.35, Y0 - 2.4)], 8, 0.48, 0.08, 0.5)
+    with b.piece(step=0.62, fate=gone):
+        b.box((dx, Y0 - 1.83, 2.80), (1.5, 0.05, 0.62), "green")
+        digits(b, "01", dx, Y0 - 1.87, 2.56, 0.46)
+    b.duckboard(dx, -3.0, 4.6, 0, 1.3, 0.24)
+    # sandbags on the roof: a post for the lookout at the front corner, with a roof of its own
+    with b.at(0, 0, T):
+        b.bagwall([(X0 + 0.1, Y0 + 2.9), (X0 + 0.1, Y0 + 0.1), (X0 + 3.4, Y0 + 0.1)], 6, 0.68, 0.05, 2)
+    aerials(b, X0, X1, Y0, Y1, T)
+    # out at the side: a steel stair to the upper floor
+    stairs(b, X1 + 0.95, Y0 - 1.0, Y0 + BY + 0.4, 0.1, 0.25 + H + 0.2, 0.62, 0.95)
+    with b.piece(step=0.63, fate=topple(tilt=70), char=0.6):
+        b.box((X1 + 0.85, Y0 + BY * 1.5 + 0.2, 0.25 + H + 0.18), (1.35, 1.9, 0.08), "frame")
+        for y in (0.75, 2.2):
+            b.bar((X1 + 1.42, Y0 + BY + y - 0.2, 0.05), (X1 + 1.42, Y0 + BY + y - 0.2, 0.25 + H + 0.15), 0.05, "frame", 6)
+    rail(b, [(X1 + 1.47, Y0 + BY + 0.5), (X1 + 1.47, Y0 + BY + 2.5), (X1 + 0.3, Y0 + BY + 2.5)], 0.25 + H + 0.2, 0.64)
+    # the coolers on the walls, the cables up to the roof, a rain pipe
+    for x, y, z, a in ((X0 - 0.36, 4.4, 5.3, -90), (X0 - 0.36, 7.2, 5.3, -90), (X0 - 0.36, 6.0, 2.4, -90), (X1 + 0.36, 7.4, 5.5, 90), (3.75, Y0 - 0.36, 3.75, 0), (-3.75, Y0 - 0.36, 3.72, 0)):
+        with b.piece(step=0.70, fate=scatter(1.2, 60), char=0.7):
+            b.aircon(x, y, z, a)
+    with b.piece(step=0.66, fate=gone):
+        for x, y in ((X0 - 0.12, Y0 + 0.35), (X1 + 0.12, Y1 - 0.35)):
+            b.bar((x * 1.03, y, 0.2), (x * 1.03, y, T), 0.055, "zinc", 6)
+    # the net: from the roof over the front yard
     def yard(x, y):
         v = (y + 8.6) / 8.2
         p = 0.34 * abs(math.cos((x + 0.45) * math.pi / 4.6)) * (0.4 + 0.6 * math.sin(math.pi * max(0, min(1, v))))
         return 2.45 + 0.35 * v + p - 0.25 * math.sin(math.pi * v)
-    for x in (-5.0, -0.45, 4.1):
-        for y in (-8.5, -4.6):
+    for x in (0.9, 3.4, 5.9):
+        for y in (-8.5, -3.6):
             with b.piece(step=0.74, fate=topple(tilt=80), char=0.8):
                 b.bar((x, y, 0), (x, y, yard(x, y)), 0.045, "wood", 5)
                 b.disc((x, y, yard(x, y) - 0.03), 0.28, 0.03, "wood", "z", 8)
             with b.set(step=0.76, fate=gone):
                 if y < -8:
                     b.rope((x, y, 2.4), (x, y - 1.5, 0.1))
-    b.net(-6.0, 5.1, -8.6, -0.45, yard, 0.80, 0.38, 0.34)
-    # under it: the map table, chairs, boxes, a stove
-    with b.piece(step=0.70, fate=topple(tilt=60), char=0.9):
-        b.box((-2.4, -5.6, 0.80), (2.2, 1.1, 0.05), "ply", 0.008)
-        b.box((-2.4, -5.6, 0.83), (1.5, 0.85, 0.012), "white")
-        for sx in (-1, 1):
-            b.beam((-2.4 + sx * 0.9, -6.05, 0.05), (-2.4 + sx * 0.9, -5.15, 0.78), 0.06, 0.05, "wood")
-            b.beam((-2.4 + sx * 0.9, -5.15, 0.05), (-2.4 + sx * 0.9, -6.05, 0.78), 0.06, 0.05, "wood")
-    for x, y, a in ((-3.0, -6.6, 10), (-1.7, -6.7, -15), (-2.2, -4.4, 170)):
-        with b.at(x, y, 0.05, a), b.piece(step=0.72, fate=scatter(1.2, 80), char=0.8, near=True):
-            b.box((0, 0, 0.45), (0.42, 0.42, 0.03), "tarp")
-            b.box((0, -0.21, 0.72), (0.42, 0.03, 0.30), "tarp")
-            for s in (-0.2, 0.2):
-                b.bar((s, -0.2, 0), (s, 0.2, 0.45), 0.012, "steel", 3)
-                b.bar((s, 0.2, 0), (s, -0.21, 0.85), 0.012, "steel", 3)
-    b.load(2.6, -6.6, "wood", 0.71, 12, 0.7)
-    b.load(4.0, -5.4, "ammo", 0.72, 80, 0.8)
-    b.load(-4.9, -3.0, "water", 0.72, 90, 0.7)
-    b.generator(4.9, 7.5, 180, 0.78)
-    for x, y in ((5.6, 5.1), (5.9, 4.6), (5.3, 4.5)):
+    b.net(0.4, 6.4, -8.6, -3.2, yard, 0.80, 0.46, 0.34)
+    # under it: the map table, chairs, boxes
+    with b.at(5.2, 0, 0):
+        with b.piece(step=0.70, fate=topple(tilt=60), char=0.9):
+            b.box((-2.4, -5.6, 0.80), (2.2, 1.1, 0.05), "ply", 0.008)
+            b.box((-2.4, -5.6, 0.83), (1.5, 0.85, 0.012), "white")
+            for sx in (-1, 1):
+                b.beam((-2.4 + sx * 0.9, -6.05, 0.05), (-2.4 + sx * 0.9, -5.15, 0.78), 0.06, 0.05, "wood")
+                b.beam((-2.4 + sx * 0.9, -5.15, 0.05), (-2.4 + sx * 0.9, -6.05, 0.78), 0.06, 0.05, "wood")
+        for x, y, a in ((-3.0, -6.6, 10), (-1.7, -6.7, -15), (-2.2, -4.4, 170)):
+            with b.at(x, y, 0.05, a), b.piece(step=0.72, fate=scatter(1.2, 80), char=0.8, near=True):
+                b.box((0, 0, 0.45), (0.42, 0.42, 0.03), "tarp")
+                b.box((0, -0.21, 0.72), (0.42, 0.03, 0.30), "tarp")
+                for s in (-0.2, 0.2):
+                    b.bar((s, -0.2, 0), (s, 0.2, 0.45), 0.012, "steel", 3)
+                    b.bar((s, 0.2, 0), (s, -0.21, 0.85), 0.012, "steel", 3)
+    b.load(5.9, -1.6, "wood", 0.71, 12, 0.7)
+    b.load(4.4, -1.5, "ammo", 0.72, 85, 0.8)
+    # the other side of the yard: power, stores, a trailer with a dish
+    b.generator(-6.0, -1.2, 0, 0.78)
+    b.generator(-6.0, -4.2, 0, 0.80)
+    b.load(-4.3, -9.6, "water", 0.72, 90, 0.7)
+    b.load(-5.9, -9.5, "tarp", 0.73, 90, 1.0)
+    for x, y in ((-6.3, -6.6), (-5.7, -6.7), (-6.2, -7.2)):
         with b.set(step=0.79, fate=scatter(1.0, 70), char=0.8):
             b.drum(x, y)
+    with b.at(-3.4, -7.0, 0.05, 20), b.piece(step=0.84, fate=topple(tilt=30), char=0.8):
+        b.box((0, 0, 0.62), (1.5, 2.3, 0.16), "green", 0.02)
+        b.box((0, 0.5, 0.95), (1.2, 1.1, 0.55), "green", 0.04)
+        for s in (-1, 1):
+            b.disc((s * 0.86, 0.1, 0.38), 0.38, 0.22, "rubber", "x", 14, bevel=0.03)
+            b.disc((s * 0.92, 0.1, 0.38), 0.19, 0.18, "green", "x", 10)
+            for y in (-0.95, 0.95):
+                b.bar((s * 0.7, y, 0.6), (s * 1.15, y * 1.2, 0.02), 0.035, "steel", 5)
+        b.tube([(0.4, -1.1, 0.6), (0, -2.0, 0.5), (-0.4, -1.1, 0.6)], 0.04, "steel", 5)
+    with b.at(-3.4, -7.0, 0.05, 20):
+        b.dish(0, 0.5, 2.0, 1.15, 200, 40, 0.92)
     with b.set(step=0.82, near=True, fate=gone):  # cables
-        b.tube([(4.4, 6.4, 0.1), (3.9, 5.9, 0.08), (3.6, 5.95, 0.1), (3.0, 5.75, 0.5)], 0.03, "black", 4)
-        b.tube([(-5.5, 7.4, 0.1), (-5.2, 6.4, 0.08), (-4.6, 6.2, 0.1), (-4.1, 5.8, 1.9)], 0.025, "black", 4)
+        b.tube([(-6.0, -0.1, 0.4), (-5.8, 0.6, 0.1), (-5.5, 1.3, 0.4), (-5.2, 1.4, 3.0)], 0.03, "black", 4)
+        b.tube([(-3.4, -5.7, 0.4), (-3.6, -3.4, 0.08), (-3.2, 0.2, 0.1), (-3.0, 1.35, 0.6)], 0.025, "black", 4)
     # the sentry's post at the way in
     b.bagwall([(3.0, -9.0), (3.0, -10.1), (4.9, -10.1)], 6, 0.50, 0.08, 0.45)
-    b.floodlight(-6.3, -9.9, 4.4, 25)
-    for i, (x, y) in enumerate(((-6.2, 9.9), (-5.2, 10.1), (-6.25, 9.2))):
+    b.floodlight(-6.3, -10.3, 4.8, 25)
+    b.floodlight(6.4, -10.3, 4.8, -25)
+    for i, (x, y) in enumerate(((6.3, 9.9), (6.25, 9.2))):
         with b.set(step=0.83, fate=scatter(1.0, 60)):
             b.crate(x, y, 0.05, 0.9, 0.6, 0.5, 8 * i, "green")
     # the ruin
-    b.heap(-0.3, 3.0, 3.6, 3.2, 1.0, 16, ("steel", "frame", "ply"))
-    b.heap(-2.2, -5.2, 2.2, 1.7, 0.4, 8)
-    b.crater(3.2, -3.4, 1.7)
+    b.heap(0.0, 5.8, 5.0, 4.4, 1.5, 34, ("conc", "render", "frame", "conc"), 0.6)
+    b.heap(-1.0, 0.6, 3.4, 1.8, 0.7, 14, ("conc", "render", "wood"), 0.6)
+    b.crater(1.6, -3.4, 1.7)
     return b
 
 
+def aerials(b, X0, X1, Y0, Y1, T):
+    """What stands on the roof of the headquarters."""
+    off = scatter(1.5, 70, 0.5)
+    # the stairhead, with a dish on it
+    with b.piece(step=0.66, fate=drop(38, 0.8, 0.8), char=0.8):
+        x, y = 1.1, Y1 - 1.6
+        b.box((x, y, T + 1.15), (2.7, 2.3, 2.3), "render", 0.01)
+        b.box((x, y, T + 2.36), (3.0, 2.6, 0.14), "conc", 0.01)
+        b.box((x - 0.5, y - 1.17, T + 1.05), (0.95, 0.06, 2.0), "green")
+        b.box((x + 0.75, y - 1.17, T + 1.5), (0.7, 0.05, 0.6), "glass")
+    b.dish(1.1, Y1 - 1.5, T + 3.3, 1.0, 215, 36, 0.93)
+    # the lookout's roof
+    for x, y in ((X0 + 0.3, Y0 + 0.3), (X0 + 3.1, Y0 + 0.3), (X0 + 0.3, Y0 + 2.7), (X0 + 3.1, Y0 + 2.7)):
+        with b.piece(step=0.75, fate=gone):
+            b.bar((x, y, T), (x, y, T + 2.05), 0.05, "wood", 5)
+    b.net(X0 - 0.5, X0 + 3.8, Y0 - 0.5, Y0 + 3.4, lambda x, y: T + 2.1 + 0.12 * math.sin(x * 2.1) - 0.10 * math.cos(y * 1.9), 0.82, 0.46, 0.34, gone)
+    # the mast, well above the roofs of the town
+    mx, my, mh = X0 + 1.3, Y1 - 1.2, 10.5
+    b.lattice(mx, my, mh, 0.86, T, 0.5, topple(140, 66, 0.6))
+    for i, (x, y) in enumerate(((X0 - 0.2, Y1 + 0.2), (X0 - 0.2, Y0 + 3.6), (mx + 4.2, Y1 + 0.2))):
+        for h in (0.55, 0.92):
+            with b.piece(step=0.9, fate=gone):
+                b.rope((mx, my, T + mh * h), (x, y, T + 0.5), 0.016)
+    for k, h in enumerate((0.62, 0.80, 0.94)):
+        with b.piece(step=0.90 + 0.01 * k, fate=off):
+            for a in range(3):
+                c, s = math.cos(a * TAU / 3 + 0.5), math.sin(a * TAU / 3 + 0.5)
+                b.box((mx + c * 0.42, my + s * 0.42, T + mh * h), (0.16, 0.36, 1.15), "white", 0.02, (0, 0, math.degrees(math.atan2(s, c))))
+    b.whip(mx, my, T + mh - 0.1, 2.6, 0.95)
+    b.whip(X1 - 0.4, Y0 + 0.5, T, 4.2, 0.93)
+    b.whip(X1 - 0.4, Y1 - 0.6, T, 3.6, 0.94)
+    b.whip(3.4, Y0 + 0.4, T, 3.0, 0.94)
+    # two big coolers and their ducts, a water tank
+    for y in (4.6, 6.7):
+        with b.piece(step=0.76, fate=off, char=0.8):
+            b.box((3.7, y, T + 0.62), (1.5, 1.1, 0.95), "grey", 0.03)
+            b.disc((3.7, y, T + 1.12), 0.40, 0.08, "black", "z", 14)
+            for s in (-1, 1):
+                b.box((3.7 + s * 0.5, y, T + 0.08), (0.12, 1.1, 0.16), "steel")
+            b.box((2.55, y, T + 0.45), (0.9, 0.45, 0.4), "zinc", 0.01)
+    with b.piece(step=0.77, fate=off, char=0.8):
+        b.disc((0.0, 4.3, T + 0.85), 0.75, 1.5, "tan", "z", 18, bevel=0.06)
+        b.box((0.0, 4.3, T + 0.05), (1.7, 1.7, 0.1), "steel")
+
+
+def cabin(b, x, y, z, step, fate, face="door", left=False, right=False):
+    """A living container, its door towards -y. left, right: that side can be seen."""
+    W, L, H = 2.44, 6.06, 2.72
+    with b.at(x, y, z), b.piece(step=step, fate=fate, char=0.75):
+        w, l = W / 2, L / 2
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                b.box((sx * (w - 0.08), sy * (l - 0.08), H / 2), (0.16, 0.16, H), "grey")
+        for sy in (-1, 1):
+            for zz in (0.09, H - 0.09):
+                b.box((0, sy * (l - 0.07), zz), (W - 0.3, 0.14, 0.18), "grey")
+        b.box((0, 0, H - 0.05), (W, L, 0.08), "felt")
+        b.box((0, l - 0.10, H / 2), (W - 0.3, 0.06, H - 0.3), "cabin")
+        for s, on in ((-1, left), (1, right)):
+            if on:
+                for zz in (0.09, H - 0.09):
+                    b.box((s * (w - 0.07), 0, zz), (0.14, L - 0.3, 0.18), "grey")
+                b.box((s * (w - 0.10), 0, H / 2), (0.06, L - 0.3, H - 0.3), "cabin")
+                for yy in (-1.6, 1.6):
+                    b.box((s * (w - 0.06), yy, 1.62), (0.08, 1.0, 0.95), "linen", 0.01)
+                    b.box((s * (w - 0.04), yy, 1.62), (0.07, 0.84, 0.78), "glass")
+                    b.box((s * (w - 0.02), yy, 2.0), (0.09, 0.9, 0.22), "linen")
+        f = -l + 0.10
+        b.box((0, f, H / 2), (W - 0.3, 0.06, H - 0.3), "cabin")
+        if face == "door":
+            b.box((-0.52, f - 0.04, 1.16), (0.92, 0.05, 2.02), "green")
+            b.box((-0.52, f - 0.07, 1.62), (0.46, 0.03, 0.55), "glass")
+            b.box((0.60, f - 0.04, 1.62), (0.86, 0.06, 0.92), "linen", 0.01)
+            b.box((0.60, f - 0.06, 1.62), (0.70, 0.05, 0.76), "glass")
+            b.box((0.60, f - 0.08, 1.92), (0.74, 0.06, 0.26), "linen")
+
+
 def barracks():
-    """Two long tents on duckboards and a cook's shelter."""
+    """Living containers stacked in two floors under one roof, a gallery and a stair before them,
+    a mess tent and the cook's shelter in the yard."""
     b = Site(12)
     b.pad(12.4, 18.4)
-    for i, x in enumerate((-3.0, 3.0)):
-        with b.piece(step=0.06 + 0.04 * i, fate=stay, char=0.8):  # floors
-            for k in range(6):
-                b.box((x, -5.55 + 1.98 * k + 0.6, 0.09), (4.6, 1.94, 0.08), "ply")
-        b.tent(x, 0.0, 11.8, 4.7, 1.75, 2.95, 0.22 + 0.06 * i, 0.46 + 0.08 * i, 6, side=0)
-        with b.piece(step=0.62 + 0.03 * i, fate=topple(tilt=75), char=0.7):  # stove pipe
-            s = 1 if x > 0 else -1
-            b.bar((x + s * 0.9, 3.4, 2.4), (x + s * 0.9, 3.4, 3.55), 0.065, "zinc", 8)
-            b.disc((x + s * 0.9, 3.4, 3.62), 0.13, 0.10, "zinc", "z", 8, r2=0.03)
-            b.disc((x + s * 0.9, 3.4, 2.62), 0.20, 0.03, "steel", "z", 8)
-        b.bagwall([(x - 2.5, 5.9), (x - 2.5, -5.7)] if x < 0 else [(x + 2.5, -5.7), (x + 2.5, 5.9)], 3, 0.14, 0.08, 0.25)
-        b.bagwall([(x + 0.95, -6.25), (x + 2.4, -6.25)], 4, 0.18, 0.05, 0.3)
-        b.bagwall([(x - 2.4, -6.25), (x - 0.95, -6.25)], 4, 0.18, 0.05, 0.3)
+    CY, F1 = 4.55, 2.98
+    # what they stand on, then the containers
+    with b.set(step=0.08, char=0.6):
+        for y in (2.2, 4.55, 6.9):
+            b.box((0, y, 0.09), (10.0, 0.5, 0.26), "conc", 0.01)
+    r = b.r
+    for f in (0, 1):
+        for i in range(4):
+            x = -3.66 + 2.44 * i
+            fate = crumple(0.35, 0.4) if f == 0 else seq(crumple(0.5, 0.4), lean(r.uniform(5, 16), r.choice((-90, 90, 250))), lambda p, q: p - [0, 0, 0.9])
+            if f and i == 2:
+                fate = seq(topple(-90, 58, 0.3, 1.0), crumple(0.4, 0.5))
+            cabin(b, x, CY, 0.22 + f * 2.76, 0.18 + 0.04 * i + 0.20 * f, fate, "door", i == 0, i == 3)
+    # the gallery
+    y0, y1 = 0.25, 1.55
+    for i in range(4):
+        x = -3.66 + 2.44 * i
+        with b.piece(step=0.52 + 0.01 * i, fate=some(0.5, topple(-90, 50), seq(topple(-90, 80), crumple(0.2, 0.7))), char=0.6):
+            b.box((x, (y0 + y1) / 2, F1), (2.42, y1 - y0, 0.09), "frame")
+    for i in range(5):
+        x = -4.88 + 2.44 * i
+        with b.piece(step=0.50, fate=some(0.5, lean(12), topple(tilt=80)), char=0.6):
+            b.beam((x, y0 + 0.05, 0.05), (x, y0 + 0.05, 5.85), 0.11, 0.11, "frame")
+    rail(b, [(-4.9, y1), (-4.9, y0), (4.2, y0)], F1 + 0.04, 0.56)
+    stairs(b, 5.35, -3.6, 0.35, 0.05, F1, 0.55, 0.9)
+    with b.piece(step=0.54, fate=topple(tilt=60), char=0.6):
+        b.box((5.3, 0.95, F1), (1.1, 1.2, 0.09), "frame")
+        for y in (0.45, 1.5):
+            b.beam((5.75, y, 0.05), (5.75, y, F1), 0.09, 0.09, "frame")
+    rail(b, [(5.82, 0.4), (5.82, 1.52), (4.95, 1.52)], F1 + 0.04, 0.57)
+    # the roof over it all: sheets on rafters, its ridge along x
+    E, R, ya, yb = 5.95, 7.35, -0.15, 7.95
+    ym = (ya + yb) / 2
+    for i in range(5):
+        x = -5.1 + 2.55 * i
+        with b.piece(step=0.60 + 0.01 * i, fate=some(0.5, topple(tilt=70), scatter(0.8, 40)), char=0.9):
+            b.beam((x, ya + 0.1, E - 0.08), (x, ym, R - 0.08), 0.07, 0.16, "wood")
+            b.beam((x, yb - 0.1, E - 0.08), (x, ym, R - 0.08), 0.07, 0.16, "wood")
+            b.beam((x, 1.6, E - 0.05), (x, yb - 0.4, E - 0.05), 0.07, 0.16, "wood")
+    n = 10
+    for i in range(n):
+        x0, x1 = -5.45 + 10.9 * i / n, -5.45 + 10.9 * (i + 1) / n + 0.03
+        lift = 0.014 * (i % 2)
+        for s in (0, 1):
+            f = seq(crumple(0.12, 0.8), sink(0.45, 0.5, 0.33, 0.4)) if r.random() < 0.55 else seq(topple(tilt=22, floor=0.2), crumple(0.4, 0.7), scatter(1.4, 12, 0.2))
+            with b.set(step=0.66 + 0.012 * i, fate=f, char=0.8):
+                a, c = (ya, E + lift), (ym, R + lift)
+                surf = "sheet_x"
+                if s == 0:
+                    b.sheet((x0, a[0], a[1]), (x1, a[0], a[1]), (x1, c[0], c[1]), (x0, c[0], c[1]), surf, 1, 4)
+                else:
+                    b.sheet((x1, yb, a[1]), (x0, yb, a[1]), (x0, c[0], c[1]), (x1, c[0], c[1]), surf, 1, 4)
+    with b.set(step=0.79, fate=gone):
+        b.prism([(ym - 0.3, R - 0.06), (ym, R + 0.09), (ym + 0.3, R - 0.06), (ym, R + 0.04)], "x", -5.47, 5.5, "zinc")
+    for s in (-1, 1):  # boarded gables, stove pipes through the roof
+        with b.piece(step=0.64, fate=gone):
+            pts = [(ya + 0.5, E + 0.02), (yb - 0.5, E + 0.02), (ym, R - 0.14)]
+            b.prism(pts, "x", s * 5.12 - 0.02, s * 5.12 + 0.02, "wood")
+        with b.piece(step=0.82, fate=topple(tilt=75), char=0.7):
+            x = s * 2.44
+            b.bar((x, 5.6, E), (x, 5.6, R + 0.75), 0.10, "zinc", 8)
+            b.disc((x, 5.6, R + 0.85), 0.20, 0.14, "zinc", "z", 8, r2=0.04)
+    for x in (-3.0, 4.2):
+        for z in (0.55, 3.35):
+            with b.piece(step=0.80, fate=scatter(1.0, 60), char=0.7):
+                b.aircon(x if z > 1 else x, 7.75, z, 180)
+    # washing on the gallery, packs and boots under it
+    with b.piece(step=0.86, fate=gone):
+        for k in range(8):
+            x = -4.5 + 0.62 * k + (0.9 if k > 3 else 0)
+            w, h = r.uniform(0.35, 0.5), r.uniform(0.5, 0.85)
+            s = r.choice(("linen", "canvas", "linen", "tarp"))
+            b.cloth(lambda u, v: (x + (u - 0.5) * w, y0 - 0.05 - 0.05 * math.sin(u * 7 + k) * (1 - v), F1 + 1.05 - h + h * v), 3, 2, s, True)
+    # the mess tent
+    with b.piece(step=0.12, fate=stay, char=0.8):
+        for k in range(4):
+            b.box((-3.2, -7.1 + 1.86 * k + 0.55, 0.09), (4.3, 1.82, 0.08), "ply")
+    b.tent(-3.2, -4.3, 7.6, 4.4, 1.75, 2.85, 0.30, 0.58, 4)
+    with b.piece(step=0.74, fate=topple(tilt=75), char=0.7):
+        b.bar((-4.1, -2.2, 2.2), (-4.1, -2.2, 3.5), 0.065, "zinc", 8)
+        b.disc((-4.1, -2.2, 3.57), 0.13, 0.10, "zinc", "z", 8, r2=0.03)
+    b.bagwall([(-5.75, -0.6), (-5.75, -8.2)], 4, 0.14, 0.08, 0.25)
+    b.bagwall([(-5.5, -8.6), (-4.1, -8.6)], 5, 0.18, 0.05, 0.3)
+    b.bagwall([(-2.2, -8.6), (-0.8, -8.6)], 5, 0.18, 0.05, 0.3)
     # walks
-    for k in range(5):
-        b.duckboard(0, -5.0 + 2.5 * k, 2.4, 0, 0.9, 0.16 + 0.015 * k)
     for k in range(4):
-        b.duckboard(-3.75 + 2.5 * k, -7.1, 2.4, 90, 0.9, 0.16 + 0.015 * k)
-    # the line between the tents, with washing
-    with b.piece(step=0.86, fate=gone, near=True):
-        for y in (-3.6, 2.2):
-            b.bar((-0.62, y, 0), (-0.62, y, 2.2), 0.04, "wood", 5)
-        b.rope((-0.62, -3.6, 2.1), (-0.62, 2.2, 2.1), 0.01, 0.14)
-        for k in range(9):
-            y = -3.2 + 0.62 * k
-            w, h = b.r.uniform(0.32, 0.5), b.r.uniform(0.45, 0.8)
-            z = 2.09 - 0.14 * math.sin(math.pi * (y + 3.6) / 5.8)
-            s = b.r.choice(("linen", "canvas", "tarp"))
-            b.cloth(lambda u, v: (-0.62 + 0.04 * math.sin(u * 7 + k) * (1 - v), y + (u - 0.5) * w, z - h + h * v), 3, 2, s, True)
-    # cooking: behind the tents
-    b.fly(-2.6, 7.6, 4.6, 2.5, 2.15, 2.5, 0.64)
-    with b.piece(step=0.72, fate=topple(tilt=35), char=0.8):  # field kitchen on wheels
+        b.duckboard(0.1, -7.2 + 2.3 * k, 2.2, 0, 1.0, 0.16 + 0.015 * k)
+    b.duckboard(-3.0, -0.2, 3.6, 90, 0.8, 0.2)
+    # cooking
+    b.fly(2.75, -2.1, 3.9, 2.6, 2.2, 2.55, 0.64)
+    with b.at(5.3, -9.7, 0), b.piece(step=0.72, fate=topple(tilt=35), char=0.8):  # field kitchen on wheels
         b.box((-3.5, 7.6, 0.85), (1.7, 1.05, 0.65), "green", 0.04)
         b.box((-3.5, 7.6, 1.20), (1.75, 1.10, 0.05), "zinc", 0.01)
         for x in (-3.95, -3.45, -2.98):
@@ -168,52 +453,44 @@ def barracks():
         for s in (-1, 1):
             b.disc((-3.5, 7.6 + s * 0.62, 0.38), 0.36, 0.18, "rubber", "y", 14, bevel=0.03)
             b.disc((-3.5, 7.6 + s * 0.67, 0.38), 0.18, 0.14, "green", "y", 10)
-        b.bar((-4.2, 7.95, 1.2), (-4.2, 7.95, 2.95), 0.06, "zinc", 7)
+        b.bar((-4.2, 7.95, 1.2), (-4.2, 7.95, 3.1), 0.06, "zinc", 7)
         b.bar((-2.65, 7.6, 0.62), (-1.7, 7.6, 0.5), 0.035, "steel", 5)
-    with b.piece(step=0.74, fate=topple(tilt=70), char=0.8):
-        b.box((-1.35, 7.5, 0.78), (1.4, 0.7, 0.05), "ply")
-        for sx in (-0.6, 0.6):
-            for sy in (-0.28, 0.28):
-                b.bar((-1.35 + sx, 7.5 + sy, 0.05), (-1.35 + sx, 7.5 + sy, 0.76), 0.025, "wood", 4)
-        with b.set(near=True):
-            for i in range(4):
-                b.disc((-1.8 + 0.3 * i, 7.5 + 0.1 * (i % 2), 0.88), 0.11, 0.17, "zinc", "z", 9)
-    b.load(-5.2, 7.9, "bags", 0.76, 90, 0.7)
-    b.load(-0.2, 8.0, "water", 0.77, 0, 0.7)
-    with b.piece(step=0.70, fate=topple(tilt=25), char=0.6):  # water tank on a stand
-        for sx in (-0.6, 0.6):
-            for sy in (-0.6, 0.6):
-                b.beam((1.6 + sx, 7.7 + sy, 0.0), (1.6 + sx * 0.9, 7.7 + sy * 0.9, 0.9), 0.10, 0.10, "wood")
-        b.box((1.6, 7.7, 0.93), (1.45, 1.45, 0.08), "wood")
-        b.disc((1.6, 7.7, 1.55), 0.62, 1.15, "tan", "z", 18, bevel=0.05)
-        b.disc((1.6, 7.7, 2.15), 0.20, 0.08, "steel", "z", 10)
-        b.bar((1.6, 7.05, 1.05), (1.6, 6.9, 1.05), 0.03, "steel", 5)
-    b.jerry(2.6, 7.3, 0.05, 20)
-    for i in range(4):
-        with b.set(step=0.80, fate=scatter(1.0, 70), char=0.8):
-            b.jerry(2.75 + 0.02 * i, 7.75 + 0.22 * i, 0.05, 90)
-    # benches and boxes by the doors, packs against the walls
-    for x in (-4.7, 4.7):
-        with b.piece(step=0.82, fate=scatter(0.8, 40), char=0.8):
-            b.box((x, -7.9, 0.47), (1.7, 0.30, 0.05), "wood")
-            for s in (-0.65, 0.65):
-                b.box((x + s, -7.9, 0.24), (0.06, 0.26, 0.44), "wood")
-    with b.piece(step=0.83, fate=scatter(0.8, 40), char=0.8):
-        b.box((0.0, -8.2, 0.76), (2.0, 0.8, 0.05), "wood")
-        for s in (-0.8, 0.8):
-            b.beam((s, -8.55, 0.05), (s, -7.85, 0.75), 0.07, 0.05, "wood")
-            b.beam((s, -7.85, 0.05), (s, -8.55, 0.75), 0.07, 0.05, "wood")
-    for x, y, a in ((-1.55, -6.55, 5), (1.5, -6.6, -8), (1.6, -7.7, 30)):
+    # tables and benches
+    for k, y in enumerate((-5.2, -7.0)):
+        with b.piece(step=0.80 + 0.02 * k, fate=scatter(0.8, 40), char=0.8):
+            b.box((3.1, y, 0.76), (2.4, 0.8, 0.05), "wood")
+            for s in (-0.95, 0.95):
+                b.beam((3.1 + s, y - 0.35, 0.05), (3.1 + s, y + 0.35, 0.75), 0.07, 0.05, "wood")
+                b.beam((3.1 + s, y + 0.35, 0.05), (3.1 + s, y - 0.35, 0.75), 0.07, 0.05, "wood")
+            for q in (-0.68, 0.68):
+                b.box((3.1, y + q, 0.46), (2.3, 0.28, 0.05), "wood")
+                for s in (-0.9, 0.9):
+                    b.box((3.1 + s, y + q, 0.23), (0.06, 0.24, 0.42), "wood")
+            with b.set(near=True):
+                for i in range(5):
+                    b.disc((2.2 + 0.42 * i, y + r.uniform(-0.25, 0.25), 0.84), 0.07, 0.12, r.choice(("zinc", "green")), "z", 8)
+    with b.piece(step=0.70, fate=topple(tilt=25), char=0.6):  # water tank on a stand, at the back
+        x, y = 0.6, 8.45
+        for sx in (-0.5, 0.5):
+            for sy in (-0.45, 0.45):
+                b.beam((x + sx, y + sy, 0.0), (x + sx * 0.9, y + sy * 0.9, 0.9), 0.10, 0.10, "wood")
+        b.box((x, y, 0.93), (1.3, 1.15, 0.08), "wood")
+        b.disc((x, y, 1.55), 0.56, 1.15, "tan", "z", 18, bevel=0.05)
+    b.generator(3.6, 8.5, 90, 0.78)
+    b.load(-3.6, 8.5, "bags", 0.76, 0, 0.7)
+    b.load(-2.0, 8.5, "water", 0.77, 0, 0.7)
+    for x, y, a in ((1.2, -0.9, 5), (1.3, -8.0, -8), (5.2, -5.6, 80), (5.3, -6.7, 95)):
         with b.set(step=0.84, fate=scatter(0.9, 60), char=0.8):
             b.crate(x, y, 0.05, 0.85, 0.5, 0.42, a, "green")
     for i in range(7):  # packs
         with b.piece(step=0.86, fate=some(0.5, scatter(0.8, 60)), char=0.8, near=True):
-            b.box((0.62, -2.4 + 0.55 * i, 0.33), (0.30, 0.40, 0.55), "tarp" if i % 3 else "canvas", 0.09, (0, b.r.uniform(4, 14), b.r.uniform(-9, 9)), None, 2, True)
-    b.floodlight(5.5, 7.6, 3.6, 200)
-    b.generator(4.4, 7.7, 90, 0.78)
-    b.heap(-3.0, 0.5, 1.9, 4.4, 0.35, 14, ("wood", "zinc", "steel"))
-    b.heap(3.0, -1.5, 1.9, 3.6, 0.4, 12, ("wood", "zinc", "steel"))
-    b.crater(1.6, 2.6, 1.6)
+            b.box((-3.9 + 0.5 * i, 1.25, 0.36), (0.40, 0.30, 0.55), "tarp" if i % 3 else "canvas", 0.09, (r.uniform(-14, -4), 0, r.uniform(-9, 9)), None, 2, True)
+    b.floodlight(5.6, -8.4, 4.4, -20)
+    b.barrier(3.4, -8.7, 0, 2.0, 0.12)
+    # the ruin
+    b.heap(0.0, 4.4, 4.6, 3.0, 0.9, 24, ("wood", "sheet_x", "steel", "cabin"), 0.8)
+    b.heap(-3.0, -4.0, 1.9, 3.0, 0.35, 10, ("wood", "zinc", "steel"))
+    b.crater(2.0, -3.8, 1.6)
     return b
 
 
@@ -279,13 +556,13 @@ def depot():
     with b.set(step=0.66, fate=scatter(2.0, 85), char=0.9):
         b.drum(-5.0, -2.75, 0.05, "tan", True, 20)
     # the stores: a container, rows of pallets, a stack under a net
-    b.container(6.9, 3.9, 0.12, 0, step=0.32, surf="tan", fate=crumple(0.5, 0.5))
+    b.container(6.9, 3.9, 0.12, 0, step=0.32, surf="oxide", fate=crumple(0.5, 0.5))
+    b.container(7.0, 4.15, 2.73, 4, step=0.44, surf="blue", fate=seq(crumple(0.4, 0.5), topple(-90, 28, 0.6, 1.2)))
     with b.set(step=0.30):
         for y in (1.6, 6.2):
             b.beam((5.6, y, 0.10), (8.2, y, 0.10), 0.22, 0.14, "wood")
     with b.set(step=0.66, fate=gone):
-        b.shrouded(6.9, 4.6, 2.73, 1.9, 3.4, 0.55)
-        b.crate(6.7, 1.9, 2.73, 1.1, 0.8, 0.5, 8)
+        b.shrouded(7.0, 4.9, 5.33, 1.8, 3.0, 0.5)
     kinds = ["ammo", "tarp", "wood", "ammo", "tarp", "wood", "water", "ammo", "bags", "tarp", "cans", "wood"]
     k = 0
     for gx in range(3):
@@ -354,8 +631,9 @@ def depot():
     return b
 
 
-def shed(b, W, D, eave, ridge, bays, frame, roof, clad, floor_step, surf_roof, surf_cladx, surf_clady, back=True, sides=(1.0, 1.0), front=None, fall=0.5):
-    """A steel portal-framed building, long way along y. sides: how much of each bay's wall is clad."""
+def shed(b, W, D, eave, ridge, bays, frame, roof, clad, floor_step, surf_roof, surf_cladx, surf_clady, back=True, sides=(1.0, 1.0), front=None, fall=0.5, light=()):
+    """A steel portal-framed building, long way along y. sides: how much of each bay's wall is clad.
+    light: which strips of the roof let the day in."""
     H = W / 2
     ys = [-D / 2 + D * i / bays for i in range(bays + 1)]
     r = b.r
@@ -389,14 +667,15 @@ def shed(b, W, D, eave, ridge, bays, frame, roof, clad, floor_step, surf_roof, s
             e = 0.35
             z0 = eave + 0.19 - e * (ridge - eave) / H
             lift = 0.012 * (i % 2)
+            skin = "light_y" if i in light else surf_roof
             a, c = (s * (H + e), z0 + lift), (0, ridge + 0.19 + lift)
             g = noise.noise(Vector((s * 4.0, y0 * 0.42, 2.0))) + r.uniform(-0.12, 0.12)
             f = seq(sink(0.34, 0.75, 0.33, 0.35, 3.0), crumple(0.12, 0.9)) if g < 0.55 - fall else seq(topple(tilt=20, floor=0.15), crumple(0.4, 0.7))
             with b.set(step=roof + 0.13 * (i + (0.5 if s > 0 else 0)) / m, fate=f, char=0.75):
                 if s > 0:
-                    b.sheet((a[0], y0, a[1]), (a[0], y1 + 0.03, a[1]), (c[0], y1 + 0.03, c[1]), (c[0], y0, c[1]), surf_roof, 1, 4)
+                    b.sheet((a[0], y0, a[1]), (a[0], y1 + 0.03, a[1]), (c[0], y1 + 0.03, c[1]), (c[0], y0, c[1]), skin, 1, 4)
                 else:
-                    b.sheet((a[0], y1 + 0.03, a[1]), (a[0], y0, a[1]), (c[0], y0, c[1]), (c[0], y1 + 0.03, c[1]), surf_roof, 1, 4)
+                    b.sheet((a[0], y1 + 0.03, a[1]), (a[0], y0, a[1]), (c[0], y0, c[1]), (c[0], y1 + 0.03, c[1]), skin, 1, 4)
     with b.set(step=roof + 0.14, fate=gone):
         b.prism([(-0.32, ridge + 0.12), (0, ridge + 0.27), (0.32, ridge + 0.12), (0, ridge + 0.22)], "y", -D / 2 - 0.26, D / 2 + 0.26, "zinc")
     # walls
@@ -482,7 +761,28 @@ def motors():
             for j in range(3):
                 b.box((-5.7 + 4.2 * i, -0.9 + 4.2 * j, 0.04), (4.17, 4.17, 0.14), "oilfloor", 0.01)
     with b.at(-1.5, 3.3):
-        shed(b, 12.6, 12.6, 4.3, 5.9, 3, 0.20, 0.44, 0.58, 0, "sheet_y", "clad_x", "clad_y", True, (1.0, 0.36), None, 0.45)
+        shed(b, 12.6, 12.6, 4.3, 5.9, 3, 0.20, 0.44, 0.58, 0, "rust_y", "pale_x", "pale_y", True, (1.0, 0.36), None, 0.45, (3, 8))
+        # a board across the front, its number on it, and lamps over the way in
+        with b.piece(step=0.72, fate=topple(-90, 70), char=0.7):
+            b.box((0, -6.62, 4.72), (12.9, 0.10, 0.62), "green", 0.01)
+            digits(b, "14", 0, -6.68, 4.50, 0.44)
+            for x in (-4.6, 4.6):
+                for i in range(6):
+                    b.box((x - 0.75 + 0.3 * i, -6.68, 4.72), (0.15, 0.015, 0.60), "white" if i % 2 else "red")
+        for x in (-6.3, 0, 6.3):
+            with b.piece(step=0.74, fate=gone):
+                b.tube([(x, -6.6, 5.1), (x, -7.2, 5.35), (x, -7.5, 5.2)], 0.03, "steel", 5)
+                b.disc((x, -7.5, 5.08), 0.20, 0.14, "green", "z", 10, r2=0.08)
+        # an office leaning on the closed side, its stove pipe up past the eaves
+        with b.piece(step=0.70, fate=seq(crumple(0.35, 0.5), topple(180, 24, 0.0, 0.3)), char=0.8):
+            b.box((-6.98, 2.2, 1.35), (1.1, 4.4, 2.6), "render")
+            b.prism([(-7.75, 2.62), (-6.4, 3.05), (-6.4, 3.13), (-7.75, 2.70)], "y", -0.2, 4.6, "rust_y")
+            for y in (1.0, 3.2):
+                b.box((-7.55, y, 1.55), (0.06, 1.1, 0.95), "linen", 0.01)
+                b.box((-7.58, y, 1.55), (0.05, 0.94, 0.78), "glass")
+        with b.piece(step=0.76, fate=topple(tilt=75), char=0.7):
+            b.bar((-7.2, 3.9, 2.7), (-7.2, 3.9, 5.9), 0.10, "zinc", 8)
+            b.disc((-7.2, 3.9, 6.0), 0.19, 0.13, "zinc", "z", 8, r2=0.04)
     # a lorry's frame on stands, engine out
     with b.at(-3.6, 1.6, 0.12), b.piece(step=0.78, fate=seq(crumple(0.25, 0.5), lean(9)), char=1.0):
         for s in (-0.42, 0.42):
@@ -552,7 +852,7 @@ def motors():
     b.load(-6.6, -7.2, "ammo", 0.84, 4, 1.0)
     b.load(-5.2, -7.4, "tarp", 0.85, -6, 0.9)
     forklift(b, -5.6, -5.3, 200, 0.88)
-    b.generator(-8.1, -2.6, 0, 0.86)
+    b.generator(-8.4, -2.6, 0, 0.86)
     b.floodlight(4.9, -8.6, 4.4, 30)
     with b.set(step=0.9, near=True, fate=gone):  # lamps under the roof
         for y in (-0.5, 4.5):
@@ -604,7 +904,7 @@ def armour():
         return 5.05 if abs(x) < half else 0.25
 
     with b.at(0, cy):
-        shed(b, W, D, 6.0, 7.75, 4, 0.16, 0.42, 0.56, 0, "sheet_y", "clad_x", "clad_y", True, (1.0, 1.0), front, 0.5)
+        shed(b, W, D, 6.0, 7.75, 4, 0.16, 0.42, 0.56, 0, "sheet_y", "clad_x", "clad_y", True, (1.0, 1.0), front, 0.5, (2, 5, 9, 12))
         f = -D / 2 - 0.30
         with b.set(step=0.36, fate=seq(topple(-90, 40), crumple(0.3, 0.5))):
             b.section((-half * 2 + 0.2, f, 5.12), (half * 2 - 0.2, f, 5.12), 0.16, 0.24, "frame")
@@ -619,6 +919,26 @@ def armour():
                     b.box((x0, f - 0.15, z), (3.4, 0.05, 0.14), "frame")
                 for q in (-1.68, 0, 1.68):
                     b.box((x0 + q, f - 0.15, 2.55), (0.12, 0.05, 4.8), "frame")
+        # numbers on the doors, warning stripes at the sides of the way in, a board over it
+        for s, t in ((-1, "15"), (1, "21")):
+            x0 = s * (half + 1.62) - (0.0 if s < 0 else 0.9)
+            with b.piece(step=0.80, fate=gone):
+                digits(b, t, x0, f - 0.19, 2.75, 1.15)
+        for s in (-1, 1):
+            with b.piece(step=0.70, fate=topple(tilt=70), char=0.7):
+                x0 = s * (half + 0.02)
+                b.box((x0, f + 0.05, 1.3), (0.24, 0.40, 2.6), "ochre", 0.01)
+                for i in range(5):
+                    b.box((x0, f + 0.05, 0.25 + 0.52 * i), (0.26, 0.42, 0.24), "black")
+        with b.piece(step=0.78, fate=topple(-90, 80), char=0.8):
+            b.prism([(f - 0.02, 5.62), (f - 1.5, 5.30), (f - 1.5, 5.38), (f - 0.02, 5.72)], "x", -4.4, 4.4, "oxide")
+            for x in (-4.2, 0, 4.2):
+                b.bar((x, f - 1.4, 5.30), (x, f, 4.75), 0.035, "frame", 4)
+        # a lean-to for stores down one side, with a roof of its own
+        with b.piece(step=0.64, fate=seq(crumple(0.35, 0.5), topple(0, 30, 0.0, 0.4)), char=0.8):
+            b.prism([(W / 2 + 0.15, 3.35), (W / 2 + 2.35, 2.62), (W / 2 + 2.35, 2.70), (W / 2 + 0.15, 3.43)], "y", -2.6, 3.4, "oxide")
+            for y in (-2.45, 0.4, 3.25):
+                b.beam((W / 2 + 2.2, y, 0.05), (W / 2 + 2.2, y, 2.65), 0.10, 0.10, "frame")
         # windows high in the walls, ventilators on the ridge
         for s in (-1, 1):
             for i in range(4):
