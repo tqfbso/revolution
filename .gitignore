@@ -5,3 +5,4 @@ dist
 art/out/
 art/command/out/
 __pycache__/
+art/front/out/
