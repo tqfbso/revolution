@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
 import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
-import { GROUND } from '../sim/front/war';
+import { DART, GROUND } from '../sim/front/war';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
@@ -546,6 +546,13 @@ export function control(o: {
           if (h.side === me)
             marks.round(PLACES[i].x / M, PLACES[i].z / M, GROUND / M, COL.pick, 0.8, 9);
         });
+        // What this jammer would cover, and what the others do.
+        if (kind === 'jammer') {
+          for (const g of ghosts) marks.round(g.x / M, g.z / M, DART.jam / M, COL.ours, 0.6, 4);
+          for (const b of w.buildings)
+            if (b.side === me && b.kind === 'jammer' && !b.dead)
+              marks.round(b.x / M, b.z / M, DART.jam / M, COL.ours, 0.4, 4);
+        }
         if (o_.inside.length)
           for (const h of town.houses)
             if (
@@ -573,6 +580,7 @@ export function control(o: {
       }
       if (building) {
         const b = building;
+        if (b.kind === 'jammer') marks.round(b.x / M, b.z / M, DART.jam / M, COL.ours, 0.6, 4);
         const s = BUILDINGS[b.kind];
         if (b.house >= 0) {
           const h = town.houses[b.house];

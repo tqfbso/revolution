@@ -96,6 +96,8 @@ export interface Unit {
   held: number;
   /** ticks a vehicle has spent close to its spot or to the end of the way */
   close: number;
+  /** the drone a carrier's gun is following */
+  sky: Dart | null;
   /** a lorry's load, its place, and whether it is on the way home */
   load: number;
   fuel: number;
@@ -149,6 +151,9 @@ export type Event =
   | { t: 'strike'; at: P3; wall: boolean; big: number }
   | { t: 'gun'; c: Unit | Building; at: P3; to: P3; big: boolean }
   | { t: 'rocket'; m: Unit; at: P3; to: P3 }
+  | { t: 'launch'; d: Dart }
+  | { t: 'flak'; c: Unit; at: P3; to: P3 }
+  | { t: 'downed'; at: P3; d: Dart | null }
   | { t: 'hole'; house: number; at: P3; n: [number, number]; r: number; soot: number }
   | { t: 'blast'; at: P3; r: number }
   | { t: 'smoke'; x: number; z: number; ticks: number }
@@ -250,6 +255,24 @@ export interface Drone {
   z: number;
 }
 
+/** An attack drone on its way to what its pilot has picked out. */
+export interface Dart {
+  id: number;
+  side: Side;
+  m: Unit;
+  t: Target;
+  x: number;
+  z: number;
+  /** how high above the ground */
+  y: number;
+  from: number;
+  /** it has struck, or come down */
+  done: boolean;
+}
+/** Attack drones: how far one flies in a tick, how high; how near a jammer brings it down; how far
+ * a carrier and a soldier can hit it from. */
+export const DART = { pace: 1100, high: 14000, jam: 75000, flak: 170000, small: 60000 };
+
 /** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
  * it is what a computer can still move, draw and send to friends smoothly. */
 export const ROOM = 500;
@@ -298,6 +321,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const later: Later[] = [];
   const screens: { x: number; z: number; from: number; until: number }[] = [];
   const eyes: Drone[] = [];
+  const darts: Dart[] = [];
+  let launched = 0;
+  /** how many attack drones have struck each side */
+  const struck = [0, 0];
   const store = [
     { supplies: opt.supplies?.[0] ?? START.supplies, fuel: opt.fuel?.[0] ?? START.fuel },
     { supplies: opt.supplies?.[1] ?? START.supplies, fuel: opt.fuel?.[1] ?? START.fuel },
@@ -477,6 +504,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       smoked: NEVER,
       held: 0,
       close: 0,
+      sky: null,
       load: 0,
       fuel: 0,
       haul: -1,
@@ -1219,6 +1247,171 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     });
   };
 
+  // ---------------------------------------------------------------- attack drones
+  /** Whether a point is within reach of one of a side's jammers; `known` asks only for those seen. */
+  const jammed = (side: Side, x: number, z: number, known: boolean): boolean =>
+    buildings.some(
+      (b) =>
+        b.side === side &&
+        b.kind === 'jammer' &&
+        standing(b) &&
+        (!known || b.known) &&
+        dist(b.x - x, b.z - z) < DART.jam,
+    );
+  const outdoors = (t: Target) => alive(t) && (isBuilding(t) ? t.house < 0 : !t.foot);
+  /** What a drone would go for: armour first, then lorries, bunkers and guns. It needs no clear view
+   * from the pilot, only that somebody of his side has seen it. */
+  const prey = (side: Side, x: number, z: number, reach: number): Target | null => {
+    let best: Target | null = null;
+    let bv = 1 << 30;
+    const put = (t: Target, k: number, enough: number) => {
+      const d = dist(t.x - x, t.z - z);
+      if (d > reach) return;
+      const v = idiv(d * k, 100) + roll(20000);
+      if (v >= bv || jammed(other(side), t.x, t.z, true)) return;
+      let n = 0;
+      for (const a of darts) if (a.t === t) n++;
+      if (n < enough) [best, bv] = [t, v];
+    };
+    for (const u of inView[side])
+      if (!u.foot && !u.dead)
+        put(u, u.kind === 'tank' ? 70 : u.kind === 'ifv' ? 100 : 170, 1 + idiv(u.hp, 125));
+    for (const b of found[side])
+      if (b.house < 0 && !b.dead && (b.kind === 'bunker' || b.kind === 'gunpit'))
+        put(b, 180, 1 + idiv(b.hp, 200));
+    return best;
+  };
+  const launch = (u: Unit, t: Target) => {
+    const d: Dart = {
+      id: launched++,
+      side: u.side,
+      m: u,
+      t,
+      x: u.x,
+      z: u.z,
+      y: 900,
+      from: tick,
+      done: false,
+    };
+    darts.push(d);
+    u.fired = tick;
+    events.push({ t: 'launch', d });
+    say(u.side, 'launch', u.x, u.z, s(40));
+  };
+  const spotOf = (d: Dart): P3 => [d.x, up(d.x, d.z) + d.y, d.z];
+  const drop = (d: Dart) => {
+    if (d.done) return;
+    d.done = true;
+    events.push({ t: 'downed', at: spotOf(d), d });
+  };
+  const flak = (c: Unit, d: Dart) => {
+    const a = (c.yaw + c.turret) & 65535;
+    c.fired = c.seen = tick;
+    events.push({
+      t: 'flak',
+      c,
+      at: [
+        c.x + idiv(isin(a) * 3200, TRIG_ONE),
+        up(c.x, c.z) + 2300,
+        c.z + idiv(icos(a) * 3200, TRIG_ONE),
+      ],
+      to: spotOf(d),
+    });
+    if (chance(4800)) drop(d);
+  };
+  const strikeOf = (d: Dart) => {
+    const { t, m } = d;
+    const [x, y, z] = aim(t, d.x, d.z);
+    d.done = true;
+    events.push({ t: 'blast', at: [x, y, z], r: 850 });
+    burst(x, z, 3500, 4500, d.x, d.z);
+    struck[t.side]++;
+    if (isBuilding(t)) return batter(t, 150);
+    // One that moves is harder to hit just so.
+    if (!chance(Math.abs(t.speed) > 1500 ? 7000 : 8800)) return;
+    events.push({ t: 'strike', at: [x, y, z], wall: false, big: 5000 });
+    smash(t, t.kind === 'tank' ? span(100, 160) : span(110, 190));
+    if (t.dead && t.kind === 'tank') say(m.side, 'kill:pilot', t.x, t.z, s(45));
+  };
+  const fly = () => {
+    for (const d of darts) {
+      // Nobody at the sticks, or no signal: it falls where it is.
+      if (d.m.dead || jammed(other(d.side), d.x, d.z, false)) {
+        drop(d);
+        continue;
+      }
+      if (!outdoors(d.t)) {
+        const t = prey(d.side, d.x, d.z, 90000);
+        if (!t) {
+          drop(d);
+          continue;
+        }
+        d.t = t;
+      }
+      const dx = d.t.x - d.x;
+      const dz = d.t.z - d.z;
+      const l = dist(dx, dz);
+      if (l < DART.pace + 600) {
+        strikeOf(d);
+        continue;
+      }
+      d.x += idiv(dx * DART.pace, l);
+      d.z += idiv(dz * DART.pace, l);
+      // Up, along, and down on it over the last fifty metres.
+      d.y = Math.min(DART.high, 900 + (tick - d.from) * 450, 1500 + idiv(l * 25, 100));
+      if (l < 160000 && !isBuilding(d.t)) say(d.t.side, 'drone', d.t.x, d.t.z, s(40));
+      if ((tick + d.id) % 10 === 0) {
+        let n = 0;
+        around(d.x, d.z, DART.small, (u) => {
+          if (u.side === d.side || !u.foot || u.fear > 650 || u.speed > 3600 || n >= 8 || d.done)
+            return;
+          n++;
+          if (chance(4000)) {
+            const from: P3 = [u.x, up(u.x, u.z) + 1500, u.z];
+            events.push({
+              t: 'shot',
+              m: u,
+              at: from,
+              to: spotOf(d),
+              trace: chance(3000),
+              mg: u.kind === 'gunner',
+            });
+          }
+          if (chance(u.kind === 'gunner' ? 320 : 170)) drop(d);
+        });
+      }
+    }
+    if (tick % 5 === 0)
+      for (const c of live) {
+        if (c.kind !== 'ifv' || c.dead) continue;
+        let bd = DART.flak;
+        c.sky = null;
+        for (const d of darts) {
+          if (d.side === c.side || d.done) continue;
+          const e = dist(d.x - c.x, d.z - c.z);
+          if (e < bd) [c.sky, bd] = [d, e];
+        }
+      }
+    for (let i = darts.length - 1; i >= 0; i--) if (darts[i].done) darts.splice(i, 1);
+  };
+  /** A pilot: kneels, sends one off, and makes the next ready. */
+  const pilot = (u: Unit) => {
+    if (tick < u.scan) return;
+    u.scan = tick + span(12, 26);
+    let t: Target | null = null;
+    if (u.fix) {
+      if (!alive(u.fix)) rest(u);
+      else if (outdoors(u.fix) && dist(u.fix.x - u.x, u.fix.z - u.z) < UNITS.pilot.reach) t = u.fix;
+    }
+    if (tick > u.wait && u.fear < 650 && u.house < 0)
+      t ??= prey(u.side, u.x, u.z, UNITS.pilot.reach);
+    u.target = t;
+    if (!t || u.speed > 500 || tick <= u.wait || u.fear >= 650 || u.house >= 0) return;
+    u.yaw = angle(t.x - u.x, t.z - u.z);
+    u.tube = s(1.8);
+    u.wait = tick + span(s(32), s(42));
+  };
+
   const land = (l: Later) => {
     if (l.k === 'shell') {
       events.push({ t: 'shell', x: l.x, z: l.z, ticks: l.ticks });
@@ -1444,6 +1637,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     gunner: { foot: 100, cars: 0, built: 160 },
     engineer: { foot: 100, cars: 0, built: 0 },
     rocket: { foot: 0, cars: 100, built: 130 },
+    pilot: { foot: 0, cars: 100, built: 180 },
   };
   const LORRIES = { foot: 0, cars: 100, built: 0 };
 
@@ -1454,7 +1648,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (u.tube > 0) {
       u.tube--;
       u.speed = 0;
-      if (u.tube === 18 && alive(u.target)) rocket(u, u.target);
+      if (u.tube === 18 && alive(u.target)) {
+        if (u.kind === 'pilot') launch(u, u.target);
+        else rocket(u, u.target);
+      }
       return;
     }
     const contact = tick - u.contact < s(6);
@@ -1533,6 +1730,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (!((tick + u.id) & 3)) u.cover = coverAt(u.x, u.z);
     }
     if (u.task === 'work' && u.there) return labour(u);
+    if (u.kind === 'pilot') return pilot(u);
 
     // Shooting.
     if (tick >= u.scan) {
@@ -1597,7 +1795,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
   /** An idle man with an enemy near whom he can not see goes a little way toward him. */
   const seek = (u: Unit) => {
-    if (u.kind === 'engineer') return;
+    if (u.kind === 'engineer' || u.kind === 'pilot') return;
     let best: Unit | null = null;
     let bd = 75000;
     for (const e of inView[u.side]) {
@@ -2029,6 +2227,16 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       }
     }
     if (lorry) return;
+    // A drone comes before anything on the ground.
+    if (c.sky && !c.sky.done) {
+      const a = (angle(c.sky.x - c.x, c.sky.z - c.z) - c.yaw) & 65535;
+      c.turret = turnTo(c.turret, a, 900);
+      if (Math.abs(swing(c.turret, a)) < 1300 && tick > c.wait) {
+        flak(c, c.sky);
+        c.wait = tick + span(28, 44);
+      }
+      return;
+    }
     if (tick >= c.scan) {
       c.scan = tick + span(14, 30);
       let to: Target | null = null;
@@ -2627,6 +2835,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const o = UNITS[c.kind];
       if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind) || b.queue.length >= 8)
         return false;
+      if (o.needs && !has(side, o.needs)) return false;
       if (!afford(side, o) || used(side) + o.room * o.n > ROOM) return false;
       if (c.kind === 'lorry' && lorryRoom(side) < 1) return false;
       pay(side, o);
@@ -2681,6 +2890,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     store,
     screens,
     eyes,
+    darts,
+    struck,
     events,
     tally,
     inN,
@@ -2733,9 +2944,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         const e = eyes[i];
         const t = tick - e.from;
         const k = Math.min(e.go, t, 2 * e.go + EYES.stay - t);
-        if (k < 0) eyes.splice(i, 1);
         e.x = e.x0 + idiv((e.x1 - e.x0) * Math.max(0, k), e.go);
         e.z = e.z0 + idiv((e.z1 - e.z0) * Math.max(0, k), e.go);
+        const lost_ = tick % 5 === 0 && jammed(other(e.side), e.x, e.z, false);
+        if (lost_) events.push({ t: 'downed', at: [e.x, up(e.x, e.z) + 25000, e.z], d: null });
+        if (k < 0 || lost_) eyes.splice(i, 1);
       }
       if (tick % 5 === 0) review();
       if (tick % 20 === 3) muster();
@@ -2774,6 +2987,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         } else carStep(u);
       }
       for (const b of buildings) if (standing(b)) buildingStep(b);
+      if (darts.length) fly();
       lookOut();
       if (fallen) {
         fallen = false;
@@ -2794,6 +3008,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     hash(): number {
       let h = hashNum(FNV_OFFSET, tick);
       h = hashNum(h, rng[0]);
+      for (const d of darts) h = hashNum(h, d.x * 31 + d.z);
       for (const u of live) {
         h = hashNum(h, u.x);
         h = hashNum(h, u.z);

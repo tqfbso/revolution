@@ -24,7 +24,8 @@ enemy's command post before he does it to you. Twenty-five to forty minutes.
    mends vehicles, treats the wounded and opens new ground to build on.
 4. **Supply is something you see.** Places you hold load lorries, which drive to your nearest depot.
    Nobody has to order them, but they can be ambushed and have to be kept safe.
-5. **Every building gives a button.** Mortar pits give barrages and smoke, a drone post gives eyes.
+5. **Every building gives a button.** Mortar pits give barrages and smoke, a drone post gives eyes
+   and drone pilots.
    Lose the building, lose the button.
 
 ## Command
@@ -74,6 +75,26 @@ be overrun on Easy.
 One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
 missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
 The numbers are in `src/sim/front/kinds.ts`.
+
+## Attack drones
+
+Asked for by Fabio on 23 December 2026. **Drone pilots** (two for 180 supplies, from a barracks, once
+a drone post stands) kneel anywhere within 420 m of a vehicle, bunker or anti-tank gun that somebody
+of their side has seen, and fly a drone with a warhead into it. They need no clear view of it. About
+three hits finish a tank, one or two a carrier, and the next drone takes 32 to 42 seconds. They never go for
+soldiers, and up close the pilots are easy prey.
+
+What stops them, each worth having for something else as well except the first:
+
+- A **jammer** (140 supplies): every enemy drone within 75 m drops, recon drones too. The ring shows
+  while one is placed or selected.
+- **Carriers** shoot at drones within 170 m before anything else, and hit every other burst. Two
+  carriers with a tank column stop nearly all.
+- **Soldiers** within 60 m of its path shoot at it: a dozen riflemen bring down about one in three.
+- Killing the pilot drops his drone.
+
+The computer sends pilots from 12 minutes on Normal and 8 on Hard, never on Easy, and answers being
+struck with jammers and more carriers. The numbers are in `DART` in `src/sim/front/war.ts`.
 
 ## Great armies
 
@@ -142,6 +163,7 @@ the vehicles, and the origin is on the ground in the middle.
 | `forward`  | Forward post: tent with a white cross on green, generator, tool racks | 10 x 10          | 3       |
 | `mortars`  | Mortar pit: two tubes in a ring of earth walls, ready ammunition      | 10 x 10          | 2       |
 | `drones`   | Drone post: container with aerials, launch pads, a net                | 8 x 8            | 5       |
+| `jammer`   | Jammer: mast with panel aerials, cabinets, a generator, sandbags      | 6 x 6            | 8       |
 | `bunker`   | Bunker: logs, earth and sandbags, a slot to the front                 | 6 x 6            | 2.4     |
 | `gunpit`   | Gun pit: a towed anti-tank gun in a sandbag ring                      | 8 x 8            | 2       |
 | `sandbags` | A length of sandbag wall                                              | 2 x 0.8          | 1       |

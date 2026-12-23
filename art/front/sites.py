@@ -1105,6 +1105,45 @@ def drones():
     return b
 
 
+def jammer():
+    """A mast with flat aerials that drown out every drone about it, its cabinets and a generator."""
+    b = Site(24)
+    b.pad(5.6, 5.6, cell=1.0)
+    # the mast, on a plinth, with stays to three corners
+    b.box((0, 0.5, 0.14), (1.5, 1.5, 0.22), "conc", 0.02)
+    b.lattice(0, 0.5, 6.4, 0.55, 0.22, 0.44)
+    for x, y in ((-2.4, 2.4), (2.4, 2.4), (0.0, -2.4)):
+        with b.piece(step=0.62, fate=gone):
+            b.bar((0, 0.5, 5.2), (x, y, 0.08), 0.012, "zinc", 3)
+            b.box((x, y, 0.09), (0.26, 0.26, 0.12), "steel", 0.02)
+    # three rings of panels, a quarter turn from one another
+    for k, (z, w, h) in enumerate(((6.15, 0.62, 0.95), (5.0, 0.5, 0.66), (4.1, 0.4, 0.5))):
+        for i in range(4):
+            with b.at(0, 0.5, z, 90 * i + 45 * (k % 2)), b.piece(step=0.72 + 0.05 * k, fate=scatter(1.6, 75), char=0.8):
+                b.box((0, -0.52, 0), (w, 0.10, h), "white", 0.025, (-6, 0, 0))
+                b.box((0, -0.40, 0), (0.10, 0.22, 0.10), "steel", 0.01)
+    b.whip(0.16, 0.6, 6.6, 1.7, 0.90)
+    b.whip(-0.16, 0.4, 6.6, 1.2, 0.91)
+    # the cabinets that feed it, under a small roof
+    for i, x in enumerate((-1.75, -1.0)):
+        with b.at(x, -0.9, 0.10), b.piece(step=0.34 + 0.05 * i, fate=topple(200 + 60 * i, 80), char=0.9):
+            b.box((0, 0, 0.72), (0.68, 0.62, 1.40), "tan", 0.03)
+            b.box((0, -0.32, 0.86), (0.54, 0.03, 0.92), "grey", 0.01)
+            for q in range(4):
+                b.box((0, -0.345, 0.56 + 0.17 * q), (0.42, 0.02, 0.05), "black")
+    b.fly(-1.4, -0.95, 2.3, 1.9, 1.95, 2.25, 0.60, "tarp")
+    b.generator(1.55, -0.85, 90, 0.48)
+    b.tube([(-1.0, -0.6, 0.12), (-0.5, -0.1, 0.10), (0.0, 0.2, 0.26)], 0.035, "black", 4, True, True)
+    b.tube([(1.2, -0.6, 0.12), (0.6, -0.2, 0.10), (0.1, 0.2, 0.26)], 0.035, "black", 4, True, True)
+    b.jerry(2.3, 0.35, 0.06, 20)
+    b.jerry(2.28, 0.72, 0.06, 5)
+    b.bagwall([(-2.6, 1.7), (-2.6, -1.9), (-0.7, -2.55)], 5, 0.18, 0.12, 0.4, L=0.56)
+    b.bagwall([(0.9, -2.55), (2.65, -1.9), (2.65, 1.5)], 4, 0.20, 0.12, 0.4, L=0.56)
+    b.heap(0.2, 0.6, 1.8, 1.4, 0.45, 8, ("steel", "ply"), 0.95)
+    b.crater(0.4, -0.9, 1.1)
+    return b
+
+
 def gunpit():
     """A towed anti-tank gun, dug in behind a bank with sandbags on it."""
     b = Site(22)
@@ -1274,5 +1313,6 @@ ALL = {
     "mortars": (mortars, 1536),
     "drones": (drones, 1536),
     "gunpit": (gunpit, 1536),
+    "jammer": (jammer, 1024),
     "pontoon": (pontoon, 1024),
 }

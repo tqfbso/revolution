@@ -267,4 +267,47 @@ describe('the Velna', () => {
     expect(here.length).toBeGreaterThan(l.length * 0.97);
     expect(here.filter((u) => !u.foot).length).toBeGreaterThan(18);
   });
+
+  it('flies drones into tanks, unless a jammer stands by them', () => {
+    const hunt = (jammer: boolean) => {
+      const w = game(field, { seed: 2, computer: [null, null], host: 60 }).war;
+      const pick = (side: number, kind: string, n: number) =>
+        w.live.filter((u) => u.side === side && u.kind === kind).slice(0, n);
+      const pilots = pick(0, 'rocket', 4);
+      const tanks = pick(1, 'tank', 2);
+      for (const u of w.live)
+        if (!pilots.includes(u) && !tanks.includes(u)) [u.dead, u.gone] = [1, true];
+      pilots.forEach((u, i) => {
+        u.kind = 'pilot';
+        [u.x, u.z] = [u.slotX, u.slotZ] = [-150 * M + i * 3 * M, 300 * M];
+      });
+      tanks.forEach((u, i) => ([u.x, u.z] = [u.slotX, u.slotZ] = [-60 * M + i * 8 * M, 150 * M]));
+      const b = w.buildings.find((o) => o.side === 1)!;
+      if (jammer) [b.kind, b.x, b.z] = ['jammer', -60 * M, 160 * M];
+      let sent = 0;
+      for (let i = 0; i < 120 * 20; i++) {
+        for (const u of tanks) u.seen = w.tick;
+        w.step();
+        sent += w.events.filter((e) => e.t === 'launch').length;
+        w.events.length = 0;
+      }
+      return { sent, struck: w.struck[1], dead: tanks.filter((u) => u.dead).length };
+    };
+    const open = hunt(false);
+    expect(open.sent).toBeGreaterThan(6);
+    expect(open.dead).toBeGreaterThan(0);
+    // It is not known to be there, so they keep trying.
+    const shut = hunt(true);
+    expect(shut.sent).toBeGreaterThan(0);
+    expect(shut.struck).toBe(0);
+  });
+
+  it('trains drone pilots only with a drone post', () => {
+    const { w, build } = set();
+    const b = build('barracks', ...HOME);
+    const ask = { k: 'train', side: 0, building: b.id, kind: 'pilot' } as const;
+    expect(w.run(ask)).toBe(false);
+    build('drones', ...HOME);
+    expect(w.run(ask)).toBe(true);
+  });
 });

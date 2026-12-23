@@ -23,7 +23,16 @@ const LEVELS: Record<Level, [string, string]> = {
   hard: ['Hard', 'Equal enemy, early attacks'],
 };
 
-export const RAISE: UnitKind[] = ['rifle', 'gunner', 'rocket', 'engineer', 'ifv', 'tank', 'lorry'];
+export const RAISE: UnitKind[] = [
+  'rifle',
+  'gunner',
+  'rocket',
+  'pilot',
+  'engineer',
+  'ifv',
+  'tank',
+  'lorry',
+];
 const BUILD = KINDS.filter((k) => k !== 'command');
 const SHOOT: FireKind[] = ['he', 'smoke', 'eyes'];
 export const KEYS: Record<string, Card> = {
@@ -146,7 +155,7 @@ export function hud(icon: (kind: string) => string | null) {
       const name_ = nameOf(card)[0];
       el.innerHTML =
         (src ? `<img src="${src}" alt="" draggable="false">` : '') +
-        `<span class="n">${name_}</span><span class="p"><u>${o.supplies || ''}</u>${o.fuel ? ` <i>${o.fuel} fuel</i>` : ''}</span><span class="k">${keyOf(card)}</span>`;
+        `<span class="n">${name_}</span><span class="p"><u>${o.supplies || ''}</u>${o.fuel ? ` <i>${o.fuel}<s> fuel</s></i>` : ''}</span><span class="k">${keyOf(card)}</span>`;
       const q = div('', 'q');
       const g = div('', 'g');
       q.style.display = g.style.display = 'none';
@@ -227,6 +236,8 @@ export function hud(icon: (kind: string) => string | null) {
     }
     const by = KINDS.filter((k) => BUILDINGS[k].trains.includes(c.kind));
     if (!by.some((k) => w.has(me, k))) return { off: need(by[by.length - 1]), short };
+    const also = UNITS[c.kind].needs;
+    if (also && !w.has(me, also)) return { off: need(also), short };
     if (c.kind === 'lorry' && w.lorryRoom(me) < 1)
       return {
         off: 'Every place you hold has all the lorries it can use. Capture another place first.',

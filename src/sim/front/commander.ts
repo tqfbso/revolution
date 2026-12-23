@@ -44,6 +44,8 @@ interface Nerve {
   deep: number;
   /** tanks more for each so many minutes of the battle */
   grows: number;
+  /** no drone pilots before this, in minutes; 0 for never */
+  pilots: number;
   /** the greatest army it raises, in `room` */
   room: number;
 }
@@ -65,6 +67,7 @@ export const LEVELS: Record<Level, Nerve> = {
     guns: false,
     deep: 1,
     grows: 60,
+    pilots: 0,
     room: 42,
   },
   normal: {
@@ -84,6 +87,7 @@ export const LEVELS: Record<Level, Nerve> = {
     guns: true,
     deep: 2,
     grows: 5,
+    pilots: 12,
     room: 170,
   },
   hard: {
@@ -103,6 +107,7 @@ export const LEVELS: Record<Level, Nerve> = {
     guns: true,
     deep: 2,
     grows: 3,
+    pilots: 8,
     room: 420,
   },
 };
@@ -242,6 +247,11 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const n = (k: BuildingKind) => mine.filter((b) => b.kind === k).length;
     const count = new Map<BuildingKind, number>();
     const minutes = idiv(w.tick, 60 * TPS);
+    // Their drones have struck: a jammer at home, then one by those who wait ahead of the base.
+    if (nerve.guns && w.struck[side] > 1 + 4 * n('jammer') && n('jammer') < 3) {
+      const p = n('jammer') === 1 ? post() : home;
+      return { kind: 'jammer', x: p.x, z: p.z, reach: 60000 };
+    }
     for (const [i, kind] of PLAN.entries()) {
       const c = (count.get(kind) ?? 0) + 1;
       count.set(kind, c);
@@ -354,13 +364,15 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
           make('lorry');
       } else if (saving) continue;
       else if (b.kind === 'barracks') {
-        const foot = n('rifle') + n('gunner') + n('rocket') + 1;
-        if (n('rocket') * 100 < foot * (tanks ? 26 : 12)) make('rocket');
+        const foot = n('rifle') + n('gunner') + n('rocket') + n('pilot') + 1;
+        const pilots = nerve.pilots && idiv(w.tick, 60 * TPS) >= nerve.pilots;
+        if (pilots && tanks && w.has(side, 'drones') && n('pilot') * 100 < foot * 8) make('pilot');
+        else if (n('rocket') * 100 < foot * (tanks ? 26 : 12)) make('rocket');
         else if (n('gunner') * 100 < foot * 20) make('gunner');
         // With armour to be had, do not spend it all on foot.
         else if (foot < 16 || st.supplies > 260) make('rifle');
       } else if (b.kind === 'motors') {
-        if (n('ifv') < 3 + n('tank')) make('ifv');
+        if (n('ifv') < 3 + n('tank') + Math.min(3, idiv(w.struck[side], 4))) make('ifv');
       } else if (b.kind === 'armour' && mayTank() && armour() < most()) make('tank');
     }
   };

@@ -417,10 +417,16 @@ button {
   color: #1b1c17aa;
   pointer-events: none;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1340px) {
   .card {
     width: 62px;
   }
+  .card .p s {
+    display: none;
+  }
+}
+.card .p s {
+  text-decoration: none;
 }
 @media (max-width: 1500px) {
   #pick {
