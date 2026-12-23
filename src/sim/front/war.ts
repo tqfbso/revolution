@@ -1,0 +1,2471 @@
+// The rules of the Velna: two armies that build, haul, raise soldiers and vehicles, and fight over
+// a real town. Everyone is ordered singly; what people do between orders (take cover, shoot at who
+// comes near, keep together on the way) is here too. Whole numbers only, and nothing here knows
+// about the screen, because co-op players will exchange orders, not positions: lengths are mm,
+// angles 1/65536 of a turn, times ticks, chances out of 10000.
+import { hashNum, FNV_OFFSET } from '../hash';
+import { iatan2, icos, idiv, isin, isqrt, TRIG_ONE } from '../fixed';
+import { nextInt, seedRng } from '../rng';
+import { cellOf, cellX, cellZ, type Field, H, HALF, N } from '../company/field';
+import { dir, downhill } from '../company/ways';
+import { openGround, OWN, type Road } from './ground';
+import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from './kinds';
+import { BASES, PLACES } from './places';
+
+/** ticks in a second */
+export const TPS = 20;
+const s = (seconds: number) => Math.round(seconds * TPS);
+const NEVER = -100000;
+const DEG = 182;
+
+export type Side = 0 | 1;
+/** What somebody has been told, or is about by himself. */
+export type Task = 'idle' | 'go' | 'rush' | 'hit' | 'house' | 'work' | 'haul';
+
+/** People and vehicles sent off by one order. */
+export interface Group {
+  id: number;
+  foot: Road | null;
+  tracks: Road | null;
+  x: number;
+  z: number;
+  n: number;
+  /** the pace of the slowest, when they are to arrive together */
+  pace: number;
+}
+
+export interface Unit {
+  id: number;
+  side: Side;
+  kind: UnitKind;
+  foot: boolean;
+  x: number;
+  z: number;
+  yaw: number;
+  /** mm a second; below 0 a vehicle backs */
+  speed: number;
+  hp: number;
+  /** the tick he was hit or it was knocked out, 0 while it lives */
+  dead: number;
+  onBack: boolean;
+  gone: boolean;
+  task: Task;
+  group: Group | null;
+  /** where it is to stand, and whether it got there */
+  slotX: number;
+  slotZ: number;
+  there: boolean;
+  delay: number;
+  told: number;
+  /** what it was told to shoot at */
+  fix: Target | null;
+  /** the house he is in, the one he is going into, the building he works on; -1 for none */
+  house: number;
+  into: number;
+  work: number;
+  /** a few steps on his own account */
+  goX: number;
+  goZ: number;
+  going: boolean;
+  /** 0 to 1000; pinned from 720 */
+  fear: number;
+  low: boolean;
+  cover: number;
+  contact: number;
+  target: Target | null;
+  scan: number;
+  wait: number;
+  shots: number;
+  gap: number;
+  rounds: number;
+  fired: number;
+  /** last seen by the other side */
+  seen: number;
+  reload: number;
+  /** ticks left of kneeling with the launcher up */
+  tube: number;
+  /** 0 to 999, his own for life */
+  luck: number;
+  /** a vehicle's turret against its hull, last on target, backing until, smoked, held up */
+  turret: number;
+  aimed: number;
+  back: number;
+  smoked: number;
+  held: number;
+  /** a lorry's load, its place, and whether it is on the way home */
+  load: number;
+  fuel: number;
+  haul: number;
+  home: boolean;
+}
+
+export interface Training {
+  kind: UnitKind;
+  left: number;
+}
+export interface Building {
+  id: number;
+  side: Side;
+  kind: BuildingKind;
+  /** the house it is set up in, or -1 */
+  house: number;
+  x: number;
+  z: number;
+  yaw: number;
+  /** work done, and needed */
+  done: number;
+  need: number;
+  hp: number;
+  full: number;
+  /** the tick it was lost, 0 while it stands */
+  dead: number;
+  /** seen by the other side at least once */
+  known: boolean;
+  queue: Training[];
+  rally: { x: number; z: number; foot: Road | null; tracks: Road | null } | null;
+  /** its own gun, or the next fire mission */
+  target: Target | null;
+  wait: number;
+  shots: number;
+  gap: number;
+  fired: number;
+  aim: number;
+  hit: number;
+  /** a bridge: the far end */
+  x1: number;
+  z1: number;
+}
+export type Target = Unit | Building;
+export const isBuilding = (t: Target): t is Building => 'queue' in t;
+
+type P3 = [number, number, number];
+/** What happened, for the eyes and ears. Never read back by the rules. */
+export type Event =
+  | { t: 'shot'; m: Unit | Building; at: P3; to: P3; trace: boolean; mg: boolean }
+  | { t: 'strike'; at: P3; wall: boolean; big: number }
+  | { t: 'gun'; c: Unit | Building; at: P3; to: P3; big: boolean }
+  | { t: 'rocket'; m: Unit; at: P3; to: P3 }
+  | { t: 'hole'; house: number; at: P3; n: [number, number]; r: number; soot: number }
+  | { t: 'blast'; at: P3; r: number }
+  | { t: 'smoke'; x: number; z: number; ticks: number }
+  | { t: 'shell'; x: number; z: number; ticks: number }
+  | { t: 'knocked'; c: Unit }
+  | { t: 'fell'; house: number }
+  | { t: 'lost'; b: Building }
+  | { t: 'begun'; b: Building }
+  | { t: 'built'; b: Building }
+  | { t: 'raised'; u: Unit; from: Building | null }
+  | { t: 'say'; side: Side; key: string; x: number; z: number };
+
+/** An order, as a player or the computer gives it. Units and buildings go by their numbers. */
+export type Command =
+  | { k: 'go'; side: Side; units: number[]; x: number; z: number; rush: boolean }
+  | { k: 'hit'; side: Side; units: number[]; unit: number; building: number }
+  | { k: 'house'; side: Side; units: number[]; house: number }
+  | { k: 'stop'; side: Side; units: number[] }
+  | { k: 'work'; side: Side; units: number[]; building: number }
+  | {
+      k: 'build';
+      side: Side;
+      units: number[];
+      kind: BuildingKind;
+      x: number;
+      z: number;
+      yaw: number;
+      house: number;
+    }
+  | { k: 'scrap'; side: Side; building: number }
+  | { k: 'train'; side: Side; building: number; kind: UnitKind }
+  | { k: 'cancel'; side: Side; building: number }
+  | { k: 'rally'; side: Side; building: number; x: number; z: number }
+  | { k: 'fire'; side: Side; what: 'he' | 'smoke' | 'eyes'; x: number; z: number };
+
+type Later =
+  | {
+      at: number;
+      k: 'gun';
+      from: Unit | Building;
+      t: Target;
+      x: number;
+      y: number;
+      z: number;
+      last: boolean;
+      big: boolean;
+    }
+  | { at: number; k: 'rocket'; m: Unit; t: Target; x: number; y: number; z: number; hit: boolean }
+  | { at: number; k: 'shell'; x: number; z: number; ticks: number }
+  | { at: number; k: 'fall'; x: number; z: number; smoke: boolean };
+
+interface Hold {
+  /** -1 nobody's */
+  side: -1 | Side;
+  since: number;
+  /** what lies there to be fetched */
+  supplies: number;
+  fuel: number;
+  lorry: number;
+  /** when the next lorry may set out */
+  next: number;
+}
+
+export interface Options {
+  /** what each side has in store at the start, and how much of the going rate it earns, in % */
+  supplies?: [number, number];
+  fuel?: [number, number];
+  income?: [number, number];
+}
+
+export const FIRE = {
+  he: { supplies: 0, fuel: 25, wait: s(50), from: 'mortars' as const },
+  smoke: { supplies: 0, fuel: 10, wait: s(30), from: 'mortars' as const },
+  eyes: { supplies: 0, fuel: 10, wait: s(45), from: 'drones' as const },
+};
+/** how far mortars reach, and for how long and how wide a drone looks */
+const MORTARS = 800000;
+const EYES = { wide: 130000, ticks: s(28) };
+
+/** the size of army a side may have: this, and more for each place it holds */
+const ROOM = 60;
+const ROOM_PLACE = 10;
+/** what comes to a command post by itself, in a minute */
+const TRICKLE = { supplies: 130, fuel: 18 };
+/** what a place can pile up, and what a lorry takes */
+const PILE = 420;
+const LOAD = 200;
+/** buckets of units, by 32 m */
+const B = 32000;
+const BN = idiv(2 * HALF, B);
+
+export type War = ReturnType<typeof war>;
+
+export function war(f: Field, seed: number, opt: Options = {}) {
+  const rng = new Uint32Array(1);
+  seedRng(rng, seed);
+  const roll = (n: number) => nextInt(rng, n);
+  const chance = (p: number) => nextInt(rng, 10000) < p;
+  const span = (a: number, b: number) => a + nextInt(rng, b - a + 1);
+
+  const g = openGround(f);
+  const { at, place, hw } = g;
+  const units: Unit[] = [];
+  /** those still living, in the order they came */
+  let live: Unit[] = [];
+  const buildings: Building[] = [];
+  const events: Event[] = [];
+  const later: Later[] = [];
+  const screens: { x: number; z: number; from: number; until: number }[] = [];
+  const eyes: { side: Side; x: number; z: number; until: number }[] = [];
+  const store = [
+    { supplies: opt.supplies?.[0] ?? 500, fuel: opt.fuel?.[0] ?? 60 },
+    { supplies: opt.supplies?.[1] ?? 500, fuel: opt.fuel?.[1] ?? 60 },
+  ];
+  const income = opt.income ?? [100, 100];
+  /** for the end of the battle */
+  const tally = [0, 1].map(() => ({ raised: 0, lost: 0, built: 0, ruined: 0, hauled: 0 }));
+  const holds: Hold[] = PLACES.map(() => ({
+    side: -1,
+    since: 0,
+    supplies: 0,
+    fuel: 0,
+    lorry: -1,
+    next: 0,
+  }));
+  /** people inside each house, and whose they are */
+  const inN = new Int16Array(g.nHouses);
+  const inSide = new Int8Array(g.nHouses).fill(-1);
+  /** the building set up in a house, or -1 */
+  const setUp = new Int32Array(g.nHouses).fill(-1);
+  let tick = 0;
+  let over: 0 | 1 | null = null;
+  let groups = 0;
+
+  const said = new Map<string, number>();
+  const say = (side: Side, key: string, x: number, z: number, every: number) => {
+    const k = `${side}${key}`;
+    if (tick - (said.get(k) ?? -(1 << 30)) < every) return;
+    said.set(k, tick);
+    events.push({ t: 'say', side, key, x, z });
+  };
+
+  // ---------------------------------------------------------------- small sums
+  const dist = (dx: number, dz: number) => isqrt(dx * dx + dz * dz);
+  const swing = (a: number, b: number) => ((b - a + 32768) & 65535) - 32768;
+  const turnTo = (a: number, b: number, k: number) => {
+    const d = swing(a, b);
+    return (a + (d < -k ? -k : d > k ? k : d)) & 65535;
+  };
+  /** the angle whose forward is (sin, cos) */
+  const angle = (dx: number, dz: number) => iatan2(dx, dz);
+  const other = (side: Side): Side => (side ? 0 : 1);
+  const alive = (t: Target | null): t is Target => !!t && !t.dead && !(!isBuilding(t) && t.gone);
+  const up = g.up;
+  const standing = (b: Building) => !b.dead && b.done >= b.need;
+
+  // ---------------------------------------------------------------- who is near whom
+  const heads = new Int32Array(BN * BN);
+  const links: number[] = [];
+  const bucket = (v: number) => {
+    const b = Math.floor((v + HALF) / B);
+    return b < 0 ? 0 : b >= BN ? BN - 1 : b;
+  };
+  const sort = () => {
+    heads.fill(-1);
+    for (let i = live.length - 1; i >= 0; i--) {
+      const u = live[i];
+      const k = bucket(u.z) * BN + bucket(u.x);
+      links[u.id] = heads[k];
+      heads[k] = u.id;
+    }
+  };
+  /** Calls for each living unit within a square of the point, in a fixed order. */
+  const around = (x: number, z: number, r: number, call: (u: Unit) => void) => {
+    const i0 = bucket(x - r);
+    const i1 = bucket(x + r);
+    const j0 = bucket(z - r);
+    const j1 = bucket(z + r);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++)
+        for (let k = heads[j * BN + i]; k >= 0; k = links[k]) {
+          const u = units[k];
+          if (!u.dead && !u.gone && u.x - x <= r && x - u.x <= r && u.z - z <= r && z - u.z <= r)
+            call(u);
+        }
+  };
+  /** Enemies each side can see just now, and enemy buildings it has found. */
+  const inView: [Unit[], Unit[]] = [[], []];
+  const found: [Building[], Building[]] = [[], []];
+  const review = () => {
+    for (const side of [0, 1] as Side[]) {
+      inView[side] = live.filter((u) => u.side !== side && tick - u.seen < s(5));
+      found[side] = buildings.filter((b) => b.side !== side && !b.dead && b.known);
+    }
+  };
+
+  // ---------------------------------------------------------------- raising people and vehicles
+  const raise = (side: Side, kind: UnitKind, x: number, z: number, yaw: number, spot = 0): Unit => {
+    const spec = UNITS[kind];
+    place(x, z, spec.foot ? g.foot : g.tracks);
+    const u: Unit = {
+      id: units.length,
+      side,
+      kind,
+      foot: spec.foot,
+      x: at.x,
+      z: at.z,
+      yaw: yaw & 65535,
+      speed: 0,
+      hp: spec.hp,
+      dead: 0,
+      onBack: false,
+      gone: false,
+      task: 'idle',
+      group: null,
+      slotX: at.x,
+      slotZ: at.z,
+      there: true,
+      delay: tick,
+      told: tick,
+      fix: null,
+      house: -1,
+      into: -1,
+      work: -1,
+      goX: 0,
+      goZ: 0,
+      going: false,
+      fear: 0,
+      low: false,
+      cover: 0,
+      contact: NEVER,
+      target: null,
+      scan: tick + roll(TPS),
+      wait: tick + roll(TPS),
+      shots: 0,
+      gap: 0,
+      rounds: kind === 'gunner' ? 90 : 28,
+      fired: NEVER,
+      seen: NEVER,
+      reload: 0,
+      tube: 0,
+      luck: roll(100) * 10 + (spot % 10),
+      turret: 0,
+      aimed: NEVER,
+      back: NEVER,
+      smoked: NEVER,
+      held: 0,
+      load: 0,
+      fuel: 0,
+      haul: -1,
+      home: false,
+    };
+    units.push(u);
+    live.push(u);
+    links.push(-1);
+    if (kind !== 'lorry') tally[side].raised++;
+    return u;
+  };
+
+  // ---------------------------------------------------------------- the stores
+  const room = (side: Side) => {
+    let n = ROOM;
+    for (const h of holds) if (h.side === side) n += ROOM_PLACE;
+    return n;
+  };
+  const used = (side: Side) => {
+    let n = 0;
+    for (const u of live) if (u.side === side) n += UNITS[u.kind].room;
+    for (const b of buildings)
+      if (b.side === side && !b.dead)
+        for (const t of b.queue) n += UNITS[t.kind].room * UNITS[t.kind].n;
+    return n;
+  };
+  const afford = (side: Side, o: { supplies: number; fuel: number }) =>
+    store[side].supplies >= o.supplies && store[side].fuel >= o.fuel;
+  const pay = (side: Side, o: { supplies: number; fuel: number }, sign = -1) => {
+    store[side].supplies += sign * o.supplies;
+    store[side].fuel += sign * o.fuel;
+  };
+
+  // ---------------------------------------------------------------- groups on the way
+  const quit = (u: Unit) => {
+    const q = u.group;
+    u.group = null;
+    if (!q || --q.n > 0) return;
+    g.drop(q.foot);
+    g.drop(q.tracks);
+  };
+  /** Makes one group of some units bound for a place, each with a spot of its own there. */
+  const send = (list: Unit[], x: number, z: number, task: Task, spread = true) => {
+    if (!list.length) return;
+    const lim = HALF - 8000;
+    x = Math.max(-lim, Math.min(lim, Math.round(x)));
+    z = Math.max(-lim, Math.min(lim, Math.round(z)));
+    const men = list.filter((u) => u.foot);
+    const cars = list.filter((u) => !u.foot);
+    let mx = 0;
+    let mz = 0;
+    for (const u of list) [mx, mz] = [mx + u.x, mz + u.z];
+    mx = idiv(mx, list.length);
+    mz = idiv(mz, list.length);
+    const face = angle(x - mx, z - mz);
+    const [sn, cs] = [isin(face), icos(face)];
+    const cellsOf = (l: Unit[]) => l.map((u) => cellOf(u.x, u.z));
+    for (const u of list) quit(u);
+    let pace = 0;
+    if (men.length && cars.length)
+      for (const u of list) {
+        const v = UNITS[u.kind].walk;
+        if (!pace || v < pace) pace = v;
+      }
+    const q: Group = {
+      id: groups++,
+      foot: men.length ? g.road(false, x, z, cellsOf(men)) : null,
+      tracks: cars.length ? g.road(true, x, z, cellsOf(cars)) : null,
+      x,
+      z,
+      n: list.length,
+      pace,
+    };
+    const face_ = (across: number, back: number, cost: Uint8Array) =>
+      place(
+        x + idiv(cs * across - sn * back, TRIG_ONE),
+        z + idiv(-sn * across - cs * back, TRIG_ONE),
+        cost,
+      );
+    // Where the way itself ends; from there each can walk straight to his own spot.
+    const spot = (across: number, back: number, cost: Uint8Array) => {
+      const end = cost === g.foot ? q.foot! : q.tracks!;
+      place(end.x, end.z, cost);
+      const [ex, ez] = [at.x, at.z];
+      for (let i = 0; i < 4; i++) {
+        face_(across, back, cost);
+        if (g.clearLine(ex, ez, at.x, at.z, cost)) return;
+        across = idiv(across, 2);
+        back = idiv(back, 2);
+      }
+      at.x = ex;
+      at.z = ez;
+    };
+    // Those on the left stand on the left: nobody crosses anybody.
+    const side = (u: Unit) => idiv((u.x - mx) * cs - (u.z - mz) * sn, TRIG_ONE);
+    const lay = (l: Unit[], wide: number, gap: number, deep: number, back: number) => {
+      const l2 = l.slice().sort((a, b) => side(a) - side(b) || a.id - b.id);
+      const rows = Math.max(1, idiv(l2.length + wide - 1, wide));
+      l2.forEach((u, i) => {
+        // Column by column, so that a file stays a file.
+        const col = idiv(i, rows);
+        const cols = idiv(l2.length + rows - 1, rows);
+        const row = i % rows;
+        if (spread)
+          spot(
+            idiv((2 * col - cols + 1) * gap, 2) + (u.foot ? ((u.luck * 7) % 900) - 450 : 0),
+            back + row * deep,
+            u.foot ? g.foot : g.tracks,
+          );
+        else spot(0, 0, u.foot ? g.foot : g.tracks);
+        u.slotX = at.x;
+        u.slotZ = at.z;
+      });
+    };
+    lay(cars, 6, 10000, 11000, 0);
+    lay(men, men.length > 24 ? 12 : 8, 3400, 3600, cars.length ? 9000 : 0);
+    for (const u of list) {
+      // A fresh word gets people off the ground, but not twice in a breath.
+      if (tick - u.told > s(6)) u.fear = Math.min(idiv(u.fear * 6, 10), 480);
+      u.told = tick;
+      u.group = q;
+      u.task = task;
+      u.there = false;
+      u.going = false;
+      u.into = -1;
+      u.work = -1;
+      u.fix = null;
+      u.held = 0;
+      u.back = NEVER;
+      u.tube = 0;
+      u.delay = tick + (u.foot ? u.luck % 7 : (u.id % 4) * 3);
+      if (u.house >= 0) leave(u, x, z);
+    }
+  };
+  const rest = (u: Unit) => {
+    quit(u);
+    u.task = 'idle';
+    u.there = true;
+    u.fix = null;
+    u.slotX = u.x;
+    u.slotZ = u.z;
+  };
+
+  // ---------------------------------------------------------------- houses
+  const holdsMen = (h: number) => Math.max(4, Math.min(24, idiv(g.space(h), 14)));
+  /** Gets a man out of the house he is in, on the side that is nearer to a point. */
+  const leave = (u: Unit, x: number, z: number) => {
+    const h = u.house;
+    u.into = -1;
+    if (h < 0) return;
+    const [hx, hz, c, sn] = [hw(h, H.x), hw(h, H.z), hw(h, H.c), hw(h, H.s)];
+    const v = idiv(-(x - hx) * sn + (z - hz) * c, TRIG_ONE);
+    const l = idiv(hw(h, H.hl) * (roll(1001) - 500), 1000);
+    const w = (v < 0 ? -1 : 1) * (hw(h, H.hw) + 1700);
+    place(hx + idiv(l * c - w * sn, TRIG_ONE), hz + idiv(l * sn + w * c, TRIG_ONE), g.foot);
+    if (--inN[h] <= 0) inSide[h] = -1;
+    u.house = -1;
+    u.x = at.x;
+    u.z = at.z;
+    u.shots = 0;
+  };
+  const enter = (u: Unit, h: number) => {
+    u.house = h;
+    u.into = -1;
+    u.going = false;
+    u.x = hw(h, H.x);
+    u.z = hw(h, H.z);
+    u.speed = 0;
+    u.low = false;
+    inN[h]++;
+    inSide[h] = u.side;
+  };
+  /** To the nearest bit of ground against its wall. */
+  const goIn = (u: Unit, h: number) => {
+    const [hx, hz, c, sn, hl, w] = [
+      hw(h, H.x),
+      hw(h, H.z),
+      hw(h, H.c),
+      hw(h, H.s),
+      hw(h, H.hl),
+      hw(h, H.hw),
+    ];
+    const l = idiv((u.x - hx) * c + (u.z - hz) * sn, TRIG_ONE);
+    const v = idiv(-(u.x - hx) * sn + (u.z - hz) * c, TRIG_ONE);
+    const L = Math.max(-hl + 1000, Math.min(hl - 1000, l));
+    const V = (v < 0 ? -1 : 1) * (w + 1100);
+    place(hx + idiv(L * c - V * sn, TRIG_ONE), hz + idiv(L * sn + V * c, TRIG_ONE), g.foot);
+    u.goX = at.x;
+    u.goZ = at.z;
+    u.going = true;
+    u.into = h;
+  };
+
+  // ---------------------------------------------------------------- seeing
+  /** Where a man looks from: x, y, z and the way his wall faces (nx, nz in 1/16384). */
+  const E = new Int32Array(5);
+  const window_ = (h: number, spot: number, tx: number, tz: number) => {
+    // The wall that faces him, a window along it, a floor.
+    const [hx, hz, c, sn, hl, w] = [
+      hw(h, H.x),
+      hw(h, H.z),
+      hw(h, H.c),
+      hw(h, H.s),
+      hw(h, H.hl),
+      hw(h, H.hw),
+    ];
+    const dx = tx - hx;
+    const dz = tz - hz;
+    const l = idiv(dx * c + dz * sn, TRIG_ONE);
+    const v = idiv(-dx * sn + dz * c, TRIG_ONE);
+    const long = Math.abs(v) * hl > Math.abs(l) * w;
+    const half = long ? hl : w;
+    const n = Math.max(1, idiv(2 * half, 2800));
+    const along = idiv((2 * ((spot * 5 + 2) % n) + 1 - n) * half, n);
+    const sg = (long ? v : l) < 0 ? -1 : 1;
+    const L = long ? along : sg * hl;
+    const V = long ? sg * w : along;
+    E[0] = hx + idiv(L * c - V * sn, TRIG_ONE);
+    E[1] = hw(h, H.base) + ((spot * 3 + 1) % Math.max(1, hw(h, H.floors))) * hw(h, H.floorH) + 1500;
+    E[2] = hz + idiv(L * sn + V * c, TRIG_ONE);
+    E[3] = long ? -sg * sn : sg * c;
+    E[4] = long ? sg * c : sg * sn;
+  };
+  const eye = (u: Target, tx: number, tz: number) => {
+    if (u.house >= 0) {
+      window_(u.house, u.id % 97, tx, tz);
+      return;
+    }
+    E[0] = u.x;
+    E[2] = u.z;
+    E[3] = E[4] = 0;
+    if (isBuilding(u)) E[1] = up(u.x, u.z) + 1700;
+    else E[1] = up(u.x, u.z) + (u.foot ? (u.low ? 350 : 1150) : 2100);
+  };
+  const aim = (t: Target, fx: number, fz: number): P3 => {
+    eye(t, fx, fz);
+    return [E[0], isBuilding(t) || t.foot ? E[1] : E[1] - 800, E[2]];
+  };
+  /** What a target stands in or is, among the numbers in `ground.house`. */
+  const shell = (t: Target) => (t.house >= 0 ? t.house : isBuilding(t) ? OWN + t.id : -1);
+  /** How clear the view is, 0 to 100, between two points and the houses they stand in. */
+  const sight = (a: P3, b: P3, ha: number, hb: number): number => {
+    const dx = b[0] - a[0];
+    const dz = b[2] - a[2];
+    const dy = b[1] - a[1];
+    const l = dist(dx, dz);
+    const n = idiv(l, 1900) + 1;
+    for (let i = 1; i < n; i++) {
+      const k = cellOf(a[0] + idiv(dx * i, n), a[2] + idiv(dz * i, n));
+      const id = g.house[k];
+      if (id >= 0 && id !== ha && id !== hb) return 0;
+      if (g.height[k] * 10 > a[1] + idiv(dy * i, n) + 300) return 0;
+    }
+    let clear = 100;
+    for (const q of screens) {
+      if (tick < q.from || tick > q.until) continue;
+      const o = l ? idiv((q.x - a[0]) * dx + (q.z - a[2]) * dz, l) : 0;
+      const t = o < 0 ? 0 : o > l ? l : o;
+      const ex = a[0] + (l ? idiv(dx * t, l) : 0) - q.x;
+      const ez = a[2] + (l ? idiv(dz * t, l) : 0) - q.z;
+      if (ex * ex + ez * ez < 11000 * 11000) clear = idiv(clear * 12, 100);
+    }
+    return clear;
+  };
+
+  /** Whether anyone of the other side sees something, from no further than r. */
+  const spotted = (t: Target, r: number): boolean => {
+    const side = other(t.side);
+    for (const e of eyes)
+      if (e.side === side && Math.abs(e.x - t.x) < EYES.wide && Math.abs(e.z - t.z) < EYES.wide)
+        if (dist(e.x - t.x, e.z - t.z) < EYES.wide && (isBuilding(t) || t.house < 0)) return true;
+    // The nearest few that could: if none of them does, call it hidden for now.
+    let n = 0;
+    const near: Target[] = [];
+    const ds: number[] = [];
+    const ask = (o: Target) => {
+      const d = Math.abs(o.x - t.x) + Math.abs(o.z - t.z);
+      if (d > r + idiv(r, 3)) return;
+      if (n === 6 && d >= ds[5]) return;
+      let i = n < 6 ? n++ : 5;
+      while (i > 0 && ds[i - 1] > d) {
+        near[i] = near[i - 1];
+        ds[i] = ds[i - 1];
+        i--;
+      }
+      near[i] = o;
+      ds[i] = d;
+    };
+    for (const o of live) if (o.side === side && o.kind !== 'lorry') ask(o);
+    for (const b of buildings) if (b.side === side && standing(b) && b.kind !== 'pontoon') ask(b);
+    for (let i = 0; i < n; i++) {
+      const o = near[i];
+      if (dist(o.x - t.x, o.z - t.z) > r) continue;
+      const a = aim(o, t.x, t.z);
+      if (sight(a, aim(t, o.x, o.z), shell(o), shell(t)) > 50) return true;
+    }
+    return false;
+  };
+  const lookOut = () => {
+    for (const u of live) {
+      if ((u.id + tick) % 10 || tick - u.seen < s(3)) continue;
+      const r = !u.foot
+        ? Math.abs(u.speed) > 600
+          ? 380000
+          : 260000
+        : u.house >= 0
+          ? 45000
+          : u.speed > 600
+            ? 230000
+            : u.cover > 50 || u.low
+              ? 90000
+              : 150000;
+      if (spotted(u, r)) u.seen = tick;
+    }
+    for (const b of buildings)
+      if (!b.dead && !b.known && (b.id + tick) % 20 === 0)
+        b.known = spotted(b, b.house >= 0 ? 70000 : 240000);
+  };
+
+  // ---------------------------------------------------------------- what fire does
+  const bury = () => {
+    live = live.filter((u) => !u.dead && !u.gone);
+  };
+  let fallen = false;
+  const down = (u: Unit) => {
+    u.dead = tick || 1;
+    u.speed = 0;
+    fallen = true;
+    quit(u);
+    if (u.house >= 0) {
+      if (--inN[u.house] <= 0) inSide[u.house] = -1;
+    }
+    if (u.kind !== 'lorry') tally[u.side].lost++;
+  };
+  const hurt = (u: Unit, fx: number, fz: number, k = span(45, 130)) => {
+    if (u.dead || !u.foot) return;
+    u.hp -= k;
+    u.contact = tick;
+    if (u.hp > 0) {
+      u.fear = Math.min(1000, u.fear + 260);
+      return;
+    }
+    u.onBack = icos(swing(u.yaw, angle(fx - u.x, fz - u.z)) & 65535) > 0;
+    down(u);
+    around(u.x, u.z, 9000, (o) => {
+      if (o.side === u.side) o.fear = Math.min(1000, o.fear + 110);
+    });
+  };
+  const scare = (u: Unit, k: number) => {
+    u.fear = Math.min(1000, u.fear + (u.house >= 0 ? idiv(k * 6, 10) : k));
+    u.contact = tick;
+  };
+  const screen = (x: number, z: number, from: number, until: number) =>
+    screens.push({ x, z, from: tick + from, until: tick + until });
+  /** Harm to a vehicle. */
+  const smash = (u: Unit, k: number) => {
+    if (u.dead || u.foot) return;
+    u.hp -= k;
+    u.seen = u.contact = tick;
+    const spec = UNITS[u.kind];
+    if (u.hp > 0) {
+      if (u.kind === 'lorry') {
+        say(u.side, 'convoyhit', u.x, u.z, s(40));
+        return;
+      }
+      // Half gone: smoke, and backwards out of it, once in a while and not when told to press on.
+      if (u.hp * 100 > spec.hp * 50 || tick - u.smoked < s(60) || u.task === 'rush') return;
+      u.smoked = tick;
+      u.back = tick + s(7);
+      const a = (u.yaw + u.turret) & 65535;
+      const x = u.x + idiv(isin(a) * 11000, TRIG_ONE);
+      const z = u.z + idiv(icos(a) * 11000, TRIG_ONE);
+      events.push({ t: 'smoke', x, z, ticks: s(16) });
+      screen(x, z, s(1), s(18));
+      say(u.side, 'hit', u.x, u.z, s(50));
+      return;
+    }
+    down(u);
+    events.push({ t: 'knocked', c: u });
+    say(u.side, u.kind === 'lorry' ? 'convoyhit' : 'lost', u.x, u.z, s(25));
+  };
+  const lose = (b: Building) => {
+    if (b.dead) return;
+    b.dead = tick || 1;
+    b.hp = 0;
+    if (b.done >= b.need) tally[b.side].ruined++;
+    events.push({ t: 'lost', b });
+    if (b.house >= 0) setUp[b.house] = -1;
+    else if (b.kind === 'pontoon') g.sink(b.id);
+    else g.clear(b.id, BUILDINGS[b.kind].solid);
+    for (const q of b.queue) pay(b.side, UNITS[q.kind], 1);
+    b.queue.length = 0;
+    if (b.rally) {
+      g.drop(b.rally.foot);
+      g.drop(b.rally.tracks);
+      b.rally = null;
+    }
+    if (b.kind === 'pontoon')
+      for (const u of live)
+        if (g.water(cellOf(u.x, u.z))) {
+          // Whoever was on it goes in with it.
+          if (u.foot) hurt(u, u.x, u.z + 1000, 200);
+          else smash(u, 1000);
+        }
+    if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'baselost', b.x, b.z, s(12));
+  };
+  const batter = (b: Building, k: number) => {
+    if (b.dead) return;
+    b.hp -= k;
+    b.known = true;
+    b.hit = tick;
+    if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'basehit', b.x, b.z, s(45));
+    if (b.hp <= 0) lose(b);
+  };
+  /** Harm to a house: when it has had enough it falls on whoever is inside. */
+  const wear = (h: number, k: number) => {
+    if (g.fallen[h]) return;
+    g.hp[h] -= k;
+    if (setUp[h] >= 0) batter(buildings[setUp[h]], idiv(k * 6, 10));
+    if (g.hp[h] > 0) return;
+    if (setUp[h] >= 0) lose(buildings[setUp[h]]);
+    for (const u of live)
+      if (u.house === h && !u.dead) {
+        if (chance(8200)) hurt(u, u.x, u.z + 1000, 200);
+        else {
+          leave(u, u.x + span(-9, 9), u.z + span(-9, 9));
+          hurt(u, u.x, u.z, 60);
+          u.fear = 1000;
+          rest(u);
+        }
+      } else if (u.into === h) {
+        u.into = -1;
+        u.going = false;
+      }
+    inN[h] = 0;
+    inSide[h] = -1;
+    g.fell(h);
+    events.push({ t: 'fell', house: h });
+  };
+  /** Metal and blast at a point, on people in the open and what stands there. */
+  const burst = (x: number, z: number, r: number, k: number, fx: number, fz: number) => {
+    around(x, z, r * 3, (u) => {
+      if (!u.foot || u.house >= 0) return;
+      const d = dist(u.x - x, u.z - z);
+      if (d > r * 3) return;
+      let p = d < r ? idiv(k * (r - d), r) : 0;
+      if (u.low) p = idiv(p * 55, 100);
+      p = idiv(p * (200 - u.cover), 200);
+      if (p && chance(p)) hurt(u, fx, fz);
+      else scare(u, idiv(520 * (r * 3 - d), r * 3) + 80);
+    });
+  };
+  const near = (b: Building, x: number, z: number, r: number) => {
+    const o = BUILDINGS[b.kind];
+    const [sn, cs] = [isin(b.yaw), icos(b.yaw)];
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const deep = b.kind === 'pontoon' ? idiv(dist(b.x1 - b.x, b.z1 - b.z), 2) : o.hl;
+    return (
+      Math.abs(idiv(dx * sn + dz * cs, TRIG_ONE)) < deep + r &&
+      Math.abs(idiv(dx * cs - dz * sn, TRIG_ONE)) < o.hw + r
+    );
+  };
+  /** What blast does to buildings that are not in a house. */
+  const shake = (x: number, z: number, r: number, k: number) => {
+    for (const b of buildings) if (!b.dead && b.house < 0 && near(b, x, z, r)) batter(b, k);
+  };
+  const breach = (
+    h: number,
+    p: P3,
+    n: [number, number],
+    r: number,
+    soot: number,
+    k: number,
+    fear: number,
+    fx: number,
+    fz: number,
+  ) => {
+    events.push({ t: 'hole', house: h, at: p, n, r, soot });
+    if (!inN[h]) return;
+    for (const u of live) {
+      if (u.house !== h || u.dead) continue;
+      eye(u, fx, fz);
+      const dx = E[0] - p[0];
+      const dy = E[1] - p[1];
+      const dz = E[2] - p[2];
+      const d = isqrt(dx * dx + dy * dy + dz * dz);
+      if (chance(idiv(k * Math.max(15, 100 - idiv(d, 90)), 100))) hurt(u, fx, fz);
+      else scare(u, fear);
+    }
+  };
+
+  // ---------------------------------------------------------------- choosing whom to shoot
+  const picks: Target[] = [];
+  const vals = new Int32Array(6);
+  /**
+   * The best of those in view, the nearest for choice: the six best are looked at in turn until one
+   * can really be seen. `like` says how much further or nearer each kind counts, in percent; 0 is
+   * not at all.
+   */
+  const pick = (
+    by: Target,
+    reach: number,
+    like: { foot: number; cars: number; built: number },
+  ): Target | null => {
+    const { x, z } = by;
+    let n = 0;
+    const put = (t: Target, v: number) => {
+      if (n === 6 && v >= vals[5]) return;
+      let i = n < 6 ? n++ : 5;
+      while (i > 0 && vals[i - 1] > v) {
+        picks[i] = picks[i - 1];
+        vals[i] = vals[i - 1];
+        i--;
+      }
+      picks[i] = t;
+      vals[i] = v;
+    };
+    for (const u of inView[by.side]) {
+      if (u.dead) continue;
+      const k = u.foot ? like.foot : like.cars;
+      if (!k) continue;
+      const dx = u.x - x;
+      const dz = u.z - z;
+      if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
+      const d = dist(dx, dz);
+      if (d > reach) continue;
+      let v = idiv(d * k * (u.house >= 0 ? 13 : 10), 1000) + roll(12000);
+      if (tick - u.fired < s(3)) v = idiv(v * 7, 10);
+      if (u.kind === 'lorry') v = v * 2;
+      put(u, v);
+    }
+    if (like.built)
+      for (const b of found[by.side]) {
+        if (b.dead) continue;
+        const d = Math.max(0, dist(b.x - x, b.z - z) - BUILDINGS[b.kind].hl);
+        if (d > reach) continue;
+        const o = BUILDINGS[b.kind];
+        const arms = b.kind === 'bunker' || b.kind === 'gunpit' ? 60 : o.solid ? 130 : 400;
+        put(b, idiv(d * like.built * arms, 10000) + 20000);
+      }
+    if (!n) return null;
+    for (let i = 0; i < n; i++) {
+      const t = picks[i];
+      const to = aim(t, x, z);
+      eye(by, to[0], to[2]);
+      if (sight([E[0], E[1], E[2]], to, shell(by), shell(t)) > (by.house >= 0 ? 30 : 20)) return t;
+    }
+    return null;
+  };
+
+  // ---------------------------------------------------------------- shooting
+  const bullet = (
+    by: Target,
+    t: Target,
+    mg: boolean,
+    last: boolean,
+    fear: number,
+    trace: boolean,
+  ) => {
+    const to = aim(t, by.x, by.z);
+    eye(by, to[0], to[2]);
+    const from: P3 = [E[0] + idiv(E[3] * 200, TRIG_ONE), E[1], E[2] + idiv(E[4] * 200, TRIG_ONE)];
+    const d = dist(to[0] - from[0], to[2] - from[2]);
+    by.fired = tick;
+    if (isBuilding(by)) by.known = true;
+    else by.seen = tick;
+    const miss = 350 + idiv(d * 11 * (1000 + fear), 1000000);
+    const e: P3 = [
+      to[0] + span(-miss, miss),
+      to[1] + idiv(span(-miss, miss) * 6, 10),
+      to[2] + span(-miss, miss),
+    ];
+    events.push({ t: 'shot', m: by, at: from, to: e, trace, mg });
+    const inside = t.house >= 0;
+    const hard = inside || isBuilding(t) || !t.foot;
+    if (chance(5000))
+      events.push({
+        t: 'strike',
+        at: [e[0], hard ? e[1] : up(e[0], e[2]) + 50, e[2]],
+        wall: hard,
+        big: mg ? 1200 : 1000,
+      });
+    if (isBuilding(t)) {
+      if (last) batter(t, mg ? 3 : 2);
+      return;
+    }
+    if (!t.foot) {
+      if (last && t.kind === 'lorry') smash(t, mg ? 8 : 4);
+      return;
+    }
+    const k = mg ? 46 : 26;
+    scare(t, k);
+    if (!inside)
+      around(t.x, t.z, 5000, (o) => {
+        if (o !== t && o.side === t.side && o.foot && o.house < 0) scare(o, idiv(k, 2));
+      });
+    if (!last) return;
+    // In ten-thousandths, for a burst at a man in the open 75 m away.
+    let p = 420;
+    p = idiv(
+      p * (inside ? 30 : idiv((t.low ? 40 : 100) * (100 - idiv(t.cover * 6, 10)), 100)),
+      100,
+    );
+    p = idiv(p * Math.min(240, idiv(9000000, d + 15000)), 100);
+    p = idiv(p * (1000 - idiv(fear * 7, 10)), 1000);
+    if (mg) p = idiv(p * 18, 10);
+    if (t.speed > 2600) p = idiv(p * 65, 100);
+    if (chance(p)) hurt(t, by.x, by.z);
+  };
+
+  const rocket = (u: Unit, t: Target) => {
+    const to = aim(t, u.x, u.z);
+    eye(u, to[0], to[2]);
+    const from: P3 = [
+      E[0] + idiv(E[3] * 400, TRIG_ONE),
+      E[1] + 200,
+      E[2] + idiv(E[4] * 400, TRIG_ONE),
+    ];
+    const d = dist(to[0] - from[0], to[2] - from[2]);
+    const p = isBuilding(t) ? 9500 : Math.max(2500, 7600 - idiv(d, 38));
+    const hit = chance(idiv(p * (1000 - idiv(u.fear * 5, 10)), 1000));
+    const x = to[0] + (hit ? 0 : span(-5000, 5000));
+    const z = to[2] + (hit ? 0 : span(-5000, 5000));
+    const y = hit ? to[1] : up(x, z);
+    u.seen = u.fired = tick;
+    events.push({ t: 'rocket', m: u, at: from, to: [x, y, z] });
+    later.push({ at: tick + 1 + idiv(d, 7000), k: 'rocket', m: u, t, x, y, z, hit });
+    if (!isBuilding(t) && !t.foot && t.kind !== 'lorry') say(t.side, 'rocket', t.x, t.z, s(35));
+  };
+
+  const gun = (by: Unit | Building, t: Target, a: number, big: boolean, last: boolean) => {
+    const to = aim(t, by.x, by.z);
+    const L = big ? 6400 : 3200;
+    const from: P3 = [
+      by.x + idiv(isin(a) * L, TRIG_ONE),
+      up(by.x, by.z) + (isBuilding(by) ? 1300 : 2100),
+      by.z + idiv(icos(a) * L, TRIG_ONE),
+    ];
+    const d = dist(to[0] - by.x, to[2] - by.z);
+    const sp = big ? 500 : 350 + idiv(d * 35, 10000);
+    const e: P3 = [
+      to[0] + span(-sp, sp),
+      to[1] + idiv(span(-sp, sp) * 7, 10),
+      to[2] + span(-sp, sp),
+    ];
+    by.fired = tick;
+    if (isBuilding(by)) by.known = true;
+    else by.seen = tick;
+    events.push({ t: 'gun', c: by, at: from, to: e, big });
+    later.push({
+      at: tick + 1 + idiv(d, big ? 45000 : 35000),
+      k: 'gun',
+      from: by,
+      t,
+      x: e[0],
+      y: e[1],
+      z: e[2],
+      last,
+      big,
+    });
+  };
+
+  const land = (l: Later) => {
+    if (l.k === 'shell') {
+      events.push({ t: 'shell', x: l.x, z: l.z, ticks: l.ticks });
+      return;
+    }
+    if (l.k === 'rocket') {
+      const { x, y, z, m, t } = l;
+      if (l.hit && t.house >= 0) {
+        eye(t, m.x, m.z);
+        breach(t.house, [x, y, z], [E[3], E[4]], span(700, 1200), 700, 2600, 500, m.x, m.z);
+        wear(t.house, 70);
+        return;
+      }
+      events.push({ t: 'blast', at: [x, l.hit ? y - 400 : up(x, z), z], r: 550 });
+      burst(x, z, 3000, 4000, m.x, m.z);
+      if (!l.hit) return;
+      if (isBuilding(t)) batter(t, 70);
+      else smash(t, t.kind === 'tank' ? span(60, 140) : span(70, 160));
+      return;
+    }
+    if (l.k === 'fall') {
+      const { x, z } = l;
+      if (l.smoke) {
+        events.push({ t: 'smoke', x, z, ticks: s(34) });
+        screen(x + 4000, z - 1000, s(3), s(40));
+        return;
+      }
+      const h = g.house[cellOf(x, z)];
+      if (h >= 0 && h < OWN) {
+        const y = hw(h, H.base) + hw(h, H.h) + idiv(hw(h, H.roof) * 45, 100);
+        breach(h, [x, y, z], [0, 0], span(1300, 1900), 800, 1500, 500, x, z + 20000);
+        wear(h, 130);
+      } else {
+        events.push({ t: 'blast', at: [x, Math.max(-800, up(x, z)), z], r: 1150 });
+        burst(x, z, 7500, 4600, x, z + 1000);
+        around(x, z, 4000, (u) => {
+          if (!u.foot) smash(u, u.kind === 'tank' ? 18 : 60);
+        });
+        shake(x, z, 2500, 75);
+      }
+      return;
+    }
+    const { from: c, t, x, y, z, big } = l;
+    if (isBuilding(t) && t.house < 0) {
+      events.push({ t: 'blast', at: [x, y - 300, z], r: big ? 800 : 280 });
+      batter(t, big ? 85 : 9);
+      return;
+    }
+    if (t.house >= 0) {
+      const h = t.house;
+      window_(h, t.id % 97, c.x, c.z);
+      const n: [number, number] = [E[3], E[4]];
+      if (big) {
+        breach(h, [x, y, z], n, span(1250, 1900), 1000, 4200, 700, c.x, c.z);
+        wear(h, 130);
+      } else {
+        events.push({ t: 'strike', at: [x, y, z], wall: true, big: 2200 });
+        if (l.last) {
+          breach(h, [x, y, z], n, span(450, 800), 400, 1500, 280, c.x, c.z);
+          wear(h, 14);
+        } else if (!isBuilding(t)) scare(t, 110);
+      }
+      return;
+    }
+    if (isBuilding(t)) return;
+    if (!t.foot) {
+      const d = dist(c.x - x, c.z - z);
+      let p = big ? Math.max(3000, 8000 - idiv(d, 90)) : Math.max(2400, 6800 - idiv(d, 80));
+      if (Math.abs(t.speed) > 1500) p = idiv(p * 75, 100);
+      if (chance(p)) {
+        events.push({ t: 'strike', at: [x, y, z], wall: false, big: big ? 5000 : 2000 });
+        smash(t, big ? span(75, 150) : t.kind === 'tank' ? 2 : 15);
+        if (t.dead && t.kind === 'tank') say(c.side, 'kill', t.x, t.z, s(45));
+      } else events.push({ t: 'blast', at: [x, up(x, z), z], r: big ? 800 : 300 });
+      return;
+    }
+    const gy = up(x, z);
+    if (big) events.push({ t: 'blast', at: [x, gy, z], r: 1000 });
+    else events.push({ t: 'strike', at: [x, gy + 100, z], wall: false, big: 2400 });
+    burst(x, z, big ? 6000 : 2400, big ? 3800 : 1700, c.x, c.z);
+  };
+
+  // ---------------------------------------------------------------- people on foot
+  const coverAt = (x: number, z: number): number => {
+    const c = g.cover[cellOf(x, z)];
+    if (c > 69) return c;
+    let best = c;
+    around(x, z, 4600, (o) => {
+      if (!o.foot) best = 70;
+    });
+    return best;
+  };
+  const shelter = (u: Unit, r: number) => {
+    let best = coverAt(u.x, u.z) - 5;
+    for (let i = 0; i < 10; i++) {
+      const a = roll(65536);
+      const d = 1000 + roll(r);
+      const x = u.x + idiv(isin(a) * d, TRIG_ONE);
+      const z = u.z + idiv(icos(a) * d, TRIG_ONE);
+      if (!g.clearLine(u.x, u.z, x, z, g.foot)) continue;
+      const v = coverAt(x, z) - idiv(d * 3, 1000);
+      if (v <= best) continue;
+      let taken = false;
+      around(x, z, 1500, (o) => {
+        if (o !== u && o.foot && o.house < 0) taken = true;
+      });
+      if (taken) continue;
+      best = v;
+      u.goX = x;
+      u.goZ = z;
+      u.going = true;
+    }
+  };
+  let ax = 0;
+  let az = 0;
+  const step = (u: Unit, dx: number, dz: number, v: number) => {
+    // Keep off each other and out of the way of vehicles. Speeds are mm a second.
+    ax = idiv(dx * v, 1024);
+    az = idiv(dz * v, 1024);
+    around(u.x, u.z, 5000, (o) => {
+      if (o === u || o.house >= 0) return;
+      const ex = u.x - o.x;
+      const ez = u.z - o.z;
+      if (o.foot) {
+        if (ex > 1500 || ex < -1500 || ez > 1500 || ez < -1500) return;
+        const d = dist(ex, ez);
+        if (d >= 1500) return;
+        if (!d) {
+          ax += (u.id & 1 ? 1 : -1) * 900;
+          return;
+        }
+        ax += idiv(ex * (1500 - d) * 3, 2 * d);
+        az += idiv(ez * (1500 - d) * 3, 2 * d);
+        return;
+      }
+      const [sn, cs] = [isin(o.yaw), icos(o.yaw)];
+      const along = idiv(ex * sn + ez * cs, TRIG_ONE);
+      const off = idiv(ex * cs - ez * sn, TRIG_ONE);
+      if (Math.abs(along) > 4400 || Math.abs(off) > 2400) return;
+      const k = off < 0 ? -1 : 1;
+      ax += idiv(cs * k * 2600, TRIG_ONE);
+      az -= idiv(sn * k * 2600, TRIG_ONE);
+    });
+    if (g.foot[cellOf(u.x, u.z)] > 60) {
+      // Caught in wire.
+      ax = idiv(ax, 5);
+      az = idiv(az, 5);
+    }
+    const nx = u.x + idiv(ax, TPS);
+    const nz = u.z + idiv(az, TPS);
+    const [ox, oz] = [u.x, u.z];
+    if (g.free(nx, nz, g.foot)) {
+      u.x = nx;
+      u.z = nz;
+    } else if (g.free(nx, u.z, g.foot)) u.x = nx;
+    else if (g.free(u.x, nz, g.foot)) u.z = nz;
+    else if (!g.free(u.x, u.z, g.foot)) {
+      place(u.x, u.z, g.foot);
+      u.x = at.x;
+      u.z = at.z;
+    }
+    const l = dist(ax, az);
+    u.speed = Math.min(l, v + 300, dist(u.x - ox, u.z - oz) * TPS);
+    if (l > 300) u.yaw = turnTo(u.yaw, angle(ax, az), 20 * DEG);
+  };
+  /** Sets `dir` along the way to where a unit is bound; false if it is there or stuck. */
+  const wayTo = (r: Road | null, u: Unit, tx: number, tz: number, close: number): boolean => {
+    const dx = tx - u.x;
+    const dz = tz - u.z;
+    const d = dist(dx, dz);
+    const cost = u.foot ? g.foot : g.tracks;
+    if (r && (d > close || !g.clearLine(u.x, u.z, tx, tz, cost))) {
+      const w = g.known(r);
+      if (w) {
+        if (downhill(w, u.x, u.z)) return true;
+        g.more(r, u.x, u.z);
+      }
+    }
+    dir.x = idiv(dx * 1024, d || 1);
+    dir.z = idiv(dz * 1024, d || 1);
+    return d > 0;
+  };
+  /** Of those in one order, how far each has still to go: worked out once a second. */
+  const left: number[] = [];
+  const muster = () => {
+    const by = new Map<Group, Unit[]>();
+    for (const u of live) {
+      if (!u.group || u.there || !u.group.pace) continue;
+      const l = by.get(u.group);
+      if (l) l.push(u);
+      else by.set(u.group, [u]);
+    }
+    for (const [q, l] of by) {
+      const r = q.foot ?? q.tracks!;
+      for (const u of l) left[u.id] = g.along(r, u.x, u.z);
+      for (const u of l) {
+        const mine = left[u.id];
+        if (mine < 0) {
+          paceOf[u.id] = q.pace;
+          continue;
+        }
+        let sum = 0;
+        let n = 0;
+        // Those who are far behind or ahead are on a march of their own.
+        for (const o of l)
+          if (left[o.id] >= 0 && Math.abs(left[o.id] - mine) < 90000)
+            [sum, n] = [sum + left[o.id], n + 1];
+        // Vehicles go a little ahead.
+        const off = mine - idiv(sum, n) + (u.foot ? 0 : 8000);
+        const k = Math.max(150, Math.min(1700, 1000 + idiv(off, 22)));
+        paceOf[u.id] = idiv(q.pace * k, 1000);
+      }
+    }
+  };
+  const paceOf: number[] = [];
+
+  const FOOT_LIKE = {
+    rifle: { foot: 100, cars: 0, built: 100 },
+    gunner: { foot: 100, cars: 0, built: 160 },
+    engineer: { foot: 100, cars: 0, built: 0 },
+    rocket: { foot: 0, cars: 100, built: 130 },
+  };
+  const LORRIES = { foot: 0, cars: 100, built: 0 };
+
+  const manStep = (u: Unit) => {
+    const spec = UNITS[u.kind];
+    u.fear = Math.max(0, u.fear - 6);
+    if (u.reload > 0) u.reload--;
+    if (u.tube > 0) {
+      u.tube--;
+      u.speed = 0;
+      if (u.tube === 18 && alive(u.target)) rocket(u, u.target);
+      return;
+    }
+    const contact = tick - u.contact < s(6);
+    const rush = u.task === 'rush';
+    const t = u.target;
+    const busy = alive(t);
+    if (u.house < 0) {
+      let v = 0;
+      dir.x = dir.z = 0;
+      const pinned = u.fear > 720;
+      const wounded = u.hp < 50;
+      const fast = wounded ? idiv(spec.run * 7, 10) : spec.run;
+      if (u.going) {
+        const dx = u.goX - u.x;
+        const dz = u.goZ - u.z;
+        const d = dist(dx, dz);
+        if (d < (u.into >= 0 ? 900 : 600)) {
+          u.going = false;
+          if (u.into >= 0) arrive(u);
+          if (u.house >= 0) return;
+        } else {
+          dir.x = idiv(dx * 1024, d);
+          dir.z = idiv(dz * 1024, d);
+          v = pinned ? 500 : contact || u.into >= 0 ? fast : 2000;
+        }
+      } else if (u.into >= 0) storm(u);
+      else if (!u.there && tick > u.delay) {
+        const d = dist(u.slotX - u.x, u.slotZ - u.z);
+        // Meets somebody: fires, and goes on by bounds while others fire. Up close he stays.
+        let on = !pinned;
+        if (on && !rush && busy && u.task !== 'work') {
+          const e = dist(t.x - u.x, t.z - u.z);
+          const forced = u.fix && u.fix === t;
+          if (forced || isBuilding(t) || e < 32000) on = false;
+          else on = (idiv(tick, 80) + u.id) % 2 === 0;
+          if (isBuilding(t) && e > 70000) on = true;
+        }
+        if (d < 1300) {
+          u.there = true;
+          if (u.task === 'go' || u.task === 'rush') rest(u);
+        } else if (on && wayTo(u.group?.foot ?? null, u, u.slotX, u.slotZ, 24000)) {
+          const quick = rush || contact || tick - u.told < s(4);
+          v = u.group?.pace && !rush ? Math.min(paceOf[u.id] ?? u.group.pace, spec.run) : 0;
+          if (!v) v = quick ? spec.run : spec.walk;
+          v = Math.min(idiv(v * (950 + idiv(u.luck, 10)), 1000), fast);
+        }
+      } else if (u.there && !u.going) {
+        if (contact && u.cover < 50 && roll(40) === 0) shelter(u, 7000);
+        // Somebody is close by and he can not get a shot: a few steps to where he can.
+        else if (!busy && u.task === 'idle' && !pinned && (tick + u.id) % 40 === 0) seek(u);
+      }
+      u.low = u.fear > 480 || (v === 0 && contact && u.cover < 50 && u.luck > 550);
+      if (v > 0) {
+        if (u.low && !pinned) u.low = false;
+        step(u, dir.x, dir.z, v);
+        // Against a wall for some seconds: whatever he was after, he makes do with less.
+        if (u.speed > 400) u.held = Math.max(0, u.held - 2);
+        else if (++u.held > s(4)) {
+          u.held = 0;
+          if (u.going) {
+            u.going = false;
+            if (u.into >= 0) {
+              u.into = -1;
+              rest(u);
+            }
+          } else if (dist(u.slotX - u.x, u.slotZ - u.z) < 20000) {
+            u.there = true;
+            if (u.task !== 'work') rest(u);
+          }
+        }
+      } else {
+        if (!((tick + u.id) & 3)) step(u, 0, 0, 0);
+        u.speed = 0;
+      }
+      if (!((tick + u.id) & 3)) u.cover = coverAt(u.x, u.z);
+    }
+    if (u.task === 'work' && u.there) return labour(u);
+
+    // Shooting.
+    if (tick >= u.scan) {
+      u.scan = tick + span(12, 26);
+      let like = FOOT_LIKE[u.kind as 'rifle'];
+      let to: Target | null = null;
+      if (u.fix) {
+        if (!alive(u.fix)) rest(u);
+        else to = inReach(u, u.fix, spec.reach) ? u.fix : null;
+      }
+      if (!to && !(rush && u.speed > 1000)) {
+        // Rifles do nothing to armour, but they stop a lorry.
+        to = pick(u, spec.reach, like);
+        if (!to && u.kind !== 'rocket') {
+          like = LORRIES;
+          to = pick(u, 150000, like);
+          if (to && !isBuilding(to) && to.kind !== 'lorry') to = null;
+        }
+      }
+      u.target = to;
+      if (to && !isBuilding(to)) u.contact = Math.max(u.contact, tick - s(2));
+    }
+    if (u.speed > 500 || u.reload > 0) return;
+    if (!alive(u.target)) return;
+    const e = u.target;
+    u.yaw = turnTo(u.yaw, angle(e.x - u.x, e.z - u.z), 14 * DEG);
+    if (u.kind === 'rocket') {
+      if (tick > u.wait && u.fear < 650) {
+        u.tube = s(2.2);
+        u.wait = tick + span(s(11), s(16));
+      }
+      return;
+    }
+    const mg = u.kind === 'gunner';
+    if (u.shots > 0) {
+      if (--u.gap <= 0) {
+        u.shots--;
+        u.rounds--;
+        u.gap = mg ? 2 : 3;
+        bullet(u, e, mg, u.shots === 0, u.fear, u.rounds % (mg ? 3 : 4) === 0);
+        if (u.rounds <= 0) {
+          u.reload = s(2.7);
+          u.rounds = mg ? 90 : 28;
+          u.shots = 0;
+        }
+      }
+    } else if (tick > u.wait) {
+      // A frightened man fires less, and less well.
+      if (chance(10000 - idiv(u.fear * 95, 10))) u.shots = mg ? 5 + roll(6) : 1 + roll(3);
+      u.wait = tick + idiv(span(28, 70) * (mg ? 75 : 100) * (1000 + u.fear), 100000);
+    }
+  };
+  const inReach = (u: Target, t: Target, reach: number): boolean => {
+    const out = isBuilding(t) ? BUILDINGS[t.kind].hl : 0;
+    if (dist(t.x - u.x, t.z - u.z) > reach + out) return false;
+    const to = aim(t, u.x, u.z);
+    eye(u, to[0], to[2]);
+    return sight([E[0], E[1], E[2]], to, shell(u), shell(t)) > 20;
+  };
+  /** An idle man with an enemy near whom he can not see goes a little way toward him. */
+  const seek = (u: Unit) => {
+    if (u.kind === 'engineer') return;
+    let best: Unit | null = null;
+    let bd = 75000;
+    for (const e of inView[u.side]) {
+      if (e.dead || (u.kind === 'rocket') === e.foot) continue;
+      const d = dist(e.x - u.x, e.z - u.z);
+      if (d < bd) [best, bd] = [e, d];
+    }
+    const home = dist(u.x - u.slotX, u.z - u.slotZ);
+    if (!best) {
+      // Quiet again: back to where he was put.
+      if (home > 9000 && tick - u.contact > s(12)) {
+        u.goX = u.slotX;
+        u.goZ = u.slotZ;
+        u.going = true;
+      }
+      return;
+    }
+    if (bd < 12000) return;
+    const k = Math.min(9000, bd - 10000);
+    const x = u.x + idiv((best.x - u.x) * k, bd);
+    const z = u.z + idiv((best.z - u.z) * k, bd);
+    if (dist(x - u.slotX, z - u.slotZ) > 34000 || !g.clearLine(u.x, u.z, x, z, g.foot)) return;
+    u.goX = x;
+    u.goZ = z;
+    u.going = true;
+  };
+
+  // ---------------------------------------------------------------- into houses
+  /** He is at the wall of the house he was sent to. */
+  const arrive = (u: Unit) => {
+    const h = u.into;
+    if (g.fallen[h]) {
+      u.into = -1;
+      rest(u);
+      return;
+    }
+    if (inSide[h] === other(u.side)) return;
+    if (inN[h] >= holdsMen(h)) {
+      u.into = -1;
+      rest(u);
+      shelter(u, 9000);
+      return;
+    }
+    rest(u);
+    enter(u, h);
+  };
+  /** Against the wall of a house with enemies in it: a grenade now and then, until it is empty. */
+  const storm = (u: Unit) => {
+    const h = u.into;
+    if (g.fallen[h] || inSide[h] !== other(u.side)) return arrive(u);
+    if (u.fear > 850) {
+      u.into = -1;
+      rest(u);
+      return;
+    }
+    u.contact = tick;
+    if ((tick + u.id * 7) % s(3)) return;
+    const inside = live.filter((e) => e.house === h && !e.dead);
+    if (!inside.length) return;
+    const e = inside[roll(inside.length)];
+    eye(e, u.x, u.z);
+    breach(h, [E[0], E[1], E[2]], [E[3], E[4]], 450, 200, 1700, 260, u.x, u.z);
+    if (chance(Math.min(2600, 420 * inside.length))) hurt(u, hw(h, H.x), hw(h, H.z));
+  };
+  /** Once a second: people who fight their way forward clear the houses that shoot at them. */
+  const clearing = () => {
+    const seenIn = new Set<number>();
+    for (const side of [0, 1] as Side[])
+      for (const e of inView[side]) if (e.house >= 0 && !e.dead) seenIn.add(e.house);
+    for (const h of seenIn) {
+      const foe = inSide[h];
+      if (foe < 0) continue;
+      const side = other(foe as Side);
+      const l: Unit[] = [];
+      let on = 0;
+      around(hw(h, H.x), hw(h, H.z), 42000, (u) => {
+        if (u.side !== side || !u.foot || u.kind === 'engineer' || u.house >= 0) return;
+        if (u.into === h) on++;
+        else if (u.task === 'go' && !u.going && u.fear < 520) l.push(u);
+      });
+      if (on || l.length < 4 || l.length < idiv(inN[h] * 3, 4)) continue;
+      for (const u of l.slice(0, 8)) {
+        u.task = 'house';
+        goIn(u, h);
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------- engineers
+  /** Where an engineer stands to work on a building. */
+  const bench = (u: Unit, b: Building) => {
+    if (b.house >= 0) {
+      const [hx, hz] = [hw(b.house, H.x), hw(b.house, H.z)];
+      const [c, sn] = [hw(b.house, H.c), hw(b.house, H.s)];
+      const v = idiv(-(u.x - hx) * sn + (u.z - hz) * c, TRIG_ONE) < 0 ? -1 : 1;
+      const l = idiv(hw(b.house, H.hl) * ((u.luck % 100) * 12 - 600), 1000);
+      const w = v * (hw(b.house, H.hw) + 1800);
+      place(hx + idiv(l * c - w * sn, TRIG_ONE), hz + idiv(l * sn + w * c, TRIG_ONE), g.foot);
+      return;
+    }
+    if (b.kind === 'pontoon') {
+      const [ex, ez] = nearEnd(b, u.x, u.z);
+      place(ex + ((u.luck * 7) % 5000) - 2500, ez + ((u.luck * 13) % 5000) - 2500, g.foot);
+      return;
+    }
+    const o = BUILDINGS[b.kind];
+    const a = (angle(u.x - b.x, u.z - b.z) + ((u.luck * 41) % 14000) - 7000) & 65535;
+    const r = (a - b.yaw) & 65535;
+    const [sn, cs] = [isin(r), icos(r)];
+    // On the edge of the rectangle, a step outside it.
+    const kx = Math.abs(sn) * (o.hl + 1700) > Math.abs(cs) * (o.hw + 1700);
+    const across = kx
+      ? (sn < 0 ? -1 : 1) * (o.hw + 1700)
+      : idiv(sn * (o.hl + 1700), Math.abs(cs) || 1);
+    const ahead = kx
+      ? idiv(cs * (o.hw + 1700), Math.abs(sn) || 1)
+      : (cs < 0 ? -1 : 1) * (o.hl + 1700);
+    const [ys, yc] = [isin(b.yaw), icos(b.yaw)];
+    place(
+      b.x + idiv(ys * ahead + yc * across, TRIG_ONE),
+      b.z + idiv(yc * ahead - ys * across, TRIG_ONE),
+      g.foot,
+    );
+  };
+  const nearEnd = (b: Building, x: number, z: number): [number, number] => {
+    // From the bank it was begun on.
+    const [sn, cs] = [isin(b.yaw), icos(b.yaw)];
+    const l = idiv(dist(b.x1 - b.x, b.z1 - b.z), 2) + 1000;
+    const p = [b.x - idiv(sn * l, TRIG_ONE), b.z - idiv(cs * l, TRIG_ONE)] as [number, number];
+    const q = [b.x + idiv(sn * l, TRIG_ONE), b.z + idiv(cs * l, TRIG_ONE)] as [number, number];
+    return b.done < b.need || dist(p[0] - x, p[1] - z) < dist(q[0] - x, q[1] - z) ? p : q;
+  };
+  const toWork = (list: Unit[], b: Building) => {
+    const l = list.filter((u) => u.kind === 'engineer');
+    if (!l.length) return;
+    const [x, z] = b.kind === 'pontoon' ? nearEnd(b, l[0].x, l[0].z) : [b.x, b.z];
+    // To the ground beside it, because nobody can stand where it will be.
+    bench(l[0], b);
+    const [gx, gz] = b.kind === 'pontoon' ? [x, z] : [at.x, at.z];
+    send(l, gx, gz, 'work', false);
+    for (const u of l) {
+      bench(u, b);
+      // On the side they come from, where the way leads.
+      if (!g.clearLine(gx, gz, at.x, at.z, g.foot))
+        place(gx + ((u.luck * 7) % 5000) - 2500, gz + ((u.luck * 13) % 5000) - 2500, g.foot);
+      if (!g.clearLine(gx, gz, at.x, at.z, g.foot)) place(gx, gz, g.foot);
+      u.slotX = at.x;
+      u.slotZ = at.z;
+      u.work = b.id;
+    }
+  };
+  const labour = (u: Unit) => {
+    const b = buildings[u.work];
+    u.yaw = turnTo(u.yaw, b ? angle(b.x - u.x, b.z - u.z) : u.yaw, 14 * DEG);
+    if (!b || b.dead || (b.done >= b.need && b.hp >= b.full)) {
+      u.work = -1;
+      rest(u);
+      return;
+    }
+    if (b.done < b.need) {
+      b.done++;
+      b.hp = Math.min(b.full, b.hp + Math.max(1, idiv(b.full, b.need)));
+      if (b.done < b.need) return;
+      b.done = b.need;
+      events.push({ t: 'built', b });
+      tally[b.side].built++;
+      if (b.kind === 'pontoon')
+        g.lay(b.id, b.x, b.z, b.yaw, idiv(dist(b.x1 - b.x, b.z1 - b.z), 2) + 1000);
+      else if (b.kind !== 'sandbags' && b.kind !== 'wire')
+        say(b.side, `built:${b.kind}`, b.x, b.z, 0);
+    } else if (tick % 2 === 0) b.hp = Math.min(b.full, b.hp + 2);
+  };
+  /** Engineers with nothing to do look for something: a site, then what is damaged. */
+  const handy = () => {
+    for (const u of live) {
+      if (u.kind !== 'engineer' || u.task !== 'idle' || tick - u.told < s(3)) continue;
+      if ((idiv(tick, 20) + u.id) % 2 || tick - u.contact < s(8)) continue;
+      let best: Building | null = null;
+      let bd = 110000;
+      for (const b of buildings) {
+        if (b.side !== u.side || b.dead) continue;
+        const site = b.done < b.need;
+        if (!site && (b.hp * 100 > b.full * 92 || tick - b.hit < s(10))) continue;
+        const d = dist(b.x - u.x, b.z - u.z) + (site ? 0 : 40000);
+        if (d < bd) [best, bd] = [b, d];
+      }
+      if (best) toWork([u], best);
+    }
+  };
+
+  // ---------------------------------------------------------------- vehicles
+  /** headings a driver tries, off the way he wants to go: straight on, then more and more */
+  const TRY = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90].map((k) => k * DEG);
+  const steered: [number, number] = [0, 0];
+  /**
+   * How far off his way a driver turns to get past what is in it, and how fast he can go. Behind
+   * one that is moving his way he follows; round anything that stands he goes, on whichever side is
+   * open. Held up for long he squeezes by, and in the end nothing holds him: no jam is for ever.
+   */
+  const steer = (c: Unit, a: number): [number, number] => {
+    steered[0] = 0;
+    steered[1] = 1 << 20;
+    // Keep to the right, so that two columns pass each other.
+    const right = -7 * DEG;
+    if (c.held > s(6)) return steered;
+    const wide = c.held > s(3) ? 2700 : 3500;
+    const by: Unit[] = [];
+    around(c.x, c.z, 15000, (e) => {
+      if (e !== c && !e.foot) by.push(e);
+    });
+    for (const e of wrecks)
+      if (!e.gone && Math.abs(e.x - c.x) < 15000 && Math.abs(e.z - c.z) < 15000) by.push(e);
+    let best = 0;
+    let bs = -(1 << 30);
+    let follow = 1 << 20;
+    for (const k of TRY) {
+      const h = (a + right + k) & 65535;
+      const [sn, cs] = [isin(h), icos(h)];
+      let clear = 13000;
+      for (let l = 2000; l <= 12000; l += 2000)
+        if (!g.free(c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), g.tracks)) {
+          clear = l - 2000;
+          break;
+        }
+      let slow = 1 << 20;
+      for (const e of by) {
+        const ex = e.x - c.x;
+        const ez = e.z - c.z;
+        const ahead = idiv(ex * sn + ez * cs, TRIG_ONE);
+        const side = Math.abs(idiv(ex * cs - ez * sn, TRIG_ONE));
+        if (ahead <= 0 || side > wide) continue;
+        const gap = Math.max(0, ahead - 7500);
+        const along = Math.abs(swing(h, e.yaw)) < 50 * DEG;
+        if (along && e.speed > 1200) slow = Math.min(slow, e.speed + gap - 1500);
+        else clear = Math.min(clear, gap);
+      }
+      const score = clear - idiv(Math.abs(k), DEG) * 70 - (slow < 2500 ? 1500 : 0);
+      if (score > bs) {
+        bs = score;
+        best = k + right;
+        follow = Math.min(slow, clear >= 12000 ? 1 << 20 : clear < 700 ? 0 : 900 + idiv(clear, 2));
+      }
+    }
+    steered[0] = best;
+    steered[1] = Math.max(0, follow);
+    return steered;
+  };
+  const wrecks: Unit[] = [];
+  const CAR_LIKE = {
+    tank: { foot: 120, cars: 45, built: 110 },
+    ifv: { foot: 80, cars: 100, built: 160 },
+    lorry: { foot: 0, cars: 0, built: 0 },
+  };
+
+  const carStep = (c: Unit) => {
+    const spec = UNITS[c.kind];
+    const lorry = c.kind === 'lorry';
+    const tank = c.kind === 'tank';
+    const t = c.target;
+    const busy = alive(t) && tick - c.aimed < s(5);
+    let want = 0;
+    if (c.back > tick) {
+      want = -3800;
+      const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
+      if (!g.free(c.x - idiv(sn * 5500, TRIG_ONE), c.z - idiv(cs * 5500, TRIG_ONE), g.tracks))
+        c.back = NEVER;
+      around(c.x - idiv(sn * 5000, TRIG_ONE), c.z - idiv(cs * 5000, TRIG_ONE), 5000, (e) => {
+        if (e === c || e.foot) return;
+        const ex = e.x - c.x;
+        const ez = e.z - c.z;
+        const behind = -idiv(ex * sn + ez * cs, TRIG_ONE);
+        if (behind > 0 && Math.abs(idiv(ex * cs - ez * sn, TRIG_ONE)) < 3400) c.back = NEVER;
+      });
+      if (c.there) {
+        c.slotX = c.x;
+        c.slotZ = c.z;
+      }
+    } else if (!c.there && tick > c.delay) {
+      const d = dist(c.slotX - c.x, c.slotZ - c.z);
+      const road = lorry ? haulRoad(c) : (c.group?.tracks ?? null);
+      if (d < (lorry ? 9000 : 4000)) {
+        c.there = true;
+        if (c.task === 'go' || c.task === 'rush') rest(c);
+      } else if (wayTo(road, c, c.slotX, c.slotZ, 26000)) {
+        const a = angle(dir.x, dir.z);
+        const rush = c.task === 'rush';
+        want = rush || lorry ? spec.run : spec.walk;
+        if (c.group?.pace && !rush) want = Math.min(paceOf[c.id] ?? c.group.pace, spec.run);
+        // Stops to shoot, then on again; for what it was told to destroy it stays.
+        if (busy && !rush && !lorry) {
+          if (t === c.fix) want = 0;
+          else if (isBuilding(t) || !t.foot || dist(t.x - c.x, t.z - c.z) < 60000) want = 0;
+          else if (idiv(tick + c.id * 34, 100) % 2 === 0) want = 0;
+        }
+        if (want > 0) {
+          const [turn, most] = steer(c, a);
+          const to = (a + turn) & 65535;
+          c.yaw = turnTo(c.yaw, to, tank ? 420 : 520);
+          const off = Math.abs(swing(c.yaw, to));
+          if (off > 63 * DEG) want = idiv(want * 12, 100);
+          else if (off > 28 * DEG) want = idiv(want, 2);
+          want = Math.min(want, most);
+          // Counts up while it is held, and down again slowly, so that it gets clear of the place.
+          if (c.held > s(6)) c.held = c.held > s(7) ? c.held - 1 : 0;
+          else if (c.speed >= 700) c.held = Math.max(0, c.held - 2);
+          else if (++c.held > s(6)) c.held = s(12);
+          if (!lorry && c.held > s(3) && d < 14000) {
+            c.there = true;
+            if (c.task === 'go' || c.task === 'rush') rest(c);
+          }
+        }
+      }
+    }
+    const lift = want - c.speed;
+    c.speed += lift > 90 ? 90 : lift < -260 ? -260 : lift;
+    if (Math.abs(c.speed) > 20) {
+      const st = idiv(c.speed, TPS);
+      // Wedged for long: along the way itself, whichever way the hull points.
+      const wedged = c.held > s(6) && st > 0 && !c.there;
+      const nx = c.x + (wedged ? idiv(dir.x * st, 1024) : idiv(isin(c.yaw) * st, TRIG_ONE));
+      const nz = c.z + (wedged ? idiv(dir.z * st, 1024) : idiv(icos(c.yaw) * st, TRIG_ONE));
+      if (g.free(nx, nz, g.tracks)) {
+        c.x = nx;
+        c.z = nz;
+      } else {
+        place(nx, nz, g.tracks);
+        const k = wedged ? 30 : 6;
+        c.x += idiv((at.x - c.x) * k, 100);
+        c.z += idiv((at.z - c.z) * k, 100);
+        if (!wedged) c.speed = Math.min(c.speed, 500);
+      }
+    }
+    if (lorry) return;
+    if (tick >= c.scan) {
+      c.scan = tick + span(14, 30);
+      let to: Target | null = null;
+      if (c.fix) {
+        if (!alive(c.fix)) rest(c);
+        else to = inReach(c, c.fix, spec.reach) ? c.fix : null;
+      }
+      // Keeps at what it is shooting at, unless something better turns up.
+      if (!to) {
+        if (alive(c.target) && !chance(4500) && inReach(c, c.target, spec.reach)) to = c.target;
+        else to = pick(c, spec.reach, CAR_LIKE[c.kind as 'tank']);
+      }
+      c.target = to;
+    }
+    const e = c.target;
+    if (!alive(e)) {
+      c.turret = turnTo(c.turret, 0, 180);
+      return;
+    }
+    const a = (angle(e.x - c.x, e.z - c.z) - c.yaw) & 65535;
+    c.turret = turnTo(c.turret, a, tank ? 360 : 480);
+    const off = Math.abs(swing(c.turret, a));
+    if (off < 600) c.aimed = tick;
+    if (c.shots > 0) {
+      if (--c.gap <= 0) {
+        c.shots--;
+        c.gap = 5;
+        gun(c, e, (c.yaw + c.turret) & 65535, tank, c.shots === 0);
+      }
+    } else if (off < 320 && tick > c.wait && (!tank || Math.abs(c.speed) < 2600)) {
+      c.shots = tank ? 1 : 3 + roll(3);
+      c.gap = 0;
+      c.wait = tick + (tank ? span(115, 165) : span(60, 105));
+    }
+  };
+
+  // ---------------------------------------------------------------- lorries and what they fetch
+  /** Ways that serve all battle: to each place, and to each building that takes in loads. */
+  const placeRoads: (Road | null)[] = PLACES.map(() => null);
+  const storeRoads = new Map<number, Road>();
+  const roadToPlace = (i: number) =>
+    (placeRoads[i] ??= (place(PLACES[i].x, PLACES[i].z, g.tracks), g.road(true, at.x, at.z)));
+  const gate = (b: Building) => {
+    const o = BUILDINGS[b.kind];
+    if (b.house >= 0) place(b.x, b.z, g.tracks);
+    else
+      place(
+        b.x + idiv(isin(b.yaw) * (o.hl + 6000), TRIG_ONE),
+        b.z + idiv(icos(b.yaw) * (o.hl + 6000), TRIG_ONE),
+        g.tracks,
+      );
+  };
+  const roadToStore = (b: Building): Road => {
+    let r = storeRoads.get(b.id);
+    if (!r) {
+      gate(b);
+      storeRoads.set(b.id, (r = g.road(true, at.x, at.z)));
+    }
+    return r;
+  };
+  const haulRoad = (c: Unit): Road | null => {
+    if (!c.home) return roadToPlace(c.haul);
+    const b = buildings[c.work];
+    return b && !b.dead ? roadToStore(b) : null;
+  };
+  const stores = (side: Side) =>
+    buildings.filter(
+      (b) => b.side === side && standing(b) && (b.kind === 'depot' || b.kind === 'command'),
+    );
+  const nearestStore = (side: Side, x: number, z: number): Building | null => {
+    let best: Building | null = null;
+    let bd = 1 << 30;
+    const r = placeRoads.findIndex((_, i) => PLACES[i].x === x && PLACES[i].z === z);
+    for (const b of stores(side)) {
+      // By road, where that is known already.
+      const w = r >= 0 && placeRoads[r] ? g.along(placeRoads[r]!, b.x, b.z) : -1;
+      const d = w >= 0 ? w : dist(b.x - x, b.z - z) * 2;
+      if (d < bd) [best, bd] = [b, d];
+    }
+    return best;
+  };
+  const toPlace = (c: Unit) => {
+    const r = roadToPlace(c.haul);
+    c.home = false;
+    c.slotX = r.x;
+    c.slotZ = r.z;
+    c.there = false;
+    c.delay = tick;
+  };
+  const toStore = (c: Unit): boolean => {
+    const p = PLACES[c.haul];
+    const b = nearestStore(c.side, p.x, p.z);
+    if (!b) return false;
+    const r = roadToStore(b);
+    c.home = true;
+    c.work = b.id;
+    c.slotX = r.x;
+    c.slotZ = r.z;
+    c.there = false;
+    c.delay = tick;
+    return true;
+  };
+  /** Twice a second: what the places yield, and what the lorries are about. */
+  const haul = () => {
+    PLACES.forEach((p, i) => {
+      const h = holds[i];
+      const c = h.lorry >= 0 ? units[h.lorry] : null;
+      if (c && (c.dead || c.gone || c.side !== h.side)) {
+        // Shot up, or its place is lost: this one goes home and stays there.
+        if (!c.dead && !c.gone) {
+          if (!c.home && !toStore(c)) c.gone = fallen = true;
+          if (c.there) c.gone = fallen = true;
+          else if (c.side !== h.side && h.side >= 0) strays.push(c);
+        }
+        h.lorry = -1;
+        h.next = tick + s(25);
+      }
+      const { side } = h;
+      if (side === -1) return;
+      // In halves of a second, the odd fraction by the clock.
+      const share = (v: number) =>
+        idiv(v * income[side] * (tick + 10), 120000) - idiv(v * income[side] * tick, 120000);
+      h.supplies = Math.min(PILE, h.supplies + share(p.supplies));
+      h.fuel = Math.min(PILE, h.fuel + share(p.fuel));
+      if (h.lorry < 0) {
+        const b = tick >= h.next ? nearestStore(side, p.x, p.z) : null;
+        if (!b) return;
+        gate(b);
+        const u = raise(side, 'lorry', at.x, at.z, b.yaw);
+        u.task = 'haul';
+        u.haul = i;
+        h.lorry = u.id;
+        toPlace(u);
+        return;
+      }
+      const u = units[h.lorry];
+      if (!u.there) return;
+      if (u.home) {
+        bring(u);
+        toPlace(u);
+        return;
+      }
+      if (h.supplies + h.fuel < 60) return;
+      u.load = Math.min(LOAD, h.supplies);
+      u.fuel = Math.min(LOAD - u.load, h.fuel);
+      // Where there is fuel, it comes first.
+      if (p.fuel && h.fuel > u.fuel) {
+        u.fuel = Math.min(120, h.fuel);
+        u.load = Math.min(LOAD - u.fuel, h.supplies);
+      }
+      h.supplies -= u.load;
+      h.fuel -= u.fuel;
+      if (!toStore(u)) u.there = true;
+    });
+    for (let i = strays.length - 1; i >= 0; i--) {
+      const u = strays[i];
+      if (!u.dead && !u.there) continue;
+      if (!u.dead) {
+        bring(u);
+        u.gone = fallen = true;
+      }
+      strays.splice(i, 1);
+    }
+  };
+  const strays: Unit[] = [];
+  const bring = (u: Unit) => {
+    const st = store[u.side];
+    st.supplies += u.load;
+    st.fuel += u.fuel;
+    tally[u.side].hauled += u.load + u.fuel;
+    if (u.load + u.fuel) events.push({ t: 'say', side: u.side, key: 'brought', x: u.x, z: u.z });
+    u.load = u.fuel = 0;
+  };
+
+  /** Whoever has people in a place, and the other has not, holds it. */
+  const claim = () => {
+    PLACES.forEach((p, i) => {
+      const n = [0, 0];
+      around(p.x, p.z, p.r, (u) => {
+        if (u.kind !== 'lorry' && dist(u.x - p.x, u.z - p.z) < p.r) n[u.side] += u.foot ? 1 : 3;
+      });
+      const h = holds[i];
+      for (const side of [0, 1] as Side[])
+        if (h.side !== side && n[side] >= 2 && !n[other(side)]) {
+          if (h.side >= 0) say(other(side), `gone:${p.key}`, p.x, p.z, s(15));
+          h.side = side;
+          h.since = tick;
+          h.supplies = idiv(h.supplies, 2);
+          say(side, `took:${p.key}`, p.x, p.z, s(15));
+        }
+    });
+  };
+
+  // ---------------------------------------------------------------- buildings
+  /** Is a point on ground where a side may build? */
+  const mayBuild = (side: Side, x: number, z: number): boolean => {
+    for (const b of buildings) {
+      if (b.side !== side || !standing(b)) continue;
+      const r = BUILDINGS[b.kind].zone;
+      if (r && dist(b.x - x, b.z - z) < r) return true;
+    }
+    return false;
+  };
+  const has = (side: Side, kind: BuildingKind) =>
+    buildings.some((b) => b.side === side && b.kind === kind && standing(b));
+  const suits = (kind: BuildingKind, h: number) =>
+    !g.fallen[h] &&
+    setUp[h] < 0 &&
+    BUILDINGS[kind].inside.includes(g.style(h)) &&
+    g.space(h) >= BUILDINGS[kind].space;
+  const price = (kind: BuildingKind, inHouse: boolean) => {
+    const o = BUILDINGS[kind];
+    return inHouse
+      ? { supplies: idiv(o.supplies, 2), fuel: idiv(o.fuel, 2) }
+      : { supplies: o.supplies, fuel: o.fuel };
+  };
+  /** Why something can not be built somewhere, or '' if it can. */
+  const refuse = (
+    side: Side,
+    kind: BuildingKind,
+    x: number,
+    z: number,
+    yaw: number,
+    house: number,
+  ): string => {
+    const o = BUILDINGS[kind];
+    if (o.needs && !has(side, o.needs)) return `needs:${o.needs}`;
+    if (!afford(side, price(kind, house >= 0))) return 'poor';
+    if (kind === 'pontoon') {
+      const c = g.crossing(x, z);
+      if (!c) return 'river';
+      if (!mayBuild(side, c.x0, c.z0) && !mayBuild(side, c.x1, c.z1)) return 'far';
+      if (buildings.some((b) => !b.dead && b.kind === 'pontoon' && dist(b.x - x, b.z - z) < 24000))
+        return 'ground';
+      return '';
+    }
+    if (house >= 0) {
+      if (!suits(kind, house)) return 'house';
+      if (inSide[house] === other(side)) return 'enemy';
+      [x, z] = [hw(house, H.x), hw(house, H.z)];
+    } else if (!g.spot(kind, x, z, yaw)) return 'ground';
+    if (!mayBuild(side, x, z)) return 'far';
+    let foe = false;
+    around(x, z, 35000, (u) => {
+      if (u.side !== side && tick - u.seen < s(5)) foe = true;
+    });
+    return foe ? 'enemy' : '';
+  };
+  const found_ = (
+    side: Side,
+    kind: BuildingKind,
+    x: number,
+    z: number,
+    yaw: number,
+    house: number,
+  ): Building => {
+    const o = BUILDINGS[kind];
+    const inHouse = house >= 0;
+    const b: Building = {
+      id: buildings.length,
+      side,
+      kind,
+      house,
+      x,
+      z,
+      yaw: yaw & 65535,
+      done: 0,
+      need: inHouse ? idiv(o.time, 2) : o.time,
+      hp: idiv(o.hp, 10),
+      full: o.hp,
+      dead: 0,
+      known: false,
+      queue: [],
+      rally: null,
+      target: null,
+      wait: tick,
+      shots: 0,
+      gap: 0,
+      fired: NEVER,
+      aim: yaw & 65535,
+      hit: NEVER,
+      x1: x,
+      z1: z,
+    };
+    if (inHouse) {
+      b.x = hw(house, H.x);
+      b.z = hw(house, H.z);
+      setUp[house] = b.id;
+    } else if (kind === 'pontoon') {
+      // From our own bank.
+      const c = g.crossing(x, z)!;
+      const turn = !mayBuild(side, c.x0, c.z0);
+      const [x0, z0, x1, z1] = turn ? [c.x1, c.z1, c.x0, c.z0] : [c.x0, c.z0, c.x1, c.z1];
+      const mx = idiv(x0 + x1, 2);
+      const mz = idiv(z0 + z1, 2);
+      b.x = mx;
+      b.z = mz;
+      b.yaw = turn ? (c.yaw + 32768) & 65535 : c.yaw;
+      b.x1 = mx + (x1 - x0);
+      b.z1 = mz + (z1 - z0);
+    } else g.stand(b.id, kind, x, z, yaw);
+    buildings.push(b);
+    return b;
+  };
+
+  /** Men and vehicles come out at the front. */
+  const come = (b: Building, kind: UnitKind) => {
+    const spec = UNITS[kind];
+    const cost = spec.foot ? g.foot : g.tracks;
+    const list: Unit[] = [];
+    let [x, z, a] = [b.x, b.z, b.yaw];
+    if (b.house >= 0) {
+      place(b.x, b.z, cost);
+      [x, z] = [at.x, at.z];
+      a = angle(x - b.x, z - b.z);
+    } else {
+      const l = BUILDINGS[b.kind].hl + (spec.foot ? 1500 : 5000);
+      x += idiv(isin(a) * l, TRIG_ONE);
+      z += idiv(icos(a) * l, TRIG_ONE);
+    }
+    for (let i = 0; i < spec.n; i++) {
+      const u = raise(
+        b.side,
+        kind,
+        x + (spec.foot ? ((i % 2) * 2 - 1) * 900 : 0),
+        z + (spec.foot ? idiv(i, 2) * 1500 : 0),
+        a,
+        i,
+      );
+      list.push(u);
+      events.push({ t: 'raised', u, from: b });
+    }
+    const r = b.rally;
+    if (r) send(list, r.x, r.z, 'go');
+    else {
+      const l = spec.foot ? 9000 + roll(7000) : 14000 + roll(9000);
+      const w = span(-9000, 9000);
+      send(
+        list,
+        x + idiv(isin(a) * l + icos(a) * w, TRIG_ONE),
+        z + idiv(icos(a) * l - isin(a) * w, TRIG_ONE),
+        'go',
+      );
+    }
+  };
+  const BUNKER = { foot: 100, cars: 0, built: 0 };
+  const GUNPIT = { foot: 300, cars: 60, built: 0 };
+  const buildingStep = (b: Building) => {
+    const q = b.queue[0];
+    if (q && --q.left <= 0) {
+      b.queue.shift();
+      come(b, q.kind);
+    }
+    if (
+      b.kind === 'forward' ||
+      b.kind === 'motors' ||
+      b.kind === 'armour' ||
+      b.kind === 'command'
+    ) {
+      if ((tick + b.id) % 20 === 0)
+        around(b.x, b.z, 42000, (u) => {
+          if (u.side !== b.side || tick - u.contact < s(5)) return;
+          const full = UNITS[u.kind].hp;
+          if (u.foot && (b.kind === 'forward' || b.kind === 'command'))
+            u.hp = Math.min(full, u.hp + 4);
+          else if (!u.foot) u.hp = Math.min(full, u.hp + idiv(full * 2, 100));
+        });
+    }
+    // The other side in the same house takes it apart.
+    if (b.house >= 0 && inSide[b.house] === other(b.side) && tick % 20 === 0)
+      batter(b, 20 * inN[b.house] + 20);
+    const armed = b.kind === 'bunker' || b.kind === 'gunpit';
+    if (!armed || b.dead) return;
+    const big = b.kind === 'gunpit';
+    if ((tick + b.id) % 20 === 0) {
+      if (!alive(b.target) || !inReach(b, b.target, big ? 380000 : 260000) || chance(3000))
+        b.target = pick(b, big ? 380000 : 260000, big ? GUNPIT : BUNKER);
+    }
+    const t = b.target;
+    if (!alive(t)) return;
+    const a = angle(t.x - b.x, t.z - b.z);
+    b.aim = turnTo(b.aim, a, big ? 300 : 900);
+    if (Math.abs(swing(b.aim, a)) > 500) return;
+    if (b.shots > 0) {
+      if (--b.gap <= 0) {
+        b.shots--;
+        b.gap = big ? 5 : 2;
+        if (big) gun(b, t, b.aim, true, true);
+        else bullet(b, t, true, b.shots === 0, 0, b.shots % 3 === 0);
+      }
+    } else if (tick > b.wait) {
+      b.shots = big ? 1 : 6 + roll(6);
+      b.gap = 0;
+      b.wait = tick + (big ? span(120, 160) : span(30, 60));
+    }
+  };
+
+  /** Mortars and drones: from the building of that kind that is ready and near enough. */
+  const ready = (side: Side, what: 'he' | 'smoke' | 'eyes', x: number, z: number) =>
+    buildings.find(
+      (b) =>
+        b.side === side &&
+        b.kind === FIRE[what].from &&
+        standing(b) &&
+        tick >= b.wait &&
+        dist(b.x - x, b.z - z) < MORTARS,
+    );
+  const fire = (side: Side, what: 'he' | 'smoke' | 'eyes', x: number, z: number) => {
+    const o = FIRE[what];
+    const b = ready(side, what, x, z);
+    if (!b || !afford(side, o)) return;
+    pay(side, o);
+    b.wait = tick + o.wait;
+    b.fired = tick;
+    b.aim = angle(x - b.x, z - b.z);
+    if (what === 'eyes') {
+      eyes.push({ side, x, z, until: tick + s(6) + EYES.ticks });
+      return;
+    }
+    say(side, what === 'he' ? 'shot' : 'smokeshot', x, z, 0);
+    const n = what === 'he' ? 9 : 6;
+    for (let i = 0; i < n; i++) {
+      const a = roll(65536);
+      const r = isqrt(roll(1000001)) * (what === 'he' ? 17 : 6);
+      const px = x + (what === 'smoke' ? (i * 2 - 5) * 4000 : idiv(isin(a) * r, TRIG_ONE));
+      const pz = z + idiv(icos(a) * r, TRIG_ONE);
+      const when = tick + s(5.5) + (what === 'he' ? i * span(12, 22) : i * 9);
+      later.push({ at: when - 30, k: 'shell', x: px, z: pz, ticks: 30 });
+      later.push({ at: when, k: 'fall', x: px, z: pz, smoke: what === 'smoke' });
+    }
+  };
+
+  // ---------------------------------------------------------------- orders
+  const mine = (side: Side, ids: number[]): Unit[] => {
+    const out: Unit[] = [];
+    for (const id of ids) {
+      const u = units[id];
+      if (u && u.side === side && !u.dead && !u.gone && u.kind !== 'lorry' && !out.includes(u))
+        out.push(u);
+    }
+    return out;
+  };
+  const own = (side: Side, id: number): Building | null => {
+    const b = buildings[id];
+    return b && b.side === side && !b.dead ? b : null;
+  };
+  /** Carries an order out; false if it can not be. */
+  const run = (c: Command): boolean => {
+    const { side } = c;
+    if (over !== null) return false;
+    if (c.k === 'go') {
+      const l = mine(side, c.units);
+      send(l, c.x, c.z, c.rush ? 'rush' : 'go');
+      return l.length > 0;
+    }
+    if (c.k === 'stop') {
+      for (const u of mine(side, c.units)) {
+        rest(u);
+        u.going = false;
+        u.into = u.work = -1;
+        u.told = tick;
+      }
+      return true;
+    }
+    if (c.k === 'hit') {
+      const t: Target | undefined = c.unit >= 0 ? units[c.unit] : buildings[c.building];
+      const l = mine(side, c.units);
+      if (!t || !alive(t) || t.side === side || !l.length) return false;
+      send(l, t.x, t.z, 'hit');
+      for (const u of l) {
+        const like = u.foot ? FOOT_LIKE[u.kind as 'rifle'] : CAR_LIKE[u.kind as 'tank'];
+        // Riflemen do not chase tanks: they go along and fight what they can.
+        if (isBuilding(t) ? like.built : t.foot ? like.foot : like.cars) u.fix = t;
+        else u.task = 'go';
+        u.scan = tick;
+      }
+      return true;
+    }
+    if (c.k === 'house') {
+      const h = c.house;
+      if (h < 0 || h >= g.nHouses || g.fallen[h]) return false;
+      const l = mine(side, c.units);
+      const men = l.filter((u) => u.foot);
+      const cars = l.filter((u) => !u.foot);
+      const [x, z] = [hw(h, H.x), hw(h, H.z)];
+      if (cars.length) send(cars, x, z, 'go');
+      if (!men.length) return cars.length > 0;
+      const foe = inSide[h] === other(side);
+      const free = foe ? 1 << 20 : holdsMen(h) - inN[h];
+      place(x, z, g.foot);
+      const near_ = men
+        .map((u) => ({ u, d: dist(u.x - x, u.z - z) }))
+        .sort((a, b) => a.d - b.d || a.u.id - b.u.id)
+        .map((o) => o.u);
+      const going = near_.filter((u, i) => u.house !== h && i < free);
+      const [gx, gz] = [at.x, at.z];
+      send(going, gx, gz, 'house', false);
+      for (const u of going) u.fix = null;
+      for (const u of going) bound[u.id] = h;
+      const over_ = near_.filter((u, i) => u.house !== h && i >= free);
+      send(over_, gx, gz, 'go');
+      return true;
+    }
+    if (c.k === 'work') {
+      const b = own(side, c.building);
+      if (!b) return false;
+      toWork(mine(side, c.units), b);
+      return true;
+    }
+    if (c.k === 'build') {
+      if (!BUILDINGS[c.kind] || refuse(side, c.kind, c.x, c.z, c.yaw, c.house)) return false;
+      pay(side, price(c.kind, c.house >= 0));
+      const b = found_(side, c.kind, c.x, c.z, c.yaw, c.house);
+      events.push({ t: 'begun', b });
+      let l = mine(side, c.units).filter((u) => u.kind === 'engineer');
+      if (!l.length) {
+        // Nobody named: the two nearest who are free, else the nearest there is.
+        const all = live
+          .filter((u) => u.side === side && u.kind === 'engineer')
+          .map((u) => ({ u, d: dist(u.x - b.x, u.z - b.z) + (u.task === 'work' ? 400000 : 0) }))
+          .sort((p, q) => p.d - q.d || p.u.id - q.u.id);
+        l = all.filter((o, i) => i < 2 && (i === 0 || o.d < 400000)).map((o) => o.u);
+        // Everyone is busy: they come to it when they are done.
+        if (l[0]?.task === 'work') l = [];
+      }
+      toWork(l, b);
+      return true;
+    }
+    if (c.k === 'fire') {
+      fire(side, c.what, c.x, c.z);
+      return true;
+    }
+    const b = own(side, c.building);
+    if (!b) return false;
+    if (c.k === 'scrap') {
+      if (b.kind === 'command') return false;
+      const back = price(b.kind, b.house >= 0);
+      // Half of it comes back; all of it if nobody has begun.
+      const k = b.done ? 2 : 1;
+      pay(side, { supplies: idiv(back.supplies, k), fuel: idiv(back.fuel, k) }, 1);
+      lose(b);
+      return true;
+    }
+    if (c.k === 'train') {
+      const o = UNITS[c.kind];
+      if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind) || b.queue.length >= 8)
+        return false;
+      if (!afford(side, o) || used(side) + o.room * o.n > room(side)) return false;
+      pay(side, o);
+      b.queue.push({ kind: c.kind, left: o.time });
+      return true;
+    }
+    if (c.k === 'cancel') {
+      const q = b.queue.pop();
+      if (q) pay(side, UNITS[q.kind], 1);
+      return !!q;
+    }
+    b.rally = { x: c.x, z: c.z, foot: null, tracks: null };
+    return true;
+  };
+  /** the house somebody on a 'house' task is bound for */
+  const bound: number[] = [];
+
+  // ---------------------------------------------------------------- the start and the clock
+  for (const side of [0, 1] as Side[]) {
+    const o = BASES[side];
+    const b = found_(side, 'command', o.x, o.z, o.yaw, -1);
+    b.done = b.need;
+    b.hp = b.full;
+    const [sn, cs] = [isin(o.yaw), icos(o.yaw)];
+    const out = (across: number, ahead: number): [number, number] => [
+      o.x + idiv(sn * ahead + cs * across, TRIG_ONE),
+      o.z + idiv(cs * ahead - sn * across, TRIG_ONE),
+    ];
+    for (let i = 0; i < 4; i++) raise(side, 'engineer', ...out(-6000 + i * 1800, 16000), o.yaw, i);
+    for (let i = 0; i < 8; i++)
+      raise(side, 'rifle', ...out(3000 + (i % 4) * 1900, 16000 + idiv(i, 4) * 2200), o.yaw, i);
+    raise(side, 'ifv', ...out(14000, 20000), o.yaw);
+    tally[side].raised = 0;
+  }
+  PLACES.forEach((_, i) => roadToPlace(i));
+  for (const b of buildings) roadToStore(b);
+  sort();
+  review();
+
+  const self = {
+    field: f,
+    ground: g,
+    units,
+    buildings,
+    holds,
+    store,
+    screens,
+    eyes,
+    events,
+    tally,
+    inN,
+    inSide,
+    setUp,
+    get live() {
+      return live;
+    },
+    get tick() {
+      return tick;
+    },
+    /** the side that has won, or null */
+    get over() {
+      return over;
+    },
+    inView,
+    found,
+    alive,
+    standing,
+    room,
+    used,
+    afford,
+    price,
+    has,
+    suits,
+    mayBuild,
+    refuse,
+    ready,
+    holdsMen,
+    dist,
+    run,
+    /** Works out every way at once, before anything moves. */
+    prepare() {
+      g.work(1 << 30);
+    },
+    step() {
+      tick++;
+      g.work(30000);
+      sort();
+      for (let i = 0; i < later.length;) {
+        if (later[i].at <= tick) land(later.splice(i, 1)[0]);
+        else i++;
+      }
+      for (let i = screens.length - 1; i >= 0; i--)
+        if (screens[i].until < tick) screens.splice(i, 1);
+      for (let i = eyes.length - 1; i >= 0; i--) if (eyes[i].until < tick) eyes.splice(i, 1);
+      if (tick % 5 === 0) review();
+      if (tick % 20 === 3) muster();
+      if (tick % 20 === 7) claim();
+      if (tick % 20 === 11) clearing();
+      if (tick % 20 === 15) handy();
+      if (tick % 10 === 0) haul();
+      if (tick % 60 === 0)
+        for (const side of [0, 1] as Side[])
+          if (has(side, 'command')) {
+            store[side].supplies += idiv(TRICKLE.supplies * income[side], 2000);
+            store[side].fuel += idiv(TRICKLE.fuel * income[side], 2000);
+          }
+      for (const u of live) {
+        if (u.dead || u.gone) continue;
+        if (u.foot) {
+          // Near enough to the house he was sent to: to its wall.
+          if (u.task === 'house' && u.into < 0 && u.house < 0 && bound[u.id] >= 0) {
+            const h = bound[u.id];
+            if (dist(hw(h, H.x) - u.x, hw(h, H.z) - u.z) < hw(h, H.hl) + 16000 || u.there) {
+              if (g.fallen[h]) rest(u);
+              else {
+                goIn(u, h);
+                // Something is in between: first all of the way.
+                if (!u.there && !g.clearLine(u.x, u.z, u.goX, u.goZ, g.foot)) {
+                  u.into = -1;
+                  u.going = false;
+                }
+              }
+              if (u.into >= 0 || u.task !== 'house') bound[u.id] = -1;
+            }
+          }
+          manStep(u);
+        } else carStep(u);
+      }
+      for (const b of buildings) if (standing(b)) buildingStep(b);
+      lookOut();
+      if (fallen) {
+        fallen = false;
+        for (const u of live) if (u.dead && !u.foot) wrecks.push(u);
+        bury();
+      }
+      // The dead lie for some minutes, wrecks stay.
+      if (tick % 100 === 0)
+        for (const u of units) if (u.dead && u.foot && tick - u.dead > s(240)) u.gone = true;
+      if (tick % 20 === 13 && over === null)
+        for (const side of [0, 1] as Side[])
+          if (!buildings.some((b) => b.side === side && b.kind === 'command' && standing(b))) {
+            over = other(side);
+            say(side, 'lostwar', 0, 0, 0);
+            say(over, 'won', 0, 0, 0);
+          }
+    },
+    hash(): number {
+      let h = hashNum(FNV_OFFSET, tick);
+      h = hashNum(h, rng[0]);
+      for (const u of live) {
+        h = hashNum(h, u.x);
+        h = hashNum(h, u.z);
+        h = hashNum(h, u.yaw * 1024 + u.hp);
+        h = hashNum(h, u.fear * 8192 + u.house + 1);
+      }
+      for (const b of buildings) h = hashNum(h, b.hp * 8192 + b.done);
+      for (const st of store) h = hashNum(h, st.supplies * 65536 + st.fuel);
+      for (const p of holds) h = hashNum(h, (p.side + 1) * 65536 + p.supplies);
+      return h;
+    },
+  };
+  return self;
+}
+export { cellOf, cellX, cellZ, N };
