@@ -362,6 +362,11 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
       put(p.x, p.z, null, threat(p.x, p.z, 70000) * 250);
     });
+    // It has the town and an army: now the heart of them, and nothing else.
+    if (winning()) {
+      const b = w.found[side].find((q) => q.kind === 'command');
+      return b ? { x: b.x, z: b.z, b } : { x: far.x, z: far.z, b: null };
+    }
     if (late) {
       for (const b of w.found[side])
         if (b.kind !== 'wire' && b.kind !== 'sandbags' && b.kind !== 'pontoon')
@@ -370,7 +375,25 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     }
     return best as { x: number; z: number; b: Building | null } | null;
   };
+  const winning = () =>
+    w.tick > nerve.peace * TPS * 2 &&
+    w.holds.filter((h) => h.side === side).length >= 6 &&
+    sum(w.live.filter((u) => u.side === side && fighter(u))) > 420;
+  let last = false;
   const attack = (busy: boolean) => {
+    // Those who have gathered meanwhile go after the others: an attack that has begun is fed.
+    if (aimAt && (nerve.guns || winning())) {
+      const more = idle();
+      if (sum(more) > (busy ? 260 : 130)) {
+        force.push(...more.map((u) => u.id));
+        go(more, aimAt.x, aimAt.z);
+        sent += sum(more);
+      }
+      if (winning() !== last) {
+        last = !last;
+        if (last) aimAt.since = -(1 << 20);
+      }
+    }
     const l = living(force);
     force = l.map((u) => u.id);
     const free = idle();

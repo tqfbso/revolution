@@ -137,7 +137,22 @@ On 23 December 2026 Fabio put skirmish before a campaign. Three choices are made
   company and a third of his spare men less. A defender who gives no order at all held out in all
   three easy battles tried, four of six normal ones and one of three hard ones.
 
-## 011 The base-building game is a page and a simulation of its own, and the town is its building kit
+## 011 Men stop for an enemy they meet, wait for tanks, and wrecks give way
+
+Fabio's fourth play, 23 December 2026: soldiers reached the enemy long before the tanks and died,
+men of both sides walked past each other, and tanks stood still for minutes past the river.
+
+- A man looks at the nearest man of every enemy squad and then takes the likeliest, not at seven
+  squads drawn by lot. He looks while he runs too, out to 110 m. A squad that sees an enemy in the
+  open within 70 m stops for five seconds at a time and fights, unless it was told to go back.
+- Infantry attacking a place that tanks are attacking too waits when it is 20 m nearer to it than
+  they are, for 75 seconds in all.
+- Tanks and carriers shove burnt-out vehicles aside. Four or five of them had closed the bridge.
+- A direct order moves a damaged vehicle at once, and it does not back out again for 30 seconds. It
+  used to stand and mend for two or three minutes, whatever it was told. Mending is three times as
+  fast.
+
+## 012 The base-building game is a page and a simulation of its own, and the town is its building kit
 
 On 23 December 2026 Fabio said that companies and squads do not work well and that base building has
 to be part of the game. `/front/` is that game ([FRONT.md](FRONT.md)); `/command/` stays as it is.

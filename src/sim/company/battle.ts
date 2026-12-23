@@ -102,6 +102,10 @@ export interface Squad {
   slotX: number;
   slotZ: number;
   contact: number;
+  /** the tick one of them last saw an enemy close by in the open: they stop and fight him */
+  close: number;
+  /** ticks it has waited for the tanks since the last order */
+  waited: number;
   /** a house it is about to clear, and since when men have been at the wall */
   storm: number;
   wall: number;
@@ -337,6 +341,8 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       slotX: x,
       slotZ: z,
       contact: NEVER,
+      close: NEVER,
+      waited: 0,
       storm: -1,
       wall: 0,
     };
@@ -547,7 +553,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
           q.will = Math.max(q.will, 420);
         }
     const mine = mineOf(id).filter((q) => !q.broken);
-    const wheels = carsOf(id).filter((c) => !c.hurt || o.task === 'back');
+    const wheels = carsOf(id);
     if (o.task === 'hold') {
       co.order = { task: 'hold', x: from.x, z: from.z };
       for (const q of mine) {
@@ -585,6 +591,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       q.slotZ = at.z;
       q.there = false;
       q.storm = -1;
+      q.waited = 0;
       q.delay = tick + i * 2;
       for (const m of q.men) {
         // Up and off, even those who were flat on the ground.
@@ -610,6 +617,9 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       c.slotX = at.x;
       c.slotZ = at.z;
       c.held = 0;
+      // Told to go, a damaged one goes, and does not back off again at the next scratch.
+      c.hurt = false;
+      c.back = NEVER;
       c.there = false;
       c.delay = tick + i * 14;
     });
@@ -837,6 +847,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     if (c.hp > 0) {
       // Half gone: smoke, and backwards out of it while it still can.
       if (c.hurt || c.kind === 'lorry' || c.hp * 100 > HP[c.kind] * 55) return;
+      if (tick - companies[c.co].told < s(30)) return;
       c.hurt = true;
       c.back = tick + s(26);
       c.there = true;
@@ -892,6 +903,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
   };
 
   // ---------------------------------------------------------------- shooting
+  const likely: { m: Man; v: number }[] = [];
   const pick = (
     side: Side,
     from: P3,
@@ -915,27 +927,31 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         }
       }
     if (!atMen) return best;
-    // A few likely men, not all of them: nobody sees the whole field.
-    const n = squads.length;
-    const first = roll(n);
-    let looked = 0;
-    for (let i = 0; i < n && looked < 7; i++) {
-      const q = squads[(first + i) % n];
+    // One man of each squad, the nearest, and of those the few who matter most: nobody sees the
+    // whole field, but nobody overlooks the man across the street either.
+    likely.length = 0;
+    for (const q of squads) {
       if (q.side === side) continue;
-      const m = q.men[roll(q.men.length)];
-      if (!alive(m) || !known(side, m)) continue;
-      const d = dist(m.x - x, m.z - z);
-      if (d > reach) continue;
-      looked++;
-      let v = idiv(d * (m.house >= 0 ? 10 : 7), 10) + roll(40000);
+      let m: Man | null = null;
+      let d = reach;
+      for (const e of q.men) {
+        if (!alive(e) || !known(side, e)) continue;
+        const l = dist(e.x - x, e.z - z);
+        if (l < d) [m, d] = [e, l];
+      }
+      if (!m) continue;
+      let v = idiv(d * (m.house >= 0 ? 10 : 7) * (700 + roll(900)), 10000);
       if (tick - m.fired < s(3)) v = idiv(v * 7, 10);
       // Men who run are let go while there are others who shoot.
       if (q.broken) v = v * 3 + 60000;
-      if (v >= bs) continue;
-      if (sight(from, aim(m, x, z), h, m.house) > (h >= 0 ? 30 : 20)) {
-        bs = v;
-        best = m;
-      }
+      let i = likely.length;
+      while (i > 0 && likely[i - 1].v > v) i--;
+      likely.splice(i, 0, { m, v });
+    }
+    for (let i = 0; i < likely.length && i < 5; i++) {
+      const { m, v } = likely[i];
+      if (v >= bs) break;
+      if (sight(from, aim(m, x, z), h, m.house) > (h >= 0 ? 30 : 20)) return m;
     }
     return best;
   };
@@ -1189,6 +1205,21 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     if (l > 300) m.yaw = turnTo(m.yaw, angle(ax, az), 20 * DEG);
   };
 
+  /** He has seen an enemy: the squad knows, and stops if it is close and nobody is behind a wall. */
+  const meet = (q: Squad, m: Man, t: Man) => {
+    const d = dist(t.x - m.x, t.z - m.z);
+    if (d < 110000) q.contact = Math.max(q.contact, tick - s(2));
+    if (d < 70000 && t.house < 0) q.close = tick;
+  };
+  /** Men sent to the same place as tanks do not get there long before them. */
+  const waits = (q: Squad): boolean => {
+    const w = pace[q.co];
+    if (!w || q.waited > s(75)) return false;
+    const o = companies[q.co].order;
+    const lead = q.men.find(alive)!;
+    return dist(lead.x - o.x, lead.z - o.z) < w - 20000;
+  };
+
   const manStep = (m: Man) => {
     if (!alive(m)) return;
     const q = m.squad;
@@ -1208,7 +1239,10 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       const mine = (idiv(tick, 110) + q.id) % 2 === m.spot % 2;
       // Told to go, all go at once; after that one half moves while the other shoots.
       const dash = tick - co.told < s(16);
-      const bound = !contact || mine || q.broken || dash || co.order.task !== 'attack';
+      // Whoever meets an enemy in the open stops and fights, unless he is told to get out.
+      const met = tick - q.close < s(5) && co.order.task !== 'back';
+      const bound =
+        q.broken || (!met && !waits(q) && (!contact || mine || dash || co.order.task !== 'attack'));
       if (m.going) {
         const dx = m.goX - m.x;
         const dz = m.goZ - m.z;
@@ -1278,8 +1312,15 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     if (tick < s(3)) return;
     if (tick >= m.scan) {
       m.scan = tick + span(16, 36);
-      if (m.speed > 1000 && m.rockets < 1) m.target = null;
-      else {
+      if (m.speed > 1000 && m.rockets < 1) {
+        // On the move he looks for those who are near.
+        m.target = null;
+        if (!q.broken && !co.spent) {
+          eye(m, m.x, m.z);
+          const t = pick(m.side, [E[0], E[1], E[2]], -1, 110000, false, true);
+          if (t && !isCar(t) && !t.squad.broken) meet(q, m, t);
+        }
+      } else {
         eye(
           m,
           m.target ? m.target.x : m.x + isin(co.face),
@@ -1298,7 +1339,10 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
           }
         }
         m.target = pick(m.side, from, m.house, m.mg ? 330000 : 270000, false, true);
-        if (m.target && !q.broken) q.contact = Math.max(q.contact, tick - s(2));
+        if (m.target && !q.broken) {
+          q.contact = Math.max(q.contact, tick - s(2));
+          if (!isCar(m.target) && !m.target.squad.broken) meet(q, m, m.target);
+        }
       }
     }
     if (m.speed > 500 || m.reload > 0) return;
@@ -1406,6 +1450,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       rally(q);
       return;
     }
+    if (!q.there && waits(q)) q.waited += 5;
     if (!q.there && tick > q.delay && q.storm < 0)
       for (const m of up) if (m.house >= 0) leave(m, q.slotX, q.slotZ);
     if (!q.there) {
@@ -1533,6 +1578,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         const gap = Math.max(0, ahead - 7500);
         const along = Math.abs(swing(h, e.yaw)) < 50 * DEG;
         if (along && e.speed > 1200) slow = Math.min(slow, e.speed + gap - 1500);
+        else if (e.dead && c.kind !== 'lorry') clear = Math.min(clear, gap + 2500);
         else clear = Math.min(clear, gap);
       }
       const score = clear - idiv(Math.abs(k), DEG) * 70 - (slow < 2500 ? 1500 : 0);
@@ -1545,6 +1591,30 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     steered[0] = best;
     steered[1] = Math.max(0, follow);
     return steered;
+  };
+  /** A burnt-out vehicle in the way is shoved aside, or it would close a bridge for good. */
+  const shove = (c: Car) => {
+    const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
+    for (const e of cars) {
+      if (!e.dead || e.gone || e === c) continue;
+      const ex = e.x - c.x;
+      const ez = e.z - c.z;
+      if (ex > 8000 || ex < -8000 || ez > 8000 || ez < -8000) continue;
+      const ahead = idiv(ex * sn + ez * cs, TRIG_ONE);
+      const side = idiv(ex * cs - ez * sn, TRIG_ONE);
+      if (ahead < -1000 || ahead > 6800 || Math.abs(side) > 3300) continue;
+      // Off to the side it already leans to; if a rail or a wall is there, to the other.
+      const k = side < 0 ? -1 : 1;
+      for (const w of [k * 70, k * -70]) {
+        const nx = e.x + idiv(cs * w + sn * 20, TRIG_ONE);
+        const nz = e.z + idiv(-sn * w + cs * 20, TRIG_ONE);
+        if (!free(nx, nz, tracks)) continue;
+        e.x = nx;
+        e.z = nz;
+        break;
+      }
+      c.speed = Math.min(c.speed, 1500);
+    }
   };
   const carStep = (c: Car) => {
     if (!alive(c)) return;
@@ -1574,7 +1644,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       c.slotZ = c.z;
     } else if (c.hurt) {
       // The crew sees to it where nobody shoots at them, then it goes back to its company.
-      if (tick % 20 === c.id % 20 && tick - c.seen > s(8)) c.hp++;
+      if (tick % 20 === c.id % 20 && tick - c.seen > s(8)) c.hp += 3;
       if (c.hp * 100 > HP[c.kind] * 62) {
         c.hurt = false;
         c.there = false;
@@ -1648,6 +1718,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     }
     const up = want - c.speed;
     c.speed += up > 75 ? 75 : up < -200 ? -200 : up;
+    if (!lorry && c.speed > 200) shove(c);
     if (Math.abs(c.speed) > 20) {
       const step = idiv(c.speed, TPS);
       // Wedged for long: along the way itself, whichever way the hull points.
@@ -1728,6 +1799,28 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
   };
   /** the middle of each company, worked out once a second */
   const middleOf: { x: number; z: number; n: number }[] = [];
+  /** how far the tanks a company goes with still have to go, or 0 */
+  const pace: number[] = [];
+  const pacing = (co: Company): number => {
+    if (co.order.task !== 'attack' || (co.kind !== 'mech' && co.kind !== 'foot')) return 0;
+    const me = middleOf[co.id];
+    let best = 0;
+    for (const o of companies) {
+      if (o.side !== co.side || o.kind !== 'tank' || o.spent || o.gone) continue;
+      if (o.order.task !== 'attack' || !me?.n) continue;
+      if (dist(o.order.x - co.order.x, o.order.z - co.order.z) > 80000) continue;
+      let sum = 0;
+      let n = 0;
+      for (const c of cars) {
+        if (c.co !== o.id || !alive(c) || c.hurt || c.there) continue;
+        if (dist(c.x - me.x, c.z - me.z) > 260000) continue;
+        sum += dist(c.x - co.order.x, c.z - co.order.z);
+        n++;
+      }
+      if (n > 1) best = Math.max(best, idiv(sum, n));
+    }
+    return best;
+  };
   for (const o of starts) raise(o);
 
   const strength = (co: Company): number => {
@@ -1761,6 +1854,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
           needWay(r.tracks, c.x, c.z);
         }
       }
+      pace[co.id] = co.spent ? 0 : pacing(co);
       if (co.kind !== 'supply' && tick - co.contact < s(2)) say(co.side, co.id, 'contact', s(240));
     }
   };

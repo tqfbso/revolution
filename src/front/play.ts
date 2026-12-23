@@ -31,7 +31,9 @@ export function play(field: Field, town: Town, setup: Setup, me: 0 | 1 = 0) {
   /** x, z, yaw a tick ago, by the unit's number */
   const was: number[] = [];
   const keep = () => {
-    for (const u of w.live) {
+    // The fallen and the wrecks too: a wreck can be pushed.
+    for (const u of w.units) {
+      if (u.gone) continue;
       const i = u.id * 3;
       was[i] = u.x;
       was[i + 1] = u.z;

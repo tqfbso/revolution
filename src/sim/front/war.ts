@@ -759,8 +759,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         say(u.side, 'convoyhit', u.x, u.z, s(40));
         return;
       }
-      // Half gone: smoke, and backwards out of it, once in a while and not when told to press on.
+      // Half gone: smoke, and backwards out of it, once in a while. An order comes first: not when
+      // told to press on, and not for some time after any word from above.
       if (u.hp * 100 > spec.hp * 50 || tick - u.smoked < s(60) || u.task === 'rush') return;
+      if (u.fix || tick - u.told < s(25)) return;
       u.smoked = tick;
       u.back = tick + s(7);
       const a = (u.yaw + u.turret) & 65535;
@@ -1322,7 +1324,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         if (on && !rush && busy && u.task !== 'work') {
           const e = dist(t.x - u.x, t.z - u.z);
           const forced = u.fix && u.fix === t;
-          if (forced || isBuilding(t) || e < 32000) on = false;
+          if (forced || isBuilding(t) || e < (t.house < 0 ? 60000 : 32000)) on = false;
           else on = (idiv(tick, 80) + u.id) % 2 === 0;
           if (isBuilding(t) && e > 70000) on = true;
         }
@@ -1676,6 +1678,36 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     return steered;
   };
   const wrecks: Unit[] = [];
+  /** Stopped by a wreck, a driver leans on it until it is out of the way: no wreck closes a bridge. */
+  const shove = (c: Unit): boolean => {
+    const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
+    let any = false;
+    for (const e of wrecks) {
+      const ex = e.x - c.x;
+      const ez = e.z - c.z;
+      if (e.gone || ex > 9000 || ex < -9000 || ez > 9000 || ez < -9000) continue;
+      const ahead = idiv(ex * sn + ez * cs, TRIG_ONE);
+      const side = idiv(ex * cs - ez * sn, TRIG_ONE);
+      if (ahead < 0 || Math.abs(side) > 3600) continue;
+      any = true;
+      // Aside if there is room on that side, else on the other, else along.
+      const first = side < 0 ? -1 : 1;
+      const tries = [
+        [first * 110, 30],
+        [-first * 110, 30],
+        [0, 90],
+      ];
+      for (const [a, b] of tries) {
+        const x = e.x + idiv(cs * a + sn * b, TRIG_ONE);
+        const z = e.z + idiv(cs * b - sn * a, TRIG_ONE);
+        if (!g.free(x, z, g.tracks)) continue;
+        e.x = x;
+        e.z = z;
+        break;
+      }
+    }
+    return any;
+  };
   const CAR_LIKE = {
     tank: { foot: 120, cars: 45, built: 110 },
     ifv: { foot: 80, cars: 100, built: 160 },
@@ -1730,8 +1762,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           if (off > 63 * DEG) want = idiv(want * 12, 100);
           else if (off > 28 * DEG) want = idiv(want, 2);
           want = Math.min(want, most);
+          const pushing = c.held > s(1.5) && shove(c);
+          if (pushing) want = Math.max(want, 1300);
           // Counts up while it is held, and down again slowly, so that it gets clear of the place.
           if (c.held > s(6)) c.held = c.held > s(7) ? c.held - 1 : 0;
+          else if (pushing) c.held = Math.min(c.held, s(3));
           else if (c.speed >= 700) c.held = Math.max(0, c.held - 2);
           else if (++c.held > s(6)) c.held = s(12);
           if (!lorry && c.held > s(3) && d < 14000) {

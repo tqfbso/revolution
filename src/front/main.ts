@@ -602,7 +602,8 @@ async function start() {
   const draw = (a: number, dt: number) => {
     const w = p.war;
     men.length = things.length = engines.length = puts.length = 0;
-    for (const u of w.live) {
+    // The fallen and the wrecks too.
+    for (const u of w.units) {
       if (u.gone) continue;
       if (u.foot) drawMan(u, a, dt);
       else drawCar(u, a, dt);
