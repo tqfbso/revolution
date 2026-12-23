@@ -860,21 +860,22 @@ def forward():
         for i in range(3):
             b.box((-2.1, 0.1 + 1.75 * i, 0.09), (4.0, 1.72, 0.08), "ply")
     b.tent(-2.1, 1.85, 5.4, 4.2, 1.65, 2.7, 0.2, 0.42, 3, "canvas")
-    # the red cross on a white panel: on the roof's slope and by the door
+    # a white cross on green, on the roof's slope and by the door. Not a red one: the red cross is a
+    # protected emblem that a game may not use
     for s in (-1, 1):
-        with b.piece(step=0.60, fate=sink(0.2, 0.5), char=0.8):
+        with b.piece(step=0.42, fate=sink(0.2, 0.5), char=0.8):
             a = math.atan2(2.7 - 1.65, 2.1)
             m = lambda u, v, l, s=s: (-2.1 + s * (1.05 + u * math.cos(a)) , 1.85 + v, 2.225 - u * math.sin(a) + l)
             q = lambda x0, x1, y0, y1, l: [m(x0, y0, l), m(x1, y0, l), m(x1, y1, l), m(x0, y1, l)][:: s]
-            for (x0, x1, y0, y1, l), k in (((-0.72, 0.72, -0.72, 0.72, 0.09), "white"), ((-0.17, 0.17, -0.55, 0.55, 0.105), "red"), ((-0.55, -0.17, -0.17, 0.17, 0.105), "red"), ((0.17, 0.55, -0.17, 0.17, 0.105), "red")):
+            for (x0, x1, y0, y1, l), k in (((-0.72, 0.72, -0.72, 0.72, 0.09), "medic"), ((-0.17, 0.17, -0.55, 0.55, 0.105), "white"), ((-0.55, -0.17, -0.17, 0.17, 0.105), "white"), ((0.17, 0.55, -0.17, 0.17, 0.105), "white")):
                 b.sheet(*q(x0, x1, y0, y1, l), k, 1, 1, False)
     with b.piece(step=0.62, fate=topple(-90, 80), char=0.6):
         for s in (-0.5, 0.5):
             b.bar((-4.35 + s, -1.6, 0), (-4.35 + s, -1.6, 1.75), 0.03, "wood", 5)
-        b.box((-4.35, -1.63, 1.25), (1.0, 0.03, 0.95), "white")
-        b.box((-4.35, -1.655, 1.25), (0.22, 0.02, 0.74), "red")
+        b.box((-4.35, -1.63, 1.25), (1.0, 0.03, 0.95), "medic")
+        b.box((-4.35, -1.655, 1.25), (0.22, 0.02, 0.74), "white")
         for s in (-0.24, 0.24):
-            b.box((-4.35 + s, -1.655, 1.25), (0.26, 0.02, 0.22), "red")
+            b.box((-4.35 + s, -1.655, 1.25), (0.26, 0.02, 0.22), "white")
     # stretchers on trestles by the door
     for i, (x, y) in enumerate(((-0.6, -2.4), (-0.75, -3.6))):
         with b.at(x, y, 0.05, 90 + 6 * i), b.piece(step=0.70 + 0.02 * i, fate=scatter(0.8, 30), char=0.7):
@@ -1226,7 +1227,7 @@ def pontoon():
         y = -L / 2 + L * (i + 0.5) / 4
         for s in (-1, 1):
             with b.piece(step=0.50 + 0.05 * i + 0.02 * (s > 0), fate=sunk, char=0.7):
-                b.box((s * 1.10, y, 0.60), (2.05, L / 4 - 0.03, 0.08), "frame", 0.01)
+                b.box((s * 1.10, y, 0.60), (2.05, L / 4 - 0.03, 0.08), "frame")  # no bevel: the far version would smear it over the deck
                 with b.set(near=True):
                     for k in range(7):
                         b.box((s * 1.10, y - 0.85 + 0.28 * k, 0.650), (1.9, 0.045, 0.022), "steel")
