@@ -44,6 +44,16 @@ const STEPS: Step[] = [
     done: (p) => ours(p) > 1,
   },
   {
+    text: 'Invest early: buy a lorry. It makes one of your places yield half as much again, for the rest of the battle.',
+    card: { t: 'train', kind: 'lorry' },
+    done: (_, did) => did.has('train:lorry'),
+  },
+  {
+    text: "Put a bunker inside a place you hold. While it stands the enemy can't capture the place, so your soldiers are free to attack.",
+    card: { t: 'build', kind: 'bunker' },
+    done: (p) => up(p, 'bunker', true),
+  },
+  {
     text: 'Get ready for enemy tanks. Train a rocket team, or build an anti-tank gun by the bridge.',
     card: { t: 'train', kind: 'rocket' },
     done: (p, did) => did.has('train:rocket') || up(p, 'gunpit', true) || up(p, 'armour', true),

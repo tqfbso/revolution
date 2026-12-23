@@ -27,6 +27,7 @@ const KINDS = {
   rocket: [17, 0.13],
   engineer: [17, 0.15],
   ifv: [17, 0.75],
+  lorry: [17, 0.75],
   tank: [17, 0.85],
   fire_he: [36, 0.9],
   fire_smoke: [80, 0.9],

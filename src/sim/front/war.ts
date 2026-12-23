@@ -204,9 +204,13 @@ interface Hold {
   /** what lies there to be fetched */
   supplies: number;
   fuel: number;
-  lorry: number;
+  /** the lorries that serve it, by their numbers, and how many it should have */
+  lorries: number[];
+  want: number;
   /** when the next lorry may set out */
   next: number;
+  /** seconds the other side has been there alone: it takes `TAKE` of them */
+  taking: number;
 }
 
 export interface Options {
@@ -252,6 +256,15 @@ const READY = 3;
 /** what a place can pile up, and what a lorry takes */
 const PILE = 600;
 export const LOAD = 300;
+/** each lorry beyond the first, and a depot close by, make a place yield so much more, in % */
+export const MORE = 50;
+/** the most lorries one place keeps busy */
+export const SERVE = 3;
+/** how near a depot has to be, and how far around a place its holder may build */
+export const NEAR = 130000;
+export const GROUND = 75000;
+/** seconds somebody has to stand alone in a place of the other side's to take it */
+export const TAKE = 15;
 /** how much farther out than other things a floating bridge may start */
 const BRIDGE = 110000;
 /** buckets of units, by 32 m */
@@ -289,8 +302,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     since: 0,
     supplies: idiv(p.supplies * READY, 2),
     fuel: idiv(p.fuel * READY, 2),
-    lorry: -1,
+    lorries: [],
+    want: 0,
     next: 0,
+    taking: 0,
   }));
   /** people inside each house, and whose they are */
   const inN = new Int16Array(g.nHouses);
@@ -447,9 +462,47 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const n = has(side, 'command') ? { ...TRICKLE } : { supplies: 0, fuel: 0 };
     PLACES.forEach((p, i) => {
       if (holds[i].side !== side) return;
-      n.supplies += p.supplies;
-      n.fuel += p.fuel;
+      const k = rate(i);
+      n.supplies += idiv(p.supplies * k, 100);
+      n.fuel += idiv(p.fuel * k, 100);
     });
+    return n;
+  };
+  /** lorries each side has bought: they go where they bring most, one or two to a place */
+  const fleet = [0, 0];
+  /** How much of what it could a place yields, in %: more lorries and a depot close by. */
+  const rate = (i: number): number => {
+    const h = holds[i];
+    const p = PLACES[i];
+    const depot = buildings.some(
+      (b) =>
+        b.side === h.side && b.kind === 'depot' && standing(b) && dist(b.x - p.x, b.z - p.z) < NEAR,
+    );
+    return 100 + MORE * (Math.max(1, h.want) - 1 + (depot ? 1 : 0));
+  };
+  /** Shares the lorries out: one to every place held, then a second and a third where it pays most. */
+  const allot = () => {
+    for (const h of holds) h.want = h.side < 0 ? 0 : 1;
+    for (const side of [0, 1] as Side[])
+      for (let k = 0; k < fleet[side]; k++) {
+        let best = -1;
+        let bv = 0;
+        PLACES.forEach((p, i) => {
+          const h = holds[i];
+          if (h.side !== side || h.want >= SERVE) return;
+          const v = (SERVE - h.want) * 1000 + p.supplies + 2 * p.fuel;
+          if (v > bv) [best, bv] = [i, v];
+        });
+        if (best < 0) break;
+        holds[best].want++;
+      }
+  };
+  /** How many more lorries a side has work for. */
+  const lorryRoom = (side: Side): number => {
+    let n = -fleet[side];
+    for (const h of holds) if (h.side === side) n += SERVE - 1;
+    for (const b of buildings)
+      if (b.side === side && !b.dead) for (const t of b.queue) if (t.kind === 'lorry') n--;
     return n;
   };
   const pay = (side: Side, o: { supplies: number; fuel: number }, sign = -1) => {
@@ -1646,14 +1699,18 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const handy = () => {
     for (const u of live) {
       if (u.kind !== 'engineer' || u.task !== 'idle' || tick - u.told < s(3)) continue;
+      // A site nobody is at is worth any walk.
+      const manned = new Set<number>();
+      for (const e of live) if (!e.dead && e.kind === 'engineer') manned.add(e.work);
       if ((idiv(tick, 20) + u.id) % 2 || tick - u.contact < s(8)) continue;
       let best: Building | null = null;
-      let bd = 110000;
+      let bd = 1 << 30;
       for (const b of buildings) {
         if (b.side !== u.side || b.dead) continue;
         const site = b.done < b.need;
         if (!site && (b.hp * 100 > b.full * 92 || tick - b.hit < s(10))) continue;
         const d = dist(b.x - u.x, b.z - u.z) + (site ? 0 : 40000);
+        if (d > 110000 && (!site || manned.has(b.id))) continue;
         if (d < bd) [best, bd] = [b, d];
       }
       if (best) toWork([u], best);
@@ -1780,7 +1837,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     } else if (!c.there && tick > c.delay) {
       const d = dist(c.slotX - c.x, c.slotZ - c.z);
       const road = lorry ? haulRoad(c) : (c.group?.tracks ?? null);
-      if (d < (lorry ? 9000 : 4000)) {
+      if (d < (lorry ? 13000 : 4000)) {
         c.there = true;
         if (c.task === 'go' || c.task === 'rush') rest(c);
       } else if (wayTo(road, c, c.slotX, c.slotZ, 26000)) {
@@ -1940,17 +1997,19 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
   /** Twice a second: what the places yield, and what the lorries are about. */
   const haul = () => {
+    allot();
     PLACES.forEach((p, i) => {
       const h = holds[i];
-      const c = h.lorry >= 0 ? units[h.lorry] : null;
-      if (c && (c.dead || c.gone || c.side !== h.side)) {
+      for (let j = h.lorries.length - 1; j >= 0; j--) {
+        const c = units[h.lorries[j]];
+        if (!c.dead && !c.gone && c.side === h.side) continue;
         // Shot up, or its place is lost: this one goes home and stays there.
         if (!c.dead && !c.gone) {
           if (!c.home && !toStore(c)) c.gone = fallen = true;
           if (c.there) c.gone = fallen = true;
           else if (c.side !== h.side && h.side >= 0) strays.push(c);
         }
-        h.lorry = -1;
+        h.lorries.splice(j, 1);
         h.next = tick + s(25);
       }
       const { side } = h;
@@ -1958,37 +2017,20 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       // In halves of a second, the odd fraction by the clock.
       const share = (v: number) =>
         idiv(v * income[side] * (tick + 10), 120000) - idiv(v * income[side] * tick, 120000);
-      h.supplies = Math.min(PILE, h.supplies + share(p.supplies));
-      h.fuel = Math.min(PILE, h.fuel + share(p.fuel));
-      if (h.lorry < 0) {
-        const b = tick >= h.next ? nearestStore(side, p.x, p.z) : null;
-        if (!b) return;
+      const k = rate(i);
+      h.supplies = Math.min(PILE, h.supplies + share(idiv(p.supplies * k, 100)));
+      h.fuel = Math.min(PILE, h.fuel + share(idiv(p.fuel * k, 100)));
+      const b = h.lorries.length < h.want && tick >= h.next ? nearestStore(side, p.x, p.z) : null;
+      if (b) {
         gate(b);
         const u = raise(side, 'lorry', at.x, at.z, b.yaw);
         u.task = 'haul';
         u.haul = i;
-        h.lorry = u.id;
+        h.lorries.push(u.id);
+        h.next = tick + s(4);
         toPlace(u);
-        return;
       }
-      const u = units[h.lorry];
-      if (!u.there) return;
-      if (u.home) {
-        bring(u);
-        toPlace(u);
-        return;
-      }
-      if (h.supplies + h.fuel < 60) return;
-      u.load = Math.min(LOAD, h.supplies);
-      u.fuel = Math.min(LOAD - u.load, h.fuel);
-      // Where there is fuel, it comes first.
-      if (p.fuel && h.fuel > u.fuel) {
-        u.fuel = Math.min(180, h.fuel);
-        u.load = Math.min(LOAD - u.fuel, h.supplies);
-      }
-      h.supplies -= u.load;
-      h.fuel -= u.fuel;
-      if (!toStore(u)) u.there = true;
+      for (const id of h.lorries.slice()) fetch(units[id], h, p.fuel);
     });
     for (let i = strays.length - 1; i >= 0; i--) {
       const u = strays[i];
@@ -1999,6 +2041,30 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       }
       strays.splice(i, 1);
     }
+  };
+  /** One lorry at one end of its way or the other. */
+  const fetch = (u: Unit, h: Hold, hasFuel: number) => {
+    if (!u.there) return;
+    if (u.home) {
+      bring(u);
+      // One too many here now.
+      if (h.lorries.length > h.want) {
+        h.lorries.splice(h.lorries.indexOf(u.id), 1);
+        u.gone = fallen = true;
+      } else toPlace(u);
+      return;
+    }
+    if (h.supplies + h.fuel < 60) return;
+    u.load = Math.min(LOAD, h.supplies);
+    u.fuel = Math.min(LOAD - u.load, h.fuel);
+    // Where there is fuel, it comes first.
+    if (hasFuel && h.fuel > u.fuel) {
+      u.fuel = Math.min(180, h.fuel);
+      u.load = Math.min(LOAD - u.fuel, h.supplies);
+    }
+    h.supplies -= u.load;
+    h.fuel -= u.fuel;
+    if (!toStore(u)) u.there = true;
   };
   const strays: Unit[] = [];
   const bring = (u: Unit) => {
@@ -2011,7 +2077,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     u.load = u.fuel = 0;
   };
 
-  /** Whoever has people in a place, and the other has not, holds it. */
+  /**
+   * Whoever has people in a place, and the other has not, holds it: at once if it was nobody's,
+   * after a while if it was the other's. A bunker or a gun standing there keeps the other out.
+   */
   const claim = () => {
     PLACES.forEach((p, i) => {
       const n = [0, 0];
@@ -2019,8 +2088,19 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         if (u.kind !== 'lorry' && dist(u.x - p.x, u.z - p.z) < p.r) n[u.side] += u.foot ? 1 : 3;
       });
       const h = holds[i];
+      const guns = [false, false];
+      for (const b of buildings)
+        if ((b.kind === 'bunker' || b.kind === 'gunpit') && standing(b))
+          if (dist(b.x - p.x, b.z - p.z) < p.r) guns[b.side] = true;
+      const was = h.taking;
+      h.taking = 0;
       for (const side of [0, 1] as Side[])
-        if (h.side !== side && n[side] >= 2 && !n[other(side)]) {
+        if (h.side !== side && n[side] >= 2 && !n[other(side)] && !guns[other(side)]) {
+          if (h.side >= 0 && was < TAKE) {
+            h.taking = was + 1;
+            if (!was) say(other(side), `losing:${p.key}`, p.x, p.z, s(30));
+            continue;
+          }
           if (h.side >= 0) say(other(side), `gone:${p.key}`, p.x, p.z, s(15));
           if (h.side >= 0) h.supplies = idiv(h.supplies, 2);
           h.side = side;
@@ -2058,6 +2138,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const r = BUILDINGS[b.kind].zone;
       if (r && dist(b.x - x, b.z - z) < r + more) return true;
     }
+    // Around a place it holds, too.
+    for (let i = 0; i < PLACES.length; i++)
+      if (holds[i].side === side && dist(PLACES[i].x - x, PLACES[i].z - z) < GROUND + more)
+        return true;
     return false;
   };
   const has = (side: Side, kind: BuildingKind) =>
@@ -2209,7 +2293,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const q = b.queue[0];
     if (q && --q.left <= 0) {
       b.queue.shift();
-      come(b, q.kind);
+      if (q.kind === 'lorry') fleet[b.side]++;
+      else come(b, q.kind);
     }
     if (
       b.kind === 'forward' ||
@@ -2407,6 +2492,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind) || b.queue.length >= 8)
         return false;
       if (!afford(side, o) || used(side) + o.room * o.n > room(side)) return false;
+      if (c.kind === 'lorry' && lorryRoom(side) < 1) return false;
       pay(side, o);
       b.queue.push({ kind: c.kind, left: o.time });
       return true;
@@ -2476,6 +2562,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     used,
     afford,
     earns,
+    rate,
+    fleet,
+    lorryRoom,
     price,
     has,
     suits,
@@ -2573,6 +2662,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       for (const b of buildings) h = hashNum(h, b.hp * 8192 + b.done);
       for (const st of store) h = hashNum(h, st.supplies * 65536 + st.fuel);
       for (const p of holds) h = hashNum(h, (p.side + 1) * 65536 + p.supplies);
+      h = hashNum(h, fleet[0] * 65536 + fleet[1]);
       return h;
     },
   };

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openField } from '../src/sim/company/field';
 import { game } from '../src/sim/front/game';
 import { type BuildingKind, BUILDINGS } from '../src/sim/front/kinds';
+import { PLACES } from '../src/sim/front/places';
 import { type Command, war } from '../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
@@ -175,6 +176,71 @@ describe('the Velna', () => {
       }
       if (first) expect(first).toBeGreaterThanOrEqual(least);
     }
+  });
+
+  it('trades supplies for income: a lorry and a depot by the place', () => {
+    const { w, run, build } = set();
+    const men = w.live.filter((u) => u.side === 0 && u.kind === 'rifle').map((u) => u.id);
+    const at = PLACES[0];
+    w.run({ k: 'go', side: 0, units: men, x: at.x, z: at.z, rush: false });
+    run(120, () => w.holds[0].side === 0);
+    const before = w.earns(0).supplies;
+    const post = w.buildings.find((b) => b.side === 0 && b.kind === 'command')!;
+    const buy = () => w.run({ k: 'train', side: 0, building: post.id, kind: 'lorry' });
+    expect([buy(), buy(), buy()]).toEqual([true, true, false]);
+    run(60, () => w.holds[0].want === 3);
+    expect(w.earns(0).supplies).toBe(before + at.supplies);
+    build('depot', at.x, at.z);
+    expect(w.earns(0).supplies).toBe(before + (at.supplies * 3) / 2);
+    run(60);
+    expect(w.live.filter((u) => u.side === 0 && u.kind === 'lorry' && !u.dead)).toHaveLength(3);
+  });
+
+  it('leaves a place with a bunker to nobody else, and one without only after a while', () => {
+    const { w, run, build } = set();
+    const at = PLACES[0];
+    const go = (side: 0 | 1, x: number, z: number) =>
+      w.run({
+        k: 'go',
+        side,
+        units: w.live.filter((u) => u.side === side && u.kind === 'rifle').map((u) => u.id),
+        x,
+        z,
+        rush: true,
+      });
+    go(0, at.x, at.z);
+    run(120, () => w.holds[0].side === 0);
+    go(0, -470000, 300000);
+    run(100);
+    expect(w.holds[0].side).toBe(0);
+    build('barracks', w.buildings[0].x, w.buildings[0].z);
+    const b = build('bunker', at.x, at.z);
+    // Three of theirs, put there by hand and kept alive.
+    const foes = w.live.filter((u) => u.side === 1 && u.kind === 'rifle').slice(0, 3);
+    const stay = () =>
+      foes.forEach((u, i) => {
+        u.x = at.x + 1500 * i;
+        u.z = at.z + 6000;
+        u.hp = 100;
+        u.dead = 0;
+      });
+    const hold = (seconds: number) => {
+      for (let i = 0; i < seconds * 20; i++) {
+        stay();
+        w.step();
+        w.events.length = 0;
+      }
+    };
+    // The builders go home: only the bunker is left.
+    const builders = w.live.filter((u) => u.side === 0 && u.kind === 'engineer').map((u) => u.id);
+    w.run({ k: 'go', side: 0, units: builders, x: HOME[0], z: HOME[1], rush: true });
+    hold(60);
+    expect(w.holds[0].side).toBe(0);
+    w.run({ k: 'scrap', side: 0, building: b.id });
+    hold(10);
+    expect(w.holds[0].side).toBe(0);
+    hold(8);
+    expect(w.holds[0].side).toBe(1);
   });
 
   it('is won when the last command post falls', () => {

@@ -22,7 +22,7 @@ import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
-import { EYES, type Side } from '../sim/front/war';
+import { EYES, type Side, TAKE } from '../sim/front/war';
 import {
   friendsBox,
   guestSheet,
@@ -91,6 +91,7 @@ const icons = new Set<string>([
   'engineer',
   'ifv',
   'tank',
+  'lorry',
   'fire_he',
   'fire_smoke',
   'fire_eyes',
@@ -228,7 +229,7 @@ async function start() {
     if (side !== p.me || unseen) return;
     const s = report(key);
     if (!s) return;
-    const bad = /^(gone|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
+    const bad = /^(gone|losing|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
     if (x || z) {
       alerts.push({ x: x / M, z: z / M, until: performance.now() + 5000, bad });
       if (alerts.length > 8) alerts.shift();
@@ -817,7 +818,7 @@ async function start() {
     sitting = () => {
       if (kind in BUILDINGS)
         puts.push({ kind: kind as Put['kind'], x, y, z, yaw, done: 1, hurt: 0, side: 0 });
-      else if (kind === 'tank' || kind === 'ifv') {
+      else if (kind === 'tank' || kind === 'ifv' || kind === 'lorry') {
         const o = bodies.get(of('ifv')!)!;
         const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
         things.push({
@@ -876,12 +877,16 @@ async function start() {
     if (plain) return;
     const w = p.war;
     places.forEach((o, i) => {
-      const h = w.holds[i].side;
+      const { side: h, taking } = w.holds[i];
       const text = PLACE[o.key].replace(/^the /, '');
-      const gives = `+${PLACES[i].supplies}${PLACES[i].fuel ? ` +${PLACES[i].fuel} fuel` : ''}/min`;
+      const k = (h === p.me ? w.rate(i) : 100) / 100;
+      const [s, f] = [PLACES[i].supplies, PLACES[i].fuel].map((v) => Math.floor(v * k));
+      const gives = taking
+        ? `${h === p.me ? 'lost' : 'yours'} in ${TAKE - taking + 1} s`
+        : `+${s}${f ? ` +${f} fuel` : ''}/min`;
       pin(
         o.key,
-        `tag s${h}`,
+        `tag s${h}${taking ? ' taking' : ''}`,
         `${text[0].toUpperCase()}${text.slice(1)}  ${gives}`,
         [o.x, town.height(o.x, o.z) + 14, o.z],
         view.dist > 60,
