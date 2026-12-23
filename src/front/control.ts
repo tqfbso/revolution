@@ -8,7 +8,7 @@ import type { Put } from './base';
 import { type Card, type hud, KEYS } from './hud';
 import { COL, type marksView } from './marks';
 import { type Building, footing, M, mm, type Play, TURN, type Unit } from './play';
-import { answer, BUILDING, report, type Said, type Task } from './words';
+import { answer, report, requires, type Said, type Task } from './words';
 
 type Hud = ReturnType<typeof hud>;
 type Marks = ReturnType<typeof marksView>;
@@ -16,12 +16,12 @@ const WALL: BuildingKind[] = ['sandbags', 'wire'];
 /** an eighth of a turn, in the rules' measure */
 const EIGHTH = 8192;
 const WHY: Record<string, string> = {
-  poor: 'Not enough in store',
-  river: 'Point at the river',
-  far: 'Too far from your base',
-  ground: 'Needs open, level ground',
-  house: 'This house does not suit',
-  enemy: 'Enemy too close',
+  poor: "You can't afford this yet",
+  river: 'Place it on the river',
+  far: 'Outside your build area',
+  ground: 'Needs flat, open ground',
+  house: "Won't fit here. Use a highlighted house",
+  enemy: 'Enemies too close',
 };
 
 export function control(o: {
@@ -435,17 +435,16 @@ export function control(o: {
       if (bad && ghosts.every((q) => q.why)) {
         const [k, of] = g.why.split(':');
         if (k === 'river' && town.height(g.x / M, g.z / M) < -0.5)
-          return ['No good landing here, try further along', true];
-        return [
-          k === 'needs' ? `Needs a ${BUILDING[of as BuildingKind][0].toLowerCase()}` : WHY[k],
-          true,
-        ];
+          return ['No landing here. Try further along the river', true];
+        if (k === 'ground' && g.kind === 'pontoon') return ['Too close to another bridge', true];
+        return [k === 'needs' ? requires(of as BuildingKind) : WHY[k], true];
       }
       const n = ghosts.filter((q) => !q.why).length;
-      const cost = w.price(g.kind, g.house >= 0).supplies * n;
-      if (g.house >= 0) return [`Set up here: ${cost}, half price`, false];
-      if (WALL.includes(g.kind)) return [`${cost}${from ? '' : ', drag to lay a line'}`, false];
-      return [`${cost}${g.kind === 'pontoon' ? '' : ', R turns it'}`, false];
+      const { supplies, fuel } = w.price(g.kind, g.house >= 0);
+      const cost = `${supplies * n} supplies${fuel ? `, ${fuel * n} fuel` : ''}`;
+      if (g.house >= 0) return [`Set up here for half price: ${cost}`, false];
+      if (WALL.includes(g.kind)) return [`${cost}${from ? '' : '. Drag to build a line'}`, false];
+      return [`${cost}${g.kind === 'pontoon' ? '' : '. R to rotate'}`, false];
     }
     if (!units.length) return ['', false];
     if (nearest(mouse.x, mouse.y, (u) => u.side !== me && p.seen(u))) return ['Attack', false];
@@ -453,14 +452,14 @@ export function control(o: {
     if (!s) return ['', false];
     const b = s.building ?? (s.house ? owner(s.house) : null);
     if (b && b.side !== me) return ['Attack', false];
-    if (b && mends(b)) return [b.done < b.need ? 'Help build' : 'Mend', false];
+    if (b && mends(b)) return [b.done < b.need ? 'Help build' : 'Repair', false];
     const men = units.filter((u) => u.foot).length;
     if (s.house && men) {
       const h = s.house.id;
       if (w.live.some((u) => u.side !== me && u.house === h && !u.dead && p.seen(u)))
         return ['Storm the house', false];
       const free = w.holdsMen(h) - w.inN[h];
-      return [free > 0 ? `Go in, room for ${free}` : 'This house is full', free <= 0];
+      return [free > 0 ? `Enter house, room for ${free}` : 'House full', free <= 0];
     }
     return ['', false];
   };

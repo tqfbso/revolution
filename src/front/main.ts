@@ -63,7 +63,7 @@ function fail(e: unknown) {
   const d = document.createElement('div');
   d.id = 'sheet';
   d.className = 'panel';
-  d.textContent = `This did not start: ${e instanceof Error ? e.message : String(e)}`;
+  d.textContent = `The battle could not load. Reload the page to try again. Error: ${e instanceof Error ? e.message : String(e)}`;
   document.body.append(d);
   throw e;
 }

@@ -16,41 +16,87 @@ export const PLACE: Record<string, string> = {
   station: 'the station',
 };
 export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
-  command: ['Command post', 'The heart of your army. Lose the last one and the war is lost.'],
+  command: [
+    'Command post',
+    'Your headquarters. It trains riflemen and engineers, and lorries can unload here. If it falls, you lose the battle.',
+  ],
   depot: [
     'Supply depot',
-    'Lorries unload here. Put one near the places you hold and they earn more.',
+    'Lorries unload here. Build it close to the places you hold: shorter trips bring supplies in faster.',
   ],
-  barracks: ['Barracks', 'Raises riflemen, machine gunners, rocket teams and engineers.'],
-  motors: ['Motor pool', 'Builds carriers: quick, and their cannon is deadly to men.'],
-  armour: ['Tank shed', 'Builds tanks. Needs a motor pool.'],
+  barracks: [
+    'Barracks',
+    'Trains riflemen, machine gunners, rocket teams and engineers. Most other buildings require one.',
+  ],
+  motors: ['Motor pool', 'Builds carriers and repairs vehicles parked beside it.'],
+  armour: ['Tank shed', 'Builds tanks and repairs vehicles parked beside it.'],
   forward: [
     'Forward post',
-    'Lets you build around it, close to the fighting, and patches up the hurt.',
+    'Your base at the front. You can build around it, and it heals soldiers and repairs vehicles nearby.',
   ],
-  mortars: ['Mortar pit', 'Gives you mortar fire and smoke anywhere within reach.'],
-  drones: ['Drone post', 'Sends up a drone to show you what is there.'],
-  bunker: ['Bunker', 'A machine gun behind thick walls. Strong against men, weak against tanks.'],
-  gunpit: ['Anti-tank gun', 'Stops vehicles from far away. Men can get round it.'],
-  sandbags: ['Sandbags', 'Cover for your men. Drag to lay a line of them.'],
-  wire: ['Barbed wire', 'Slows men to a crawl. Drag to lay a line of it.'],
-  pontoon: ['Floating bridge', 'A new way over the river, wherever you like.'],
+  mortars: [
+    'Mortar pit',
+    'Unlocks mortar strikes and smoke screens. With more pits, you can fire more often.',
+  ],
+  drones: ['Drone post', 'Unlocks the recon drone, so you can look before you attack.'],
+  bunker: ['Bunker', "A machine gun behind thick walls. Stops infantry. Can't hurt tanks."],
+  gunpit: [
+    'Anti-tank gun',
+    'Hits tanks and carriers from long range. Post riflemen beside it to keep infantry away.',
+  ],
+  sandbags: ['Sandbags', 'Cover for your soldiers. Drag to build a line.'],
+  wire: ['Barbed wire', 'Slows all infantry to a crawl, yours too. Drag to build a line.'],
+  pontoon: [
+    'Pontoon bridge',
+    'A floating bridge. Cross the river where the enemy is weak. It can be sunk.',
+  ],
 };
 export const UNIT: Record<UnitKind, [name: string, what: string]> = {
-  rifle: ['Riflemen', 'Four soldiers. They take places and hold houses.'],
-  gunner: ['Machine gunners', 'Two gunners who pin down anyone in front of them.'],
-  rocket: ['Rocket team', 'Two soldiers who knock out tanks, best from a house.'],
-  engineer: ['Engineers', 'Two builders. They also mend buildings and vehicles.'],
-  ifv: ['Carrier', 'Quick, with a cannon that is deadly to men.'],
-  tank: ['Tank', 'Breaks walls and everything behind them. Keep soldiers near it.'],
-  lorry: ['Lorry', 'Fetches supplies from the places you hold, by itself.'],
+  rifle: [
+    'Riflemen',
+    "Four soldiers. Cheap, and good at capturing places and holding houses. Can't hurt armour.",
+  ],
+  gunner: [
+    'Machine gunners',
+    "Two gunners. They outrange riflemen and pin infantry down. Can't hurt armour.",
+  ],
+  rocket: [
+    'Rocket team',
+    'Two soldiers who destroy tanks and carriers. Their range is short, so hide them in houses.',
+  ],
+  engineer: [
+    'Engineers',
+    'Two builders. They put up your base and repair damaged buildings. More engineers build faster.',
+  ],
+  ifv: ['Carrier', 'Fast and armoured. Its cannon tears up infantry but barely scratches a tank.'],
+  tank: [
+    'Tank',
+    'Your heaviest gun, against armour, buildings and infantry. Send riflemen with it to deal with rocket teams.',
+  ],
+  lorry: ['Lorry', 'Brings supplies from the places you hold. It drives itself.'],
 };
+/** How a number of them is written: `1 tank`, `3 tanks`. */
+const COUNTED: Record<UnitKind, [one: string, many: string]> = {
+  rifle: ['rifleman', 'riflemen'],
+  gunner: ['machine gunner', 'machine gunners'],
+  rocket: ['rocket soldier', 'rocket soldiers'],
+  engineer: ['engineer', 'engineers'],
+  ifv: ['carrier', 'carriers'],
+  tank: ['tank', 'tanks'],
+  lorry: ['lorry', 'lorries'],
+};
+export const counted = (n: number, kind: UnitKind) => `${n} ${COUNTED[kind][n === 1 ? 0 : 1]}`;
+/** What has to stand first, on a card and beside the pointer. */
+export const requires = (kind: BuildingKind) => `Requires a ${BUILDING[kind][0].toLowerCase()}`;
 export const FIRES = {
-  he: ['Mortars', 'Nine rounds on one spot, six seconds after you ask.'],
-  smoke: ['Smoke', 'A wall of smoke nobody can shoot through.'],
+  he: [
+    'Mortar strike',
+    'Nine shells on one spot, about six seconds after you call. They hit your own soldiers too.',
+  ],
+  smoke: ['Smoke screen', 'Nobody can see or shoot through it. Use it to cover a crossing.'],
   eyes: [
-    'Drone',
-    'Flies out, circles a spot for half a minute and shows you everything around it.',
+    'Recon drone',
+    'Circles a spot for half a minute and reveals enemy buildings, vehicles and anyone outdoors.',
   ],
 } as const;
 

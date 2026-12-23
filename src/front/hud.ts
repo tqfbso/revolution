@@ -3,7 +3,7 @@
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
 import { type Building, FIRE, type Unit } from '../sim/front/war';
 import { TICK, type Play } from './play';
-import { BUILDING, FIRES, UNIT } from './words';
+import { BUILDING, counted, FIRES, requires, UNIT } from './words';
 
 export type FireKind = keyof typeof FIRES;
 export type Card =
@@ -130,12 +130,12 @@ export function hud(icon: (kind: string) => string | null) {
   const one = document.createElement('div');
   one.className = 'row';
   row(
-    'Raise',
+    'Units',
     RAISE.map((kind) => ({ t: 'train', kind })),
     one,
   );
   row(
-    'Call',
+    'Support',
     SHOOT.map((kind) => ({ t: 'fire', kind })),
     one,
   );
@@ -153,7 +153,7 @@ export function hud(icon: (kind: string) => string | null) {
     if (!play) return { off: '', poor: false };
     const { war: w, me } = play;
     const poor = !w.afford(me, priceOf(c));
-    const need = (k: BuildingKind) => `Needs a ${BUILDING[k][0].toLowerCase()}.`;
+    const need = (k: BuildingKind) => `${requires(k)}.`;
     if (c.t === 'build') {
       const n = BUILDINGS[c.kind].needs;
       const half = { ...w.price(c.kind, true) };
@@ -168,25 +168,24 @@ export function hud(icon: (kind: string) => string | null) {
           .filter((b) => b.side === me && b.kind === from && w.standing(b))
           .map((b) => b.wait - w.tick),
       );
-      return { off: wait > 0 ? `Ready in ${Math.ceil(wait * TICK)} seconds.` : '', poor };
+      return { off: wait > 0 ? `Ready in ${Math.ceil(wait * TICK)} s.` : '', poor };
     }
     const by = KINDS.filter((k) => BUILDINGS[k].trains.includes(c.kind));
     if (!by.some((k) => w.has(me, k))) return { off: need(by[by.length - 1]), poor };
     const o = UNITS[c.kind];
     if (w.used(me) + o.room * o.n > w.room(me))
-      return { off: 'Your army is full. Hold more places to lead a bigger one.', poor };
+      return { off: 'Army limit reached. Capture more places to raise it.', poor };
     return { off: '', poor };
   };
   let shown: { card: Card; el: HTMLElement } | null = null;
   function over(card: Card, el: HTMLElement) {
     shown = { card, el };
     const [name, what] = nameOf(card);
-    const o = priceOf(card);
     const { off, poor } = why(card);
     const inside = card.t === 'build' && BUILDINGS[card.kind].inside.length > 0;
     tip.innerHTML = `<b>${name}</b><p>${what}</p>${
-      inside ? `<p>In a house that lights up: ${o.supplies / 2} and half the time.</p>` : ''
-    }${off ? `<p class="why">${off}</p>` : poor ? '<p class="why">Not enough in store yet.</p>' : ''}`;
+      inside ? '<p>In a highlighted house: half the price, half the time.</p>' : ''
+    }${off ? `<p class="why">${off}</p>` : poor ? "<p class='why'>You can't afford this yet.</p>" : ''}`;
     tip.style.display = 'block';
     const r = el.getBoundingClientRect();
     tip.style.left = `${Math.min(r.left, innerWidth - 280)}px`;
@@ -245,14 +244,14 @@ export function hud(icon: (kind: string) => string | null) {
       html = `<b>${name}</b><div class="hp"><i style="width:${Math.round((100 * b.hp) / b.full)}%"></i></div><p>${
         ready
           ? q.length
-            ? `Raising ${q[0].toLowerCase()}${q.length > 1 ? `, ${q.length - 1} more waiting` : ''}.`
+            ? `In production: ${q[0].toLowerCase()}.${q.length > 1 ? ` ${q.length - 1} more in the queue.` : ''}`
             : what
-          : `Being built, ${Math.round((100 * b.done) / b.need)}%. More engineers make it quicker.`
+          : `Under construction: ${Math.round((100 * b.done) / b.need)}%. Send more engineers to finish sooner.`
       }</p>${
         BUILDINGS[b.kind].trains.length && ready
-          ? '<p>Right-click the ground to choose where new soldiers go.</p>'
+          ? '<p>Right-click the ground to set where new units gather.</p>'
           : ''
-      }${b.kind === 'command' ? '' : '<button data-do="scrap">Take down, half back</button>'}`;
+      }${b.kind === 'command' ? '' : '<button data-do="scrap">Demolish for half its price back</button>'}`;
     } else if (units.length) {
       const n = new Map<UnitKind, number>();
       let hp = 0;
@@ -264,10 +263,10 @@ export function hud(icon: (kind: string) => string | null) {
         full += UNITS[u.kind].hp;
         if (u.house >= 0) inside++;
       }
-      const all = [...n].map(([k, c]) => `${c} ${UNIT[k][0].toLowerCase()}`).join(', ');
-      html = `<b>${n.size === 1 ? UNIT[units[0].kind][0] : `${units.length} selected`}</b><div class="hp"><i style="width:${Math.round((100 * hp) / full)}%"></i></div><p>${all}${
-        inside ? `. ${inside} in a house` : ''
-      }.</p><button data-do="stop">Stop</button>`;
+      const all = [...n].map(([k, c]) => counted(c, k)).join(', ');
+      html = `<b>${n.size === 1 ? all : `${units.length} units`}</b><div class="hp"><i style="width:${Math.round((100 * hp) / full)}%"></i></div>${
+        n.size > 1 ? `<p>${all}</p>` : ''
+      }${inside ? `<p>${inside} inside houses</p>` : ''}<button data-do="stop">Stop</button>`;
     }
     void p;
     if (html === was) return;
@@ -293,13 +292,13 @@ export function hud(icon: (kind: string) => string | null) {
   function start(level: Level, go: (level: Level) => void): () => void {
     const s = div('sheet');
     const levels: [Level, string, string][] = [
-      ['easy', 'Easy', 'Your first war'],
-      ['normal', 'Normal', 'A fair fight'],
-      ['hard', 'Hard', 'They are quicker'],
+      ['easy', 'Easy', 'Weaker enemy, later attacks'],
+      ['normal', 'Normal', 'An even fight'],
+      ['hard', 'Hard', 'Stronger enemy, earlier attacks'],
     ];
-    s.innerHTML = `<h1>The Velna</h1><p>One town, one river, two armies. Yours is on the south bank. Build a base, take places that send you supplies, get over the river, and bring down their command post.</p><div class="levels">${levels
+    s.innerHTML = `<h1>The Velna</h1><p>One river, one town, two armies. You hold the south bank.</p><p>Build your base. Capture places to bring in supplies. Then cross the river and destroy the enemy command post before yours falls.</p><div class="levels">${levels
       .map(([k, n, t]) => `<button data-l="${k}"><b>${n}</b><span>${t}</span></button>`)
-      .join('')}</div><button class="go" disabled>Loading the town</button>`;
+      .join('')}</div><button class="go" disabled>Loading the battlefield</button>`;
     document.body.append(s);
     const mark = () =>
       s
@@ -319,7 +318,7 @@ export function hud(icon: (kind: string) => string | null) {
     };
     return () => {
       g.disabled = false;
-      g.textContent = 'Start';
+      g.textContent = 'Start battle';
     };
   }
   function end(p: Play) {
@@ -327,15 +326,17 @@ export function hud(icon: (kind: string) => string | null) {
     const { war: w, me } = p;
     const [a, b] = [w.tally[me], w.tally[1 - me]];
     const rows: [string, number, number][] = [
-      ['Raised', a.raised, b.raised],
-      ['Lost', a.lost, b.lost],
-      ['Built', a.built, b.built],
+      ['Units trained', a.raised, b.raised],
+      ['Units lost', a.lost, b.lost],
+      ['Buildings finished', a.built, b.built],
       ['Buildings lost', a.ruined, b.ruined],
-      ['Supplies brought in', a.hauled, b.hauled],
+      ['Supplies and fuel delivered', a.hauled, b.hauled],
     ];
-    s.innerHTML = `<h1>${w.over === me ? 'The town is yours' : 'The town is lost'}</h1><p>${
-      w.over === me ? 'Their last command post came down' : 'Your last command post came down'
-    } after ${clock(p.now)}.</p><table><tr><td></td><td>You</td><td>Them</td></tr>${rows
+    s.innerHTML = `<h1>${w.over === me ? 'Victory' : 'Defeat'}</h1><p>${
+      w.over === me
+        ? 'You destroyed the enemy command post. The town is yours.'
+        : 'They destroyed your command post. The town is theirs.'
+    }</p><p>Battle time: ${clock(p.now)}</p><table><tr><td></td><td>You</td><td>Enemy</td></tr>${rows
       .map(([n, x, y]) => `<tr><td>${n}</td><td>${x}</td><td>${y}</td></tr>`)
       .join('')}</table><button class="go">Play again</button>`;
     document.body.append(s);
