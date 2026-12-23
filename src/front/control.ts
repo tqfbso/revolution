@@ -2,6 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
 import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
+import { PLACES } from '../sim/front/places';
+import { GROUND } from '../sim/front/war';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
@@ -362,7 +364,13 @@ export function control(o: {
     const b =
       building && l.includes(building)
         ? building
-        : l.sort((a, q) => a.queue.length - q.queue.length || a.id - q.id)[0];
+        : l.sort(
+            (a, q) =>
+              // Soldiers come out of a barracks wherever there is one.
+              Number(a.kind === 'command') - Number(q.kind === 'command') ||
+              a.queue.length - q.queue.length ||
+              a.id - q.id,
+          )[0];
     if (b) {
       p.give({ k: 'train', building: b.id, kind: c.kind });
       o.did(`train:${c.kind}`);
@@ -526,6 +534,10 @@ export function control(o: {
         for (const b of w.buildings)
           if (b.side === me && w.standing(b) && BUILDINGS[b.kind].zone)
             marks.round(b.x / M, b.z / M, BUILDINGS[b.kind].zone / M, COL.pick, 0.8, 9);
+        w.holds.forEach((h, i) => {
+          if (h.side === me)
+            marks.round(PLACES[i].x / M, PLACES[i].z / M, GROUND / M, COL.pick, 0.8, 9);
+        });
         if (o_.inside.length)
           for (const h of town.houses)
             if (

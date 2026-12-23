@@ -18,11 +18,11 @@ export const PLACE: Record<string, string> = {
 export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
   command: [
     'Command post',
-    'Your headquarters. It trains riflemen and engineers, and lorries can unload here. If it falls, you lose the battle.',
+    'Your headquarters. It trains engineers, buys lorries and takes in what they bring. If it falls, you lose the battle.',
   ],
   depot: [
     'Supply depot',
-    'Lorries unload here. Build it close to the places you hold: shorter trips bring supplies in faster.',
+    'Build it near a place you hold: that place then yields half as much again, and its lorries have a shorter trip.',
   ],
   barracks: [
     'Barracks',
@@ -39,10 +39,13 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'Unlocks mortar strikes and smoke screens. With more pits, you can fire more often.',
   ],
   drones: ['Drone post', 'Unlocks the recon drone, so you can look before you attack.'],
-  bunker: ['Bunker', "A machine gun behind thick walls. Stops infantry. Can't hurt tanks."],
+  bunker: [
+    'Bunker',
+    "A machine gun behind thick walls. Stops infantry. Can't hurt tanks. While it stands in a place you hold, the enemy can't capture it.",
+  ],
   gunpit: [
     'Anti-tank gun',
-    'Hits tanks and carriers from long range. Post riflemen beside it to keep infantry away.',
+    'Hits tanks and carriers from long range. Like a bunker, it keeps a place yours while it stands.',
   ],
   sandbags: ['Sandbags', 'Cover for your soldiers. Drag to build a line.'],
   wire: ['Barbed wire', 'Slows all infantry to a crawl, yours too. Drag to build a line.'],
@@ -73,7 +76,10 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
     'Tank',
     'Your heaviest gun, against armour, buildings and infantry. Send riflemen with it to deal with rocket teams.',
   ],
-  lorry: ['Lorry', 'Brings supplies from the places you hold. It drives itself.'],
+  lorry: [
+    'Lorry',
+    'An investment: it goes to one of your places by itself, and that place yields half as much again. Pays for itself in about three minutes.',
+  ],
 };
 /** How a number of them is written: `1 tank`, `3 tanks`. */
 const COUNTED: Record<UnitKind, [one: string, many: string]> = {
@@ -137,6 +143,8 @@ export function report(key: string): Said | null {
       return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
     case 'gone':
       return one([`H:${key}`, `hq:${key}`], `They have taken ${PLACE[of]}.`);
+    case 'losing':
+      return one([], `The enemy is taking ${PLACE[of]}!`);
     case 'built':
       if (of === 'sandbags' || of === 'wire') return null;
       return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);

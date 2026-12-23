@@ -47,9 +47,25 @@ raises the size of army you may have.
 A person starts with 700 supplies and 100 fuel, and the command post alone brings 200 and 30 a
 minute. A place yields 120 supplies a minute, the main square 160, the works and the station 60 of
 each, the crossroads 80 and 40. What a place yields lies there until a lorry fetches it, up to 300 a
-trip; a place nobody has held yet has a minute and a half's worth waiting. The computer earns 45% of
-that on Easy, 75% on Normal and 100% on Hard. It sends no tank before 15, 11 and 8 minutes, and
-on Easy and Normal waits up to 5 and 3 minutes longer for somebody who has nothing against one yet.
+trip; a place nobody has held yet has a minute and a half's worth waiting.
+
+**Spend now, earn more later.** Every held place has one free lorry. A bought lorry (150 supplies, at
+the command post or a depot) goes by itself to the place where it earns most and makes it yield half
+as much again, up to two extra lorries a place. A depot within 130 m of a place adds the same half.
+Lorries take no room in the army, and a lost one is replaced free after 25 seconds.
+
+**Places hold themselves.** An empty place is captured by walking in. A place the other side holds
+takes 15 seconds alone in it, and can not be taken at all while a bunker or a gun of its holder
+stands inside. The ground within 75 m of a held place is ground to build on, so a bunker can go up
+there and the soldiers can go to the attack.
+
+All soldiers come out of a barracks. The command post trains only engineers and lorries.
+
+**The computer.** It earns 35% of a person's income on Easy, 75% on Normal and 100% on Hard. Easy is
+for somebody in their first match: one tank at a time and none before 20 minutes, no raids on
+places, and long rests between attacks. `tools/front/novice.ts` plays a slow, clumsy person (one
+order every 15 to 20 seconds) against it; after a change to the balance that person should still not
+be overrun on Easy.
 
 One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
 missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
