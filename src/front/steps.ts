@@ -31,7 +31,7 @@ const STEPS: Step[] = [
     done: (p) => ours(p) > 0,
   },
   {
-    text: 'Train more riflemen.',
+    text: 'Train more riflemen. You need them to capture places and hold them.',
     card: { t: 'train', kind: 'rifle' },
     done: (_, did) => did.has('train:rifle'),
   },
@@ -44,7 +44,7 @@ const STEPS: Step[] = [
     done: (p) => ours(p) > 1,
   },
   {
-    text: 'Enemy tanks will come. Train a rocket team, or build an anti-tank gun by the bridge.',
+    text: 'Get ready for enemy tanks. Train a rocket team, or build an anti-tank gun by the bridge.',
     card: { t: 'train', kind: 'rocket' },
     done: (p, did) => did.has('train:rocket') || up(p, 'gunpit', true) || up(p, 'armour', true),
   },
@@ -81,7 +81,7 @@ export function steps(show: (text: string, card?: Card) => void) {
       // A tank in sight and nothing against it comes before everything else.
       if (danger(p)) {
         show(
-          'Enemy tank! Rifles do nothing to it. Rocket teams in houses, an anti-tank gun or a tank of your own will stop it.',
+          "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses, an anti-tank gun or a tank of your own.",
           { t: 'train', kind: 'rocket' },
         );
         return;
