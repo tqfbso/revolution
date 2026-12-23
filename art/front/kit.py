@@ -299,6 +299,7 @@ def paints():
     P("glass", "12181b", 0.15, vary=0)
     P("black", "1b1c1b", 0.8, vary=0)
     P("white", "b3ae9f", 0.85, vary=0.05).patches("8d8674", 2, 0.5, 0.75, 0.6, detail=5)
+    P("medic", "2c5a3c", 0.85, vary=0.05)
     P("red", "6d3a32", 0.85, vary=0.05).patches("5d2a24", 3, 0.5, 0.7, 0.6)
     P("rope", "4b4636", 0.95, vary=0.1)
     P("linen", "8d8b7b", 0.95, vary=0.3)
