@@ -1,5 +1,5 @@
 // The commander's eye: W A S D to move, Q and E to turn, wheel to come down among the men or go
-// up over the town. The lower it is, the flatter it looks, so close in you see faces and fronts.
+// up over the town. The wheel never opens the paper map: a pale sheet over a grey battle is a flash. The lower it is, the flatter it looks, so close in you see faces and fronts.
 import * as THREE from 'three/webgpu';
 
 const PAN: Record<string, [number, number]> = {
@@ -21,8 +21,6 @@ export interface Eye {
   dist: number;
   step(dt: number): void;
   to(x: number, z: number, dist?: number, yaw?: number): void;
-  /** the wheel turned past the top */
-  onTop: () => void;
   on: boolean;
 }
 
@@ -31,9 +29,6 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
   const held = new Set<string>();
   const goal = { x: 0, z: 0, dist: 150, yaw: 0 };
   const now = { x: 0, y: 2, z: 0, dist: 150, yaw: 0 };
-  let top = 0;
-  let turned = -1000;
-  let fresh = false;
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (PAN[e.code] || e.code === 'KeyQ' || e.code === 'KeyE') held.add(e.code);
@@ -46,26 +41,32 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
       e.preventDefault();
       if (!self.on) return;
       const k = Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.0032));
-      // The swipe that brought you to the top runs on by itself; only a new one opens the map.
-      if (e.timeStamp - turned > 220) fresh = goal.dist >= MAX;
-      turned = e.timeStamp;
-      if (goal.dist >= MAX && k > 1) {
-        if (fresh) top += k - 1;
-        if (top > 1.4) {
-          top = 0;
-          self.onTop();
-        }
-      } else top = 0;
       goal.dist = Math.min(MAX, Math.max(MIN, goal.dist * k));
     },
     { passive: false },
   );
+  // Safari tells of a pinch in its own way, and would blow up the whole page, cards and all.
+  let pinch = 1;
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend'])
+    window.addEventListener(
+      type,
+      (e) => {
+        e.preventDefault();
+        const { scale } = e as Event & { scale?: number };
+        if (!scale || !self.on) return;
+        if (type === 'gesturechange')
+          goal.dist = Math.min(MAX, Math.max(MIN, (goal.dist * pinch) / scale));
+        pinch = type === 'gestureend' ? 1 : scale;
+      },
+      { passive: false },
+    );
+  // Nor may the page itself move or grow under a swipe that starts on a card.
+  window.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
   const self: Eye = {
     camera,
     look: new THREE.Vector3(),
     dist: 150,
     on: true,
-    onTop: () => {},
     to(x, z, dist, yaw) {
       goal.x = x;
       goal.z = z;
