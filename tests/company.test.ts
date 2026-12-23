@@ -59,7 +59,7 @@ describe('the company battle', () => {
     play(4, 20);
     expect(play(3, 150).g.hash()).toBe(a.g.hash());
     // Moves whenever the rules do: change it with them, and say so in the pull request.
-    expect(a.g.hash()).toBe(4219514548);
+    expect(a.g.hash()).toBe(2873581124);
   });
 
   it('keeps whole numbers only', { timeout: 60000 }, () => {
@@ -155,6 +155,73 @@ describe('the company battle', () => {
       for (const c of tanks) expect(Math.hypot(c.x - 96 * M, c.z + 92 * M)).toBeLessThan(60 * M);
     },
   );
+
+  it('burnt-out vehicles do not close the bridge', { timeout: 60000 }, () => {
+    const g = game(field, 1, { ai: [] });
+    g.start();
+    const { battle: b } = g;
+    g.give({ k: 'order', side: 0, co: 2, task: 'support', x: 96 * M, z: -92 * M });
+    g.step();
+    // Four across the middle of the bridge, and nobody left to shoot.
+    const wrecks = b.cars.filter((c) => c.side === 1 && c.kind === 'ifv').slice(0, 4);
+    for (const o of [...b.men, ...b.cars])
+      if (o.side === 1 && !wrecks.includes(o as never)) o.gone = true;
+    wrecks.forEach((c, i) => {
+      c.dead = 1;
+      c.x = (-19 + i * 3.5) * M;
+      c.z = (52 + i * 2) * M;
+    });
+    for (let i = 0; i < 135 * TPS; i++) g.step();
+    // All six are over by now; going round one by one took them half a minute longer.
+    expect(b.cars.filter((c) => c.co === 2 && c.z < 30 * M).length).toBe(6);
+  });
+
+  it('a damaged tank still goes where it is told', () => {
+    const { g } = play(3, 1);
+    const { battle: b } = g;
+    const c = b.cars.find((o) => o.co === 2)!;
+    c.hp = 90;
+    c.hurt = true;
+    const [x, z] = [c.x, c.z];
+    g.give({ k: 'order', side: 0, co: 2, task: 'support', x: -62 * M, z: 150 * M });
+    for (let i = 0; i < 20 * TPS; i++) g.step();
+    expect(Math.hypot(c.x - x, c.z - z)).toBeGreaterThan(30 * M);
+  });
+
+  it('men who meet in the open stop and fight', { timeout: 60000 }, () => {
+    const g = game(field, 1, { ai: [] });
+    g.start();
+    const { battle: b } = g;
+    // Two squads on the same road, each on its way past the other; the rest are not there.
+    g.give({ k: 'order', side: 0, co: 0, task: 'attack', x: -62 * M, z: 150 * M });
+    g.give({ k: 'order', side: 1, co: 6, task: 'attack', x: -110 * M, z: 400 * M });
+    g.step();
+    const pair = [0, 1].map((side) => b.squads.find((q) => q.co === (side ? 6 : 0))!);
+    for (const o of b.men) if (!pair.includes(o.squad)) o.gone = true;
+    for (const c of b.cars) c.gone = true;
+    for (const o of b.companies) [o.men, o.cars] = [8, 0];
+    pair.forEach((q, i) =>
+      q.men.forEach((m, k) => {
+        m.house = m.into = -1;
+        m.going = false;
+        m.x = (-125 + (k % 4) * 2) * M;
+        m.z = (i ? 300 : 360) * M + (k >> 2) * 2 * M;
+      }),
+    );
+    let shots = 0;
+    for (let i = 0; i < 25 * TPS; i++) {
+      g.step();
+      shots += b.events.filter((e) => e.t === 'shot').length;
+      b.events.length = 0;
+    }
+    expect(shots).toBeGreaterThan(60);
+    // They have not walked through each other.
+    const at = pair.map((q) => {
+      const up = q.men.filter((m) => !m.down);
+      return up.reduce((a, m) => a + m.z, 0) / (up.length || 1);
+    });
+    expect(at[0]).toBeGreaterThan(at[1]);
+  });
 
   it('gives the enemy a plan from the seed, and not always the same one', () => {
     for (const role of ['attack', 'defend'] as const) {

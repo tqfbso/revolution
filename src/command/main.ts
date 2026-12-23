@@ -163,7 +163,7 @@ async function start() {
     sheet.mark();
     look(0.1);
   };
-  const fires: { x: number; z: number; from: Source[] }[] = [];
+  const fires: { c: Car; x: number; z: number; from: Source[] }[] = [];
   const net: { who: Who; key: string }[] = [];
   let quiet = 0;
   const clock = () => {
@@ -259,7 +259,7 @@ async function start() {
         }),
         fx.source({ x, y: y + 1, z, left: 220, every: 0.34, kind: 'black', size: 2.3 }),
       ];
-      fires.push({ x, z, from });
+      fires.push({ c, x, z, from });
       // Only so many columns of smoke at once: the oldest burn out.
       if (fires.length > BURN) for (const s of fires.shift()!.from) s.left = Math.min(s.left, 4);
     },
@@ -796,6 +796,16 @@ async function start() {
     let hot: { x: number; z: number } | null = null;
     let away = 1e9;
     for (const c of fires) {
+      // The fire goes with a wreck that is shoved aside.
+      const [mx, mz] = [c.c.x / M - c.x, c.c.z / M - c.z];
+      if (mx || mz) {
+        c.x += mx;
+        c.z += mz;
+        for (const f of c.from) {
+          f.x += mx;
+          f.z += mz;
+        }
+      }
       const d = Math.hypot(c.x - view.look.x, c.z - view.look.z);
       if (d < away) [hot, away] = [c, d];
     }
