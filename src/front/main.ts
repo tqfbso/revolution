@@ -23,6 +23,16 @@ import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
 import { EYES, type Side } from '../sim/front/war';
+import {
+  friendsBox,
+  guestSheet,
+  beatWith,
+  type Host,
+  partyPanel,
+  SEAT,
+  type Team,
+} from './coop/party';
+import { called, type Guesting } from './coop/team';
 import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
@@ -68,6 +78,10 @@ function fail(e: unknown) {
   document.body.append(d);
   throw e;
 }
+/** what the war says that leaves something behind */
+const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
+/** metres from the middle of the small map to its edge */
+const EDGE = 640;
 /** pictures on the cards, made by tools/front/icons.mjs */
 const icons = new Set<string>([
   ...Object.keys(BUILDINGS),
@@ -86,14 +100,47 @@ async function start() {
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null));
   let level = (q.get('level') ?? 'easy') as Level;
   ui.level = level;
+  let seed = Number(q.get('seed') ?? Date.now() % 9973);
   let chosen = false;
-  const loaded = q.has('go')
-    ? null
-    : ui.start(level, (l) => {
-        ui.level = level = l;
-        chosen = true;
-        begin?.();
-      });
+  /** friends on our side, if there are any */
+  let team: Team | null = null;
+  const invited = q.get('join');
+  const loaded =
+    q.has('go') || invited
+      ? null
+      : ui.start(level, (l) => {
+          ui.level = level = l;
+          chosen = true;
+          begin?.();
+        });
+  if (invited)
+    guestSheet(invited, (g, r) => {
+      ({ seed } = r);
+      ui.level = level = r.level;
+      team = g;
+      chosen = true;
+      begin?.();
+    });
+  else if (loaded) {
+    const sheet = document.getElementById('sheet')!;
+    const host: { it: Host | null } = { it: null };
+    friendsBox(sheet, {
+      seed,
+      level,
+      again: q.has('friends'),
+      onHost(h) {
+        team = host.it = h;
+        h.level = ui.level;
+        beatWith(h);
+      },
+    });
+    sheet.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l]');
+      if (!b) return;
+      ui.level = b.dataset.l as Level;
+      if (host.it) host.it.level = ui.level;
+    });
+  }
   let begin: (() => void) | null = null;
 
   const [file, field] = await Promise.all([
@@ -149,7 +196,6 @@ async function start() {
   scene.add(await drawStreet(town, lay));
 
   // ---------------------------------------------------------------- the war
-  const seed = Number(q.get('seed') ?? Date.now() % 9973);
   const auto = q.get('auto') as Level | null;
   const set = () => play(field, town, { seed, computer: [auto, level] });
   let p = set();
@@ -176,8 +222,10 @@ async function start() {
   const net: Said[] = [];
   let quiet = 0;
   let answered = -9;
+  /** Catching up with friends: what happens is only put where it belongs, not shown or heard. */
+  let unseen = false;
   const hear = (side: Side, key: string, x: number, z: number) => {
-    if (side !== p.me) return;
+    if (side !== p.me || unseen) return;
     const s = report(key);
     if (!s) return;
     const bad = /^(gone|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
@@ -292,6 +340,7 @@ async function start() {
   };
   const hole = (h: number, [x, y, z]: P3, nx: number, nz: number, r: number, soot: number) => {
     homes.hit(town.houses[h], x, y, z, r, soot);
+    if (unseen) return;
     if (nx || nz) fx.burst(x, y, z, nx, nz, r);
     if (r <= 1) return;
     fx.blast(x + nx * 0.6, y - r, z + nz * 0.6, r * 0.62, true);
@@ -332,6 +381,11 @@ async function start() {
       up: 0,
     };
     heaps.push(heap);
+    if (unseen) {
+      homes.fall(h, 1);
+      heap.up = 1;
+      return;
+    }
     coming.push({ house: id, heap, t: 0, long: 2.6 + h.h * 0.12 });
     snd.play('collapse', h.x, h.base + 3, h.z, 1.7);
     snd.boom(h.x, h.base + 2, h.z, 2.2);
@@ -341,9 +395,14 @@ async function start() {
     const [x, z] = [b.x / M, b.z / M];
     if (b.house >= 0) return;
     const y = footOf(b);
+    if (unseen) {
+      const i = p.decks.indexOf(b);
+      if (i >= 0) p.decks.splice(i, 1);
+    }
     const left = { kind: b.kind, x, y, z, yaw: b.yaw * TURN, done: 1, hurt: 1, side: b.side };
-    if (b.need > b.done) dust(x, y, z, 4, 3);
+    if (b.need > b.done) dust(x, y, z, 4, unseen ? 0 : 3);
     else if (b.kind !== 'pontoon') ruins.push({ ...left, ruin: true });
+    if (unseen) return;
     if (b.kind === 'sandbags' || b.kind === 'wire') return dust(x, y, z, 4, 2);
     const i = p.decks.indexOf(b);
     if (i >= 0) p.decks.splice(i, 1);
@@ -380,6 +439,7 @@ async function start() {
     p.tick();
     const { events } = p.war;
     for (const e of events) {
+      if (unseen && !LASTS.has(e.t)) continue;
       if (e.t === 'shot') shot(e.m, m3(e.at), m3(e.to), e.trace, e.mg);
       else if (e.t === 'strike') {
         const [x, y, z] = m3(e.at);
@@ -398,9 +458,9 @@ async function start() {
       else if (e.t === 'blast') {
         const [x, y, z] = m3(e.at);
         const r = e.r / M;
-        fx.blast(x, y, z, r);
+        if (!unseen) fx.blast(x, y, z, r);
         if (r > 0.7) land.scars.crater(x, z, r * 1.5);
-        snd.boom(x, y, z, r);
+        if (!unseen) snd.boom(x, y, z, r);
       } else if (e.t === 'smoke') {
         const [x, z] = [e.x / M, e.z / M];
         const y = town.height(x, z);
@@ -744,6 +804,7 @@ async function start() {
           done < 1 ? COL.ours : b.side === p.me ? COL.yes : COL.theirs,
         );
       }
+      friends();
       hand?.step(marks, dt);
     }
     marks.end();
@@ -919,19 +980,135 @@ async function start() {
     ui.selected(p, hand?.units ?? [], hand?.building ?? null);
     mini.draw(p, view.camera, view.look, alerts);
   };
+  // ---------------------------------------------------------------- friends
+  let party: ReturnType<typeof partyPanel> | null = null;
+  const spotted: { x: number; z: number; seat: number; until: number; id: string }[] = [];
+  let spotsMade = 0;
+  const point = (x: number, z: number, seat: number) => {
+    const until = performance.now() + 7000;
+    spotted.push({ x: x / M, z: z / M, seat, until, id: `spot${++spotsMade}` });
+    alerts.push({ x: x / M, z: z / M, until, bad: false });
+    if (alerts.length > 8) alerts.shift();
+    if (seat !== team!.you)
+      ui.radio(`${called(team!.seats, seat)}: over here. Space takes you there.`);
+  };
+  /** Every order goes by way of the team, which says on which tick it is carried out. */
+  const band = (t: Team) => {
+    const [step, give] = [p.tick, p.give];
+    p.give = (o) => t.give(o);
+    p.tick = () => {
+      for (const o of t.take(p.war.tick)) give(o);
+      step();
+      t.ran(p.war);
+    };
+    t.onMark = point;
+    party = partyPanel(t, mini.el, { to: (x, z) => view.to(x, z), say: (s) => ui.radio(s) });
+    // Before anybody else hears of the click: it is not an order.
+    addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!e.altKey || e.button !== 0 || t.line !== 'open') return;
+        let at: { x: number; z: number } | null | undefined = null;
+        if (e.target === canvas) at = hand?.under(e.clientX, e.clientY);
+        else if (mini.el.contains(e.target as Node)) {
+          const r = mini.el.getBoundingClientRect();
+          at = {
+            x: ((e.clientX - r.left) / r.width) * 2 * EDGE - EDGE,
+            z: ((e.clientY - r.top) / r.height) * 2 * EDGE - EDGE,
+          };
+        }
+        if (!at) return;
+        e.stopImmediatePropagation();
+        t.mark(mm(at.x), mm(at.z));
+        point(mm(at.x), mm(at.z), t.you);
+      },
+      true,
+    );
+    addEventListener('beforeunload', (e) => {
+      // The host's page is the battle: closing it ends it for everybody.
+      if (t.host && p.war.over === null && t.seats.some((s, i) => i && s.here)) e.preventDefault();
+    });
+    const beat = new Worker(new URL('./coop/beat.worker.ts', import.meta.url), { type: 'module' });
+    beat.onmessage = () => {
+      const now = performance.now();
+      if (!document.hidden) return;
+      playFor((now - last) / 1000, true);
+      last = now;
+    };
+    let told = '';
+    setInterval(() => {
+      const units = (hand?.units ?? []).slice(0, 120).map((u) => u.id);
+      const l = { x: mm(view.look.x), z: mm(view.look.z), units };
+      const s = JSON.stringify(l);
+      if (s !== told) t.look(l);
+      told = s;
+    }, 300);
+  };
+  /** The time that has gone by, in ticks of the war. */
+  const playFor = (real: number, hidden = false) => {
+    if (!team) {
+      spare += real;
+      while (spare >= TICK) {
+        spare -= TICK;
+        tock();
+      }
+      return;
+    }
+    const { most, rate, far } = team.pace(p.war.tick);
+    unseen = far || hidden;
+    if (far) {
+      // As many as fit, with the picture still moving.
+      const until = performance.now() + (hidden ? 40 : 24);
+      for (let i = 0; i < most && performance.now() < until; i++) tock();
+      spare = 0;
+    } else {
+      spare += Math.min(real, 2) * rate;
+      for (let i = 0; spare >= TICK; i++) {
+        if (i >= most) {
+          spare = TICK;
+          break;
+        }
+        spare -= TICK;
+        tock();
+      }
+    }
+    if (team.host) (team as Host).flush();
+    unseen = false;
+  };
+  const friends = () => {
+    if (!team || plain) return;
+    team.looks.forEach((l, i) => {
+      if (!l || i === team!.you) return;
+      for (const id of l.units.slice(0, 60)) {
+        const u = p.war.units[id];
+        const o = u && !u.dead && !u.gone && u.house < 0 ? drawn(u) : null;
+        if (o) marks.ring(o.x, o.z, u.foot ? 0.85 : 4.7, SEAT[i]);
+      }
+    });
+    const t = performance.now();
+    for (const s of spotted)
+      marks.round(s.x, s.z, 2 + (((s.until - t) / 260) % 4), SEAT[s.seat], 0.6, 2, true);
+  };
+  const spotTags = () => {
+    const t = performance.now();
+    for (let i = spotted.length - 1; i >= 0; i--) {
+      const s = spotted[i];
+      const on = s.until > t;
+      const at: P3 = [s.x, p.height(s.x, s.z) + 5, s.z];
+      pin(s.id, 'tag', called(team!.seats, s.seat), at, on);
+      if (on) continue;
+      tags.get(s.id)?.remove();
+      tags.delete(s.id);
+      spotted.splice(i, 1);
+    }
+  };
   const frame = () => {
     const t = performance.now();
     if (sky.behind(t)) return;
     const real = (t - last) / 1000;
     last = t;
     const dt = Math.min(real, 0.1);
-    if (going) {
-      spare += dt;
-      while (spare >= TICK) {
-        spare -= TICK;
-        tock();
-      }
-    }
+    if (going) playFor(dt);
     view.step(dt);
     draw(Math.min(1, spare / TICK), dt);
     fx.step(dt, view.camera);
@@ -961,6 +1138,7 @@ async function start() {
       if (going) guide.step(p, tick);
       tick = 0;
       glass();
+      party?.step(EDGE);
       if (p.war.over !== null && !ended) {
         ended = true;
         setTimeout(() => ui.end(p), 6000);
@@ -968,6 +1146,7 @@ async function start() {
     }
     sky.render();
     spots();
+    spotTags();
     frames++;
     // Too slow for a while: draw fewer pixels.
     if (going) governor.frame(t, real * 1000, performance.now() - t);
@@ -1031,6 +1210,9 @@ async function start() {
         get hand() {
           return hand;
         },
+        get team() {
+          return team;
+        },
         view,
         ui,
         tock,
@@ -1081,6 +1263,15 @@ async function start() {
   begin = () => {
     // The level is chosen on the first sheet: the war begins afresh with it.
     p = set();
+    if (team) {
+      band(team);
+      if (team.host) (team as Host).start();
+      else {
+        (team as Guesting).begin();
+        (team as Guesting).onOther = () => p.war.over === null && location.reload();
+        document.getElementById('sheet')?.remove();
+      }
+    }
     figures.clear();
     bodies.clear();
     settle();

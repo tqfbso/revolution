@@ -73,9 +73,23 @@ Whoever has no command post left has lost.
 
 ## Co-op
 
-Two to four people share one side: one base, one store, everybody may order anything. Orders are
-plain records carried out on a given tick (`Command` in `src/sim/front/war.ts`), and every machine
-works out the same battle from them, so co-op needs only to exchange them.
+Two to four people share one side: one base, one store, everybody may order anything. The host picks
+"Play with friends" on the first sheet and sends the link; it stays the same for his browser, so
+friends can keep it. They type a name and join, before the start or in the middle of the battle.
+
+- Every machine works out the same battle; only orders are sent (`Command` in `src/sim/front/war.ts`,
+  without the side). The host's war is the clock: he says which orders went in on which tick, and a
+  guest plays those ticks (`src/front/coop/team.ts`). Every five seconds the wars are compared.
+- The host keeps every order. Whoever comes late, reloads or loses the line gets what they miss and
+  plays it through, unseen and unheard but with the same ruins at the end.
+- The battle lives in the host's page. It goes on when he looks at another tab, and ends when he
+  closes it; the others may then play on alone.
+- Browsers talk directly (WebRTC). They find each other through the free public PeerJS server, as
+  Revolution I does: no account, no cost, no server of ours, and no promise that it is up.
+- Everything another browser sends is checked in `src/front/coop/wire.ts`. A new kind of order, or a
+  new field in one, has to be added there.
+- Each sees where the others look (small map) and what they have selected (rings in their colour), and
+  Alt-click points out a spot.
 
 ## Models of the base
 
