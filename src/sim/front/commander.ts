@@ -120,6 +120,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   let waves = 0;
   let next = TPS * 2 + roll(TPS);
   let sent = 0;
+  /** attacks that came to nothing */
+  let beaten = 0;
   let stage = 0;
 
   const go = (l: Unit[], x: number, z: number, rush = false) => {
@@ -235,6 +237,28 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     });
     return best < 0 ? null : { kind: 'forward' as const, ...spotOf(best), reach: 45000 };
   };
+  /** A bridge of its own once the bridges of the town have cost it an attack: a few looks a time. */
+  const across = () => {
+    if (!nerve.guns || !beaten || !w.afford(side, w.price('pontoon', false))) return false;
+    const mine = w.buildings.filter((b) => b.side === side && !b.dead);
+    if (mine.filter((b) => b.kind === 'pontoon').length >= Math.min(2, beaten)) return false;
+    const from = mine.filter((b) => BUILDINGS[b.kind].zone > 0 && w.standing(b));
+    for (let i = 0; i < 5 && from.length; i++) {
+      const b = from[roll(from.length)];
+      const a = roll(65536);
+      const r = 50000 + roll(170000);
+      const x = b.x + idiv(isin(a) * r, TRIG_ONE);
+      const z = b.z + idiv(icos(a) * r, TRIG_ONE);
+      if (Math.abs(x) > HALF - 40000 || Math.abs(z) > HALF - 40000) continue;
+      // Not a long way round, not by a bridge there is, and not where they are waiting.
+      const way = dist(x - home.x, z - home.z) + dist(x - far.x, z - far.z);
+      if (way > idiv(dist(far.x - home.x, far.z - home.z) * 13, 10)) continue;
+      if (threat(x, z, 110000) > 20 || w.refuse(side, 'pontoon', x, z, 0, -1)) continue;
+      out.push({ k: 'build', side, units: [], kind: 'pontoon', x, z, yaw: 0, house: -1 });
+      return true;
+    }
+    return false;
+  };
   const spotOf = (i: number) => ({ x: PLACES[i].x, z: PLACES[i].z });
 
   /** What it is putting by for the next building. */
@@ -251,15 +275,16 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       sum(mine.filter(fighter)) >= 90 + 45 * idiv(w.tick, 60 * TPS) ||
       sum(mine.filter(fighter)) > 500;
     // Fuel in store and no tank for it: the next money is for that.
-    if (strong && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && n('tank') < 4)
-      put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
+    const able = sum(mine.filter(fighter)) >= 170 + 14 * idiv(w.tick, 60 * TPS);
+    const tank = able && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && n('tank') < 4;
+    if (tank) put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
     const saving = stage < 3 && !w.has(side, 'barracks');
     for (const b of w.buildings) {
       if (b.side !== side || !w.standing(b) || b.queue.length >= nerve.deep) continue;
       const make = (kind: UnitKind) => {
         const o = UNITS[kind];
         const left = {
-          supplies: o.supplies + (strong && kind !== 'tank' ? put_by.supplies : 0),
+          supplies: o.supplies + ((strong || tank) && kind !== 'tank' ? put_by.supplies : 0),
           fuel: o.fuel ? o.fuel + (strong ? put_by.fuel : 0) : 0,
         };
         if (w.afford(side, left)) out.push({ k: 'train', side, building: b.id, kind });
@@ -407,6 +432,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       const against = threat(m.x, m.z, 110000);
       if (have * 100 < against * 55 || (have * 3 < sent && against > have)) {
         // Beaten: back to where the others gather.
+        beaten++;
         const p = post();
         go(l, p.x, p.z, true);
         force = [];
@@ -548,7 +574,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       for (const id of garrison) if (w.units[id].dead) garrison.delete(id);
 
       const sites = w.buildings.filter((b) => b.side === side && !b.dead && b.done < b.need);
-      if (sites.length < nerve.sites) {
+      if (sites.length < nerve.sites && !across()) {
         const a = stage % 3 === 0 ? (outwards() ?? wants()) : wants();
         put_by = { supplies: 0, fuel: 0 };
         if (a && !tryBuild(a.kind, a.x, a.z, a.reach)) put_by = w.price(a.kind, false);

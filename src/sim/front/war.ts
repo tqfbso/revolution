@@ -834,7 +834,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const wear = (h: number, k: number) => {
     if (g.fallen[h]) return;
     g.hp[h] -= k;
-    if (setUp[h] >= 0) batter(buildings[setUp[h]], idiv(k * 6, 10));
+    if (setUp[h] >= 0) batter(buildings[setUp[h]], idiv(k * 45, 100));
     if (g.hp[h] > 0) return;
     if (setUp[h] >= 0) lose(buildings[setUp[h]]);
     for (const u of live)
@@ -1090,7 +1090,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (l.hit && t.house >= 0) {
         eye(t, m.x, m.z);
         breach(t.house, [x, y, z], [E[3], E[4]], span(700, 1200), 700, 2600, 500, m.x, m.z);
-        wear(t.house, 70);
+        wear(t.house, 100);
         return;
       }
       events.push({ t: 'blast', at: [x, l.hit ? y - 400 : up(x, z), z], r: 550 });
@@ -1111,7 +1111,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (h >= 0 && h < OWN) {
         const y = hw(h, H.base) + hw(h, H.h) + idiv(hw(h, H.roof) * 45, 100);
         breach(h, [x, y, z], [0, 0], span(1300, 1900), 800, 1500, 500, x, z + 20000);
-        wear(h, 130);
+        wear(h, 185);
       } else {
         events.push({ t: 'blast', at: [x, Math.max(-800, up(x, z)), z], r: 1150 });
         burst(x, z, 7500, 4600, x, z + 1000);
@@ -1134,12 +1134,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const n: [number, number] = [E[3], E[4]];
       if (big) {
         breach(h, [x, y, z], n, span(1250, 1900), 1000, 4200, 700, c.x, c.z);
-        wear(h, 130);
+        wear(h, 185);
       } else {
         events.push({ t: 'strike', at: [x, y, z], wall: true, big: 2200 });
         if (l.last) {
           breach(h, [x, y, z], n, span(450, 800), 400, 1500, 280, c.x, c.z);
-          wear(h, 14);
+          wear(h, 20);
         } else if (!isBuilding(t)) scare(t, 110);
       }
       return;
