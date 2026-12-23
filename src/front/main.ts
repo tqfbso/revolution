@@ -22,6 +22,7 @@ import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
 import type { Side } from '../sim/front/war';
+import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
 import { hud, type Level } from './hud';
@@ -98,7 +99,15 @@ async function start() {
   ]);
   const town = openTown(file);
   const roads = ways(town);
-  const snd = sound();
+  const snd = sound({
+    files: [
+      ['placed', 'front/placed'],
+      ['unload', 'front/unload'],
+    ],
+    voices: 'front',
+    lines: Object.keys(LINES),
+    building: 'front/building',
+  });
   const build = document.createElement('div');
   build.id = 'build';
   build.textContent = __BUILD__;
@@ -167,7 +176,7 @@ async function start() {
     if (side !== p.me) return;
     const s = report(key);
     if (!s) return;
-    const bad = /^(gone|convoyhit|lost|base|rocket|hit)/.test(key);
+    const bad = /^(gone|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
     if (x || z) {
       alerts.push({ x: x / M, z: z / M, until: performance.now() + 5000, bad });
       if (alerts.length > 8) alerts.shift();
@@ -181,7 +190,7 @@ async function start() {
     if (quiet > 0 || !net.length) return;
     const n = net.shift()!;
     ui.radio(n.text);
-    quiet = snd.radio(n.key, n.text) + 0.6;
+    quiet = snd.radio(n.key, n.text, n.rate) + 0.5;
   };
   const guide = steps((text, card) => ui.hint(text, card));
   ui.onQuiet = () => guide.quiet();
@@ -343,6 +352,25 @@ async function start() {
     smokes(x, y + 1, z, 1.9);
   };
 
+  /** how far the noise of each site has come, in fifths of the work */
+  const risen = new Map<Building, number>();
+  /** The nearest place where something is going up; a thud for each part that is set down. */
+  const sites = () => {
+    let best: { x: number; z: number } | null = null;
+    let far = 260;
+    for (const b of p.war.buildings) {
+      if (b.dead || b.done >= b.need || !(b.side === p.me || b.known)) continue;
+      const at = { x: b.x / M, z: b.z / M };
+      const n = Math.floor((b.done / b.need) * 5);
+      const was = risen.get(b) ?? 0;
+      if (n > was) snd.play('placed', at.x, footOf(b) + 2, at.z, 0.9, 0.9 + Math.random() * 0.2);
+      risen.set(b, n);
+      const d = Math.hypot(at.x - view.look.x, at.z - view.look.z);
+      if (b.done > 0 && d < far) [best, far] = [at, d];
+    }
+    return best;
+  };
+
   /** One tick of the war, and everything it says happened. */
   const tock = () => {
     p.tick();
@@ -387,6 +415,9 @@ async function start() {
       else if (e.t === 'begun') clearFor(e.b);
       else if (e.t === 'built') {
         if (e.b.kind === 'pontoon') p.decks.push(e.b);
+      } else if (e.t === 'unloaded') {
+        const [x, z] = [e.u.x / M, e.u.z / M];
+        snd.play('unload', x, town.height(x, z), z, 0.8);
       } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
     }
     events.length = 0;
@@ -803,9 +834,10 @@ async function start() {
       view,
       ui,
       drawn,
-      speak(s) {
+      speak(s, idle) {
         // Not after every click of a busy hand.
-        if (!s || p.now - answered < 2.5) return;
+        if (!s || p.now - answered < (idle ? 5 : 2)) return;
+        if (idle && (net.length || quiet > 0)) return;
         answered = p.now;
         net.unshift(s);
       },
@@ -880,6 +912,7 @@ async function start() {
       if (d < away) [hot, away] = [c, d];
     }
     snd.fire(hot);
+    snd.work(sites());
     snd.step(view.camera, view.look, engines, dt);
     talk(dt);
     tick += dt;

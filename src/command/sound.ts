@@ -31,8 +31,10 @@ export interface Sound {
   fire(at: { x: number; z: number } | null): void;
   boom(x: number, y: number, z: number, size: number): void;
   whistle(x: number, y: number, z: number, seconds: number): void;
-  /** a message on the net; answers how long it lasts */
-  radio(key: string, text: string): number;
+  /** the nearest place where something is being built, or null */
+  work(at: { x: number; z: number } | null): void;
+  /** a message on the net; answers how long it lasts. `rate` makes one voice into several */
+  radio(key: string, text: string, rate?: number): number;
   step(
     camera: THREE.Camera,
     look: THREE.Vector3,
@@ -41,7 +43,16 @@ export interface Sound {
   ): void;
 }
 
-export function sound(): Sound {
+/** What another game on this page's code adds: more sounds, lines, and the noise of building. */
+export interface More {
+  files: [Name, string][];
+  /** where the recordings of its lines are, and their keys */
+  voices: string;
+  lines: string[];
+  building: string;
+}
+
+export function sound(more?: More): Sound {
   let ctx: AudioContext | null = null;
   let mix: Mixer;
   let muted = false;
@@ -58,6 +69,8 @@ export function sound(): Sound {
   }[] = [];
   let net: GainNode;
   let burn: GainNode;
+  let mill: GainNode;
+  let site: { x: number; z: number } | null = null;
   let flames: { x: number; z: number } | null = null;
 
   const make = (sec: number, f: (t: number, i: number) => number): AudioBuffer => {
@@ -162,12 +175,16 @@ export function sound(): Sound {
       src.start(0, at);
       return src;
     };
-    for (const [n, file] of FILES)
+    for (const [n, file] of [...FILES, ...(more?.files ?? [])])
       void load(file)
         .then((b) => bank.set(n, [b]))
         .catch(() => {});
     for (const key of Object.keys(SPOKEN))
       void load(`command/${key.replaceAll(':', '_')}`)
+        .then((b) => voices.set(key, b))
+        .catch(() => {});
+    for (const key of more?.lines ?? [])
+      void load(`${more!.voices}/${key.replaceAll(':', '_')}`)
         .then((b) => voices.set(key, b))
         .catch(() => {});
     const bed = ctx.createGain();
@@ -182,6 +199,13 @@ export function sound(): Sound {
     void load('command/fire')
       .then((b) => loop(b, burn))
       .catch(() => {});
+    mill = ctx.createGain();
+    mill.gain.value = 0;
+    mill.connect(mix.master);
+    if (more)
+      void load(more.building)
+        .then((b) => loop(b, mill))
+        .catch(() => {});
     void load('command/tracks')
       .then((b) => {
         for (const [i, e] of engine.entries()) {
@@ -234,6 +258,9 @@ export function sound(): Sound {
     fire(at) {
       flames = at;
     },
+    work(at) {
+      site = at;
+    },
     boom(x, y, z, size) {
       play('grenade', x, y, z, 1.4 + size * 1.3, 1.05 - Math.min(0.4, size * 0.22));
     },
@@ -257,9 +284,9 @@ export function sound(): Sound {
       src.start(t);
       src.stop(t + seconds + 0.05);
     },
-    radio(key, text) {
+    radio(key, text, rate = 1) {
       const v = voices.get(key);
-      const long = v ? v.duration : 0.9 + text.length * 0.047;
+      const long = v ? v.duration / rate : 0.9 + text.length * 0.047;
       if (!ctx || ctx.state !== 'running') return long;
       const t = ctx.currentTime;
       const click = (at: number, s: number, level: number) => {
@@ -285,6 +312,7 @@ export function sound(): Sound {
       if (v) {
         const src = ctx.createBufferSource();
         src.buffer = v;
+        src.playbackRate.value = rate;
         src.connect(net);
         src.start(t + 0.08);
       }
@@ -312,6 +340,10 @@ export function sound(): Sound {
         ? 0.5 / (1 + (Math.hypot(flames.x - ear.x, ear.y, flames.z - ear.z) / 30) ** 1.6)
         : 0;
       burn.gain.value += (heat - burn.gain.value) * Math.min(1, dt * 2);
+      const toil = site
+        ? 0.6 / (1 + (Math.hypot(site.x - ear.x, ear.y, site.z - ear.z) / 34) ** 1.6)
+        : 0;
+      mill.gain.value += (toil - mill.gain.value) * Math.min(1, dt * 2);
       const near = cars
         .filter((c) => !c.dead)
         .map((c) => ({ c, d: Math.hypot(c.x - ear.x, ear.y, c.z - ear.z) }))

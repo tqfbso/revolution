@@ -52,3 +52,29 @@ The rest are `eleven_text_to_sound_v3`, 89 credits together.
 | rocket.mp3     | Shoulder fired anti-tank rocket launch in a street, sharp bang and fast whoosh away                                                                              |
 | smoke.mp3      | Artillery smoke shell bursting, soft hollow pop then long hiss of smoke pouring out                                                                              |
 | morning.mp3    | Cold November morning by a wide river at the edge of a small town, low wind, water, a few crows, very faint artillery rumbling far away, no music, seamless loop |
+
+# Batch 3: The Velna (`front/`)
+
+Generated 2026-12-23 for Fabio, who approved up to 3,000 credits for the whole of this version; 1,995
+were used by the account's own count. One take each, nothing re-generated. Flow
+`f35xU7qadOCDCcRRXVSr`. `tools/front/sfx.py` cuts these into `public/audio/front/` and writes the
+words to `src/front/lines.ts`. Built like batch 2: `eleven_v4`, one speaker a take, `takes.json` says
+which lines and where each begins.
+
+| File                | Speaker                    | Voice ID             |
+| ------------------- | -------------------------- | -------------------- |
+| voice-engineers.mp3 | The engineers              | XbmZFeVTM7a3KdhpUyBi |
+| voice-brigade.mp3   | Brigade                    | GLSWsaquVBsIPLPPRi2s |
+| voice-first.mp3     | One soldier in three       | 7rQX8r6PVq3gfJ8rZzyE |
+| voice-second.mp3    | The next                   | qQ6yw8h6WDUGtFoZPHRq |
+| voice-third.mp3     | The third                  | wa4sQVgbDDzUDEzJwch3 |
+| voice-tank.mp3      | Tank crews                 | kVBPcEMsUF1nsAO1oNWw |
+| voice-carrier.mp3   | Crews of infantry carriers | rjKtzJx9xv9eARrF8yjv |
+
+The rest are `eleven_text_to_sound_v3`.
+
+| File         | Prompt                                                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| building.mp3 | Army engineers building a field base outdoors: hammering on timber and steel, a ratchet wrench, planks and metal sheets being set down, shovels in gravel, no voices, no music, seamless loop |
+| placed.mp3   | Heavy steel frame lowered into place outdoors, one solid metallic thud with a short clank and settling gravel, no voices, no music                                                            |
+| unload.mp3   | Military lorry arriving and stopping, air brakes hiss, tailgate drops with a bang, wooden crates slid out and dropped on gravel, no voices, no music                                          |
