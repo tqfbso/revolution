@@ -5,18 +5,56 @@ import { idiv, isqrt } from '../fixed';
 import { hashNum } from '../hash';
 import { type Company, type Kind, MOST, type Side, type Task, TPS } from './battle';
 import { brodna, PLACES } from './brodna';
-import { commander } from './commander';
+import { commander, type Skill } from './commander';
 import type { Field } from './field';
+import { NORTH, SOUTH } from './plans';
 
 const s = (seconds: number) => Math.round(seconds * TPS);
 /** time between convoys, and how long a reserve company takes to set out */
 const CONVOY = s(70);
 const RESERVE = s(35);
-/** how long the ground has to be held at the end */
-export const HOLD = s(180);
-/** men waiting to fill gaps, and when time runs out for the side that has to cross */
+/** men waiting to fill gaps */
 const SPARE = 72;
-export const LAST = s(45 * 60);
+
+/** What the player chooses before the battle. */
+export interface Choice {
+  /** does the player take the town, or hold it? */
+  role: 'attack' | 'defend';
+  level: 'easy' | 'normal' | 'hard';
+  length: 'short' | 'long';
+}
+export const USUAL: Choice = { role: 'attack', level: 'normal', length: 'long' };
+/** How many of the seven places win it, the square and the bridgehead always among them, how long
+ * they have to be held, and when time runs out for the side that has to cross. Before `early` the
+ * defenders holding all seven means only that nobody has got there yet. */
+const LENGTH = {
+  short: { need: 3, hold: s(90), last: s(20 * 60), early: s(7 * 60) },
+  long: { need: 5, hold: s(180), last: s(45 * 60), early: s(12 * 60) },
+};
+/** The enemy is better led and has more behind him, but his men shoot no straighter. `shells` is
+ * the time to one more mortar mission. When he attacks he has a company and a third of his spare men
+ * less: computer against computer, whoever attacks wins more often than not. */
+const LEVEL: Record<Choice['level'], Skill & { spare: number; reserve: number; shells: number }> = {
+  easy: {
+    think: s(9),
+    guns: s(100),
+    odds: 130,
+    again: false,
+    spare: 30,
+    reserve: 1,
+    shells: s(180),
+  },
+  normal: {
+    think: s(4),
+    guns: s(55),
+    odds: 100,
+    again: true,
+    spare: 72,
+    reserve: 2,
+    shells: s(90),
+  },
+  hard: { think: s(3), guns: s(40), odds: 90, again: true, spare: 110, reserve: 3, shells: s(60) },
+};
 
 export type Command =
   | { k: 'order'; side: Side; co: number; task: Task; x: number; z: number }
@@ -36,12 +74,39 @@ export interface Hold {
   since: number;
 }
 
+const near = (m: { x: number; z: number }, p: { x: number; z: number; r: number }) =>
+  Math.abs(m.x - p.x) < p.r && Math.abs(m.z - p.z) < p.r;
+
 export type Game = ReturnType<typeof game>;
 
-export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
-  const b = brodna(f, seed);
+export function game(
+  f: Field,
+  seed: number,
+  /** `plan` names the enemy's plan instead of drawing it */
+  o: { ai?: Side[]; plan?: string } & Partial<Choice> = {},
+) {
+  const choice: Choice = {
+    role: o.role ?? USUAL.role,
+    level: o.level ?? USUAL.level,
+    length: o.length ?? USUAL.length,
+  };
+  const rules = LENGTH[choice.length];
+  const level = LEVEL[choice.level];
+  const south: Side = choice.role === 'attack' ? 0 : 1;
+  const plans = (side: Side) => (side === south ? SOUTH : NORTH);
+  const drawn = ([0, 1] as Side[]).map((side) => {
+    const all = plans(side);
+    return (
+      (side === 1 && all.find((p) => p.key === o.plan)) || all[hashNum(seed, side) % all.length]
+    );
+  });
+  const b = brodna(f, seed, south, south ? null : drawn[1]);
+  // Whoever stands in a place at the start has it; the rest of the town is the north's.
   const holds: Hold[] = PLACES.map((p) => ({
-    side: p.key === 'west' ? 0 : 1,
+    side:
+      p.key === 'west' && !b.men.some((m) => m.side !== south && near(m, p))
+        ? south
+        : ((1 - south) as Side),
     since: 0,
   }));
   const convoys: Convoy[] = [];
@@ -49,16 +114,18 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
   /** what the brigade still has to send */
   const reserve: Kind[][] = [
     ['mech', 'foot'],
-    ['foot', 'mech'],
+    (['foot', 'mech', 'foot'] as Kind[]).slice(0, level.reserve - south),
   ];
   const coming: { side: Side; slot: number; kind: Kind; at: number }[] = [];
   const replaced = new Set<number>();
-  const spare = [SPARE, SPARE];
+  const spare = [SPARE, south ? idiv(level.spare * 2, 3) : level.spare];
   /** what each side had to begin with and was sent, in men */
   const sent = [0, 0];
   for (const m of b.men) sent[m.side]++;
   let over: 'won' | 'lost' | null = null;
-  const minds = (o.ai ?? [1]).map((side) => commander(b, holds, side));
+  const minds = (o.ai ?? [1]).map((side) =>
+    commander(b, holds, side, plans(side), drawn[side], side ? level : LEVEL.normal, seed + side),
+  );
   const wait: Command[] = [];
 
   const dist = (ax: number, az: number, bx: number, bz: number) =>
@@ -72,9 +139,7 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
   const places = () => {
     PLACES.forEach((p, i) => {
       const n = [0, 0];
-      for (const m of b.men)
-        if (b.alive(m) && !m.squad.broken && Math.abs(m.x - p.x) < p.r && Math.abs(m.z - p.z) < p.r)
-          n[m.side]++;
+      for (const m of b.men) if (b.alive(m) && !m.squad.broken && near(m, p)) n[m.side]++;
       for (const c of b.cars)
         if (b.alive(c) && c.kind !== 'lorry' && dist(c.x, c.z, p.x, p.z) < p.r) n[c.side] += 3;
       const h = holds[i];
@@ -183,11 +248,11 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
         kind: r.kind,
         x,
         z,
-        yaw: r.side ? 0 : 32768,
+        yaw: r.side === south ? 32768 : 0,
       });
       sent[r.side] += b.men.length - n;
       // Clear of the road it came by, and ready for orders.
-      const [px, pz] = r.side ? [150000, -420000] : [-120000, 470000];
+      const [px, pz] = r.side === south ? [-120000, 470000] : [150000, -420000];
       b.order(co.id, { task: 'support', x: px, z: pz });
       b.say(r.side, co.id, 'fresh');
     }
@@ -198,22 +263,25 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
     const weak = ([0, 1] as Side[]).map(
       (side) => !reserve[side].length && !coming.length && count(side) * 100 < sent[side] * 34,
     );
-    if (weak[1] || holding(0) >= HOLD) over = 'won';
-    else if (weak[0] || holding(1) >= HOLD || b.tick >= LAST) over = 'lost';
-    if (over) b.say(0, -1, over);
+    // When time is up the town is still with those who had it.
+    if (weak[1] || holding(0) >= rules.hold) over = 'won';
+    else if (weak[0] || holding(1) >= rules.hold) over = 'lost';
+    else if (b.tick >= rules.last) over = south ? 'won' : 'lost';
+    if (over) b.say(0, -1, south ? (over === 'won' ? 'stood' : 'fell') : over);
   };
-  /** How long a side has had what it needs, in ticks: five of the seven, the square among them; for
-   * the enemy, both ends of the south bank as well. */
+  /** How long a side has had what it needs, in ticks: for those who attack so many of the seven,
+   * the square and the bridgehead among them; for those who defend, all of them. */
   const holding = (side: Side): number => {
     const mine = holds.filter((h) => h.side === side);
-    const has = (key: string) => holds[PLACES.findIndex((p) => p.key === key)].side === side;
-    const enough = side
-      ? mine.length === PLACES.length
-      : mine.length >= 5 && has('square') && has('cross');
-    if (!enough) return 0;
+    // A player who defends has to last until the time is up.
+    if (side !== south && !side) return 0;
+    const need = side === south ? rules.need : PLACES.length;
+    const must = holds.filter((_, i) => PLACES[i].key === 'square' || PLACES[i].key === 'cross');
+    if (mine.length < need || must.some((h) => h.side !== side)) return 0;
     const since = mine.map((h) => h.since).sort((a, c) => a - c);
     // Since the last one that was needed was taken.
-    return b.tick - since[side ? since.length - 1 : 4];
+    const from = Math.max(since[need - 1], ...must.map((h) => h.since));
+    return Math.max(0, b.tick - (side === south ? from : Math.max(from, rules.early)));
   };
 
   const run = (c: Command) => {
@@ -232,6 +300,11 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
     sent,
     count,
     holding,
+    choice,
+    rules,
+    south,
+    /** what the enemy set out to do */
+    plan: drawn[1].key,
     get over() {
       return over;
     },
@@ -241,7 +314,6 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
       else run(c);
     },
     start() {
-      for (const m of minds) m.plan();
       b.ready();
       b.start();
     },
@@ -257,17 +329,18 @@ export function game(f: Field, seed: number, o: { ai?: Side[] } = {}) {
       for (const side of [0, 1] as Side[])
         if (b.tick >= next[side]) next[side] = b.tick + (setOut(side) ? CONVOY : s(10));
       // One more mission for the mortars every minute and a half, as long as the road is open.
-      if (b.tick % s(90) === 0)
-        for (const r of b.rounds) {
-          r.he = Math.min(4, r.he + 1);
-          r.smoke = Math.min(4, r.smoke + 1);
-        }
+      b.rounds.forEach((r, side) => {
+        if (b.tick % (side ? level.shells : s(90))) return;
+        r.he = Math.min(4, r.he + 1);
+        r.smoke = Math.min(4, r.smoke + 1);
+      });
       for (const m of minds) m.step();
     },
     hash() {
       let h = b.hash();
       for (const p of holds) h = hashNum(h, (p.side + 1) * 4194304 + p.since);
       h = hashNum(h, spare[0] * 256 + spare[1]);
+      for (const m of minds) h = hashNum(h, m.hash());
       return hashNum(h, next[0] * 65536 + next[1]);
     },
   };

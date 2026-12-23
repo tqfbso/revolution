@@ -5,16 +5,38 @@
 import { idiv, isqrt } from '../fixed';
 import { type Battle, type Company, type Side, type Task, TPS } from './battle';
 import { PLACES } from './brodna';
+import { nextInt, seedRng } from '../rng';
 import type { Hold } from './game';
+import type { Plan } from './plans';
 
 const s = (seconds: number) => Math.round(seconds * TPS);
-/** what each place is worth: south, west, old bridge, square, bridgehead, junction, station */
-const WORTH = [
-  [2, 2, 4, 6, 6, 3, 1],
-  [3, 2, 5, 6, 6, 3, 2],
-];
 
-export function commander(b: Battle, holds: readonly Hold[], side: Side) {
+/** How good he is: ticks between two thoughts and two missions, the odds he wants in hundredths of
+ * the plan's, and whether he takes up another plan when the first has run its course. */
+export interface Skill {
+  think: number;
+  guns: number;
+  odds: number;
+  again: boolean;
+}
+
+export function commander(
+  b: Battle,
+  holds: readonly Hold[],
+  side: Side,
+  plans: readonly Plan[],
+  first: Plan,
+  skill: Skill,
+  seed: number,
+) {
+  // His own dice, so that what he makes up his mind to do does not change how a bullet flies.
+  const dice = new Uint32Array(1);
+  seedRng(dice, seed ^ 0x5bd1);
+  let plan = first;
+  let taken = 0;
+  let moved = 0;
+  /** companies about a move of the plan, and until when nobody calls them away */
+  const about = new Map<number, number>();
   const jobs = new Map<number, { place: number; task: Task; since: number }>();
   let thought = 0;
   let fired = -s(60);
@@ -60,7 +82,7 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
   };
 
   const guns = () => {
-    if (b.tick - fired < s(55) || b.rounds[side].he < 1) return;
+    if (b.tick - fired < skill.guns || b.rounds[side].he < 1) return;
     let best = 5;
     let bx = 0;
     let bz = 0;
@@ -114,7 +136,7 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
       might.set(c.id, weight(c));
     }
     const danger = PLACES.map((p) => seen(p.x, p.z, 150000));
-    const worth = WORTH[side];
+    const worth = plan.worth;
     const pool = new Set<number>();
 
     for (const c of mine) {
@@ -125,6 +147,7 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
         if (j?.task !== 'back' && b.threat(side, m.x, m.z, 200000) < 200000) pull(c, 45);
         continue;
       }
+      if ((about.get(c.id) ?? 0) > b.tick) continue;
       pool.add(c.id);
     }
 
@@ -191,7 +214,9 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
           sum += might.get(id)!;
         }
         const v = idiv(sum * 10 * worth[p], theirs);
-        if (sum * 10 < theirs * (worth[p] > 3 ? 14 : 20) || v <= bv) return;
+        // Wanted: 1.4 to 1, or 2 to 1 for what matters less, by the plan and the man.
+        const odds = idiv((worth[p] > 3 ? 14 : 20) * plan.odds * skill.odds, 1000);
+        if (sum * 100 < theirs * odds || v <= bv) return;
         best = p;
         bv = v;
         team = us;
@@ -226,12 +251,35 @@ export function commander(b: Battle, holds: readonly Hold[], side: Side) {
       }
   };
 
+  /** The moves of the plan, each when its time comes. */
+  const carry = () => {
+    while (moved < plan.moves.length && b.tick - taken >= s(plan.moves[moved].at)) {
+      const { slots, task, x, z } = plan.moves[moved++];
+      for (const c of free()) {
+        // Not those who have had enough already.
+        if (!slots.includes(c.slot) || c.ammo < 18000 || b.strength(c) < 420) continue;
+        jobs.set(c.id, { place: -1, task, since: b.tick });
+        about.set(c.id, b.tick + s(140));
+        b.order(c.id, { task, x: x * 1000, z: z * 1000 });
+      }
+    }
+    // Six to nine minutes on it is stale: another, and never the same twice running.
+    if (!skill.again || moved < plan.moves.length || b.tick < taken + fresh) return;
+    const others = plans.filter((p) => p !== plan);
+    plan = others[nextInt(dice, others.length)];
+    taken = b.tick;
+    moved = 0;
+    fresh = s(360 + nextInt(dice, 180));
+  };
+  let fresh = s(360 + nextInt(dice, 180));
+
   return {
-    /** Before the start: everyone holds where he stands. */
-    plan() {},
+    first,
+    hash: () => (plans.indexOf(plan) * 64 + moved) * 65536 + (dice[0] & 65535),
     step() {
+      carry();
       if (b.tick < s(10) || b.tick < thought) return;
-      thought = b.tick + s(4);
+      thought = b.tick + skill.think;
       think();
       guns();
     },

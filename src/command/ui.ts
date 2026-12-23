@@ -1,6 +1,6 @@
 // The paper on the commander's table: the order sheet, a card for each company, the radio log,
 // the slip that says how the battle stands, and what comes at the end.
-import type { Company, Play, Task, Who } from './play';
+import { type Choice, type Company, type Play, type Task, USUAL, type Who } from './play';
 import { line, NAMES, PLACE } from './radio';
 
 export type Pick = { kind: 'co'; slot: number; task: Task } | { kind: 'he' | 'smoke' } | null;
@@ -18,6 +18,71 @@ const el = (tag: string, cls = '', html = ''): HTMLElement => {
   e.innerHTML = html;
   return e;
 };
+/** What can be chosen before a battle, and the words for it. */
+const CHOICES: { [K in keyof Choice]: [string, [Choice[K], string][]] } = {
+  role: [
+    'You',
+    [
+      ['attack', 'Attack'],
+      ['defend', 'Defend'],
+    ],
+  ],
+  level: [
+    'Enemy',
+    [
+      ['easy', 'Easy'],
+      ['normal', 'Normal'],
+      ['hard', 'Hard'],
+    ],
+  ],
+  length: [
+    'Battle',
+    [
+      ['short', '20 minutes'],
+      ['long', '45 minutes'],
+    ],
+  ],
+};
+const KEPT = 'brodna-choice';
+/** The last choice made on this machine, as far as it still makes sense. */
+function kept(): Choice {
+  const c: Choice = { ...USUAL };
+  try {
+    const old = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as Partial<Record<string, string>>;
+    for (const k of Object.keys(CHOICES) as (keyof Choice)[])
+      if (CHOICES[k][1].some(([v]) => v === old[k])) Object.assign(c, { [k]: old[k] });
+  } catch {
+    // Nothing kept, or not allowed to look: the usual battle.
+  }
+  return c;
+}
+const brief = ({ role, length }: Choice): string => {
+  const long = length === 'long';
+  const until = `until ${long ? '08:25' : '08:00'}`;
+  const minutes = long ? 'three minutes' : 'a minute and a half';
+  const places = long ? 'five of the seven ringed places' : 'three of the seven ringed places';
+  return role === 'attack'
+    ? `<p>They hold the town with five companies and armour. Everything we send north has to cross this river, and there are two bridges.</p>
+    <p><b>Take ${places}, the square and the bridgehead among them, and hold them for ${minutes}.</b> You have ${until}.</p>
+    <p>Lorries come up the road to whoever is lowest. Lose the road and that company goes without. When a company is spent, one of two in reserve sets out.</p>
+    <p>A plan is drawn. To change it click a company, pick a task, click the map.</p>`
+    : `<p>We hold the town and both bridges. They are coming up from the south with five companies and armour.</p>
+    <p><b>Hold out ${until}.</b> They win with ${places}, the square and the bridgehead among them, held for ${minutes}.</p>
+    <p>Lorries come down the road from the north to whoever is lowest. When a company is spent, one of two in reserve sets out.</p>
+    <p>Everyone is dug in where he stands. To move a company click it, pick a task, click the map.</p>`;
+};
+/** What the enemy had in mind, told when it is over. */
+const MEANT: Record<string, string> = {
+  guard: 'They held every place a little, and sent help to wherever you pushed.',
+  river: 'They put everything on the river line, with little behind it.',
+  depth: 'They meant to let you over the river and hit you in the streets.',
+  west: 'They meant to come round by the old bridge onto the road behind you.',
+  raid: 'They held the town with little and sent the rest after your lorries.',
+  bridge: 'They put everything over the main bridge.',
+  old: 'Their weight was to come by the old bridge, at the square from the west.',
+  both: 'They came for both bridges at once.',
+  feint: 'The noise at the main bridge was a feint. The old bridge was what they wanted.',
+};
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export interface Ui {
@@ -33,6 +98,9 @@ export interface Ui {
   orders: HTMLElement;
   onStart: () => void;
   onMap: () => void;
+  /** what kind of battle it is to be, and what happens when the player changes it */
+  choice: Choice;
+  onChoice: () => void;
   onHold: (slot: number) => void;
   /** a card pressed twice: go and look */
   onFind: (slot: number) => void;
@@ -42,10 +110,41 @@ export function ui(): Ui {
   const orders = el('div', 'slip');
   orders.id = 'orders';
   orders.innerHTML = `<h1>Brodna</h1><div class="when">26 November, 07:40. Two degrees, mist on the river.</div>
-    <p>They hold the town with five companies and armour. Everything we send north has to cross this river, and there are two bridges.</p>
-    <p><b>Take five of the seven ringed places, the square and the bridgehead among them, and hold them for three minutes.</b> You have until 08:25.</p>
-    <p>Lorries come up the road to whoever is lowest. Lose the road and that company goes without. When a company is spent, one of two in reserve sets out.</p>
-    <p>A plan is drawn. To change it click a company, pick a task, click the map.</p>`;
+<div class="brief"></div>`;
+  const choice = kept();
+  const picks = el('div', 'picks');
+  const tell = () => {
+    orders.querySelector('.brief')!.innerHTML = brief(choice);
+    for (const b of picks.querySelectorAll<HTMLElement>('button')) {
+      const on = choice[b.dataset.k as keyof Choice] === b.dataset.v;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+  };
+  for (const k of Object.keys(CHOICES) as (keyof Choice)[]) {
+    const [name, all] = CHOICES[k];
+    const row = el('div', 'pick', `<span>${name}</span>`);
+    for (const [v, label] of all) {
+      const b = el('button', '', label) as HTMLButtonElement;
+      b.disabled = true;
+      Object.assign(b.dataset, { k, v });
+      b.onclick = () => {
+        if (choice[k] === v) return;
+        Object.assign(choice, { [k]: v });
+        try {
+          localStorage.setItem(KEPT, JSON.stringify(choice));
+        } catch {
+          // Not kept for next time, that is all.
+        }
+        tell();
+        self.onChoice();
+      };
+      row.append(b);
+    }
+    picks.append(row);
+  }
+  orders.append(picks);
+  tell();
   const go = el('button', 'go', 'Loading the ground') as HTMLButtonElement;
   go.disabled = true;
   orders.append(
@@ -171,6 +270,8 @@ export function ui(): Ui {
     orders,
     onStart: () => {},
     onMap: () => {},
+    choice,
+    onChoice: () => {},
     onHold: () => {},
     onFind: () => {},
     choose(slot) {
@@ -236,7 +337,9 @@ export function ui(): Ui {
           ? `Hold for ${time(s.left)}`
           : s.theirs >= 0
             ? `They win in ${time(s.theirs)}`
-            : `${s.ours} of 7 places`;
+            : p.game.south
+              ? `Hold the town, ${s.ours} of 7`
+              : `${s.ours} of 7 places`;
       const html = `<b>${text}</b><span>${time(s.clock)} left. ${n === 1 ? 'One company' : n ? 'Two companies' : 'Nobody'} in reserve, ${p.game.spare[0]} replacements.</span>`;
       if (state.innerHTML !== html) state.innerHTML = html;
     },
@@ -259,16 +362,21 @@ export function ui(): Ui {
       const [ours, theirs] = [g.sent[0] - g.count(0), g.sent[1] - g.count(1)];
       const cars = p.battle.cars.filter((c) => !c.side && c.dead).length;
       const held = g.holds.flatMap((h, i) => (h.side ? [] : [PLACE[PLACE_KEYS[i]]]));
+      const meant = `<div class="meant">${MEANT[g.plan]}</div>`;
       const tail = `${ours} of our men are down or out of it, and ${cars} vehicles are lost. ${theirs} of theirs.`;
       const e = el(
         'div',
         'slip',
-        p.over === 'won'
-          ? `<h2>Brodna is yours</h2><div>Taken in ${time(p.now)}. ${tail}</div>`
-          : `<h2>The attack has failed</h2><div>${tail} We still have ${held.length ? held.join(', ') : 'nothing north of the start line'}.</div>`,
+        g.south
+          ? p.over === 'won'
+            ? `<h2>Brodna has held</h2><div>${time(p.now)} on the clock. ${tail}</div>${meant}`
+            : `<h2>The town is lost</h2><div>They took it in ${time(p.now)}. ${tail}</div>${meant}`
+          : p.over === 'won'
+            ? `<h2>Brodna is yours</h2><div>Taken in ${time(p.now)}. ${tail}</div>${meant}`
+            : `<h2>The attack has failed</h2><div>${tail} We still have ${held.length ? held.join(', ') : 'nothing north of the start line'}.</div>${meant}`,
       );
       e.id = 'end';
-      const again = el('button', '', 'Fight it again');
+      const again = el('button', '', 'New battle');
       again.onclick = () => location.reload();
       const stay = el('button', 'plain', 'Look around');
       stay.onclick = () => e.remove();
@@ -283,5 +391,6 @@ const PLACE_KEYS = Object.keys(PLACE);
 export function ready() {
   const b = document.querySelector<HTMLButtonElement>('#orders .go')!;
   b.textContent = 'Give the order';
-  b.disabled = false;
+  for (const o of document.querySelectorAll<HTMLButtonElement>('#orders button'))
+    o.disabled = false;
 }
