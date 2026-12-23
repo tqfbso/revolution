@@ -155,6 +155,7 @@ export type Event =
   | { t: 'begun'; b: Building }
   | { t: 'built'; b: Building }
   | { t: 'raised'; u: Unit; from: Building | null }
+  | { t: 'unloaded'; u: Unit }
   | { t: 'say'; side: Side; key: string; x: number; z: number };
 
 /** An order, as a player or the computer gives it. Units and buildings go by their numbers. */
@@ -738,6 +739,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
     u.onBack = icos(swing(u.yaw, angle(fx - u.x, fz - u.z)) & 65535) > 0;
     down(u);
+    say(u.side, 'down', u.x, u.z, s(50));
     around(u.x, u.z, 9000, (o) => {
       if (o.side === u.side) o.fear = Math.min(1000, o.fear + 110);
     });
@@ -770,12 +772,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const z = u.z + idiv(icos(a) * 11000, TRIG_ONE);
       events.push({ t: 'smoke', x, z, ticks: s(16) });
       screen(x, z, s(1), s(18));
-      say(u.side, 'hit', u.x, u.z, s(50));
+      say(u.side, `hit:${u.kind}`, u.x, u.z, s(50));
       return;
     }
     down(u);
     events.push({ t: 'knocked', c: u });
-    say(u.side, u.kind === 'lorry' ? 'convoyhit' : 'lost', u.x, u.z, s(25));
+    say(u.side, u.kind === 'lorry' ? 'convoyhit' : `lost:${u.kind}`, u.x, u.z, s(25));
   };
   const lose = (b: Building) => {
     if (b.dead) return;
@@ -807,7 +809,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     b.hp -= k;
     b.known = true;
     b.hit = tick;
-    if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'basehit', b.x, b.z, s(45));
+    if (b.kind === 'command') {
+      say(b.side, 'posthit', b.x, b.z, s(45));
+      if (b.hp * 10 < b.full * 4) say(other(b.side), 'finish', b.x, b.z, s(150));
+    } else if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'basehit', b.x, b.z, s(45));
     if (b.hp <= 0) lose(b);
   };
   /** Harm to a house: when it has had enough it falls on whoever is inside. */
@@ -1024,7 +1029,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     u.seen = u.fired = tick;
     events.push({ t: 'rocket', m: u, at: from, to: [x, y, z] });
     later.push({ at: tick + 1 + idiv(d, 7000), k: 'rocket', m: u, t, x, y, z, hit });
-    if (!isBuilding(t) && !t.foot && t.kind !== 'lorry') say(t.side, 'rocket', t.x, t.z, s(35));
+    if (!isBuilding(t) && !t.foot && t.kind !== 'lorry')
+      say(t.side, `rocket:${t.kind}`, t.x, t.z, s(35));
   };
 
   const gun = (by: Unit | Building, t: Target, a: number, big: boolean, last: boolean) => {
@@ -1131,7 +1137,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (chance(p)) {
         events.push({ t: 'strike', at: [x, y, z], wall: false, big: big ? 5000 : 2000 });
         smash(t, big ? span(75, 150) : t.kind === 'tank' ? 2 : 15);
-        if (t.dead && t.kind === 'tank') say(c.side, 'kill', t.x, t.z, s(45));
+        if (t.dead && t.kind === 'tank')
+          say(c.side, isBuilding(c) ? 'kill:tank' : `kill:${c.kind}`, t.x, t.z, s(45));
       } else events.push({ t: 'blast', at: [x, up(x, z), z], r: big ? 800 : 300 });
       return;
     }
@@ -1301,6 +1308,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       let v = 0;
       dir.x = dir.z = 0;
       const pinned = u.fear > 720;
+      if (pinned) say(u.side, 'pinned', u.x, u.z, s(60));
       const wounded = u.hp < 50;
       const fast = wounded ? idiv(spec.run * 7, 10) : spec.run;
       if (u.going) {
@@ -1388,7 +1396,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         }
       }
       u.target = to;
-      if (to && !isBuilding(to)) u.contact = Math.max(u.contact, tick - s(2));
+      if (to && !isBuilding(to)) {
+        if (u.foot && tick - u.contact > s(20)) say(u.side, 'contact', u.x, u.z, s(75));
+        u.contact = Math.max(u.contact, tick - s(2));
+      }
     }
     if (u.speed > 500 || u.reload > 0) return;
     if (!alive(u.target)) return;
@@ -1966,6 +1977,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     st.supplies += u.load;
     st.fuel += u.fuel;
     tally[u.side].hauled += u.load + u.fuel;
+    events.push({ t: 'unloaded', u });
     if (u.load + u.fuel) events.push({ t: 'say', side: u.side, key: 'brought', x: u.x, z: u.z });
     u.load = u.fuel = 0;
   };
@@ -1987,6 +1999,26 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           say(side, `took:${p.key}`, p.x, p.z, s(15));
         }
     });
+  };
+
+  /** Tells a side when several of the enemy are on its own bank. */
+  const watch = (side: Side) => {
+    const post = buildings.find((b) => b.side === side && b.kind === 'command' && !b.dead);
+    if (!post) return;
+    let n = 0;
+    for (const e of inView[side]) {
+      if (e.dead || e.kind === 'lorry') continue;
+      const steps = Math.max(1, idiv(dist(e.x - post.x, e.z - post.z), 4000));
+      let i = 0;
+      while (i < steps) {
+        const x = post.x + idiv((e.x - post.x) * i, steps);
+        const z = post.z + idiv((e.z - post.z) * i, steps);
+        if (g.water(cellOf(x, z))) break;
+        i++;
+      }
+      if (i < steps) continue;
+      if (++n > 3) return say(side, 'crossing', e.x, e.z, s(240));
+    }
   };
 
   // ---------------------------------------------------------------- buildings
@@ -2128,6 +2160,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       list.push(u);
       events.push({ t: 'raised', u, from: b });
     }
+    say(b.side, `up:${kind}`, b.x, b.z, s(20));
     const r = b.rally;
     if (r) send(list, r.x, r.z, 'go');
     else {
@@ -2439,6 +2472,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (tick % 5 === 0) review();
       if (tick % 20 === 3) muster();
       if (tick % 20 === 7) claim();
+      if (tick % 100 === 11) watch(0);
+      if (tick % 100 === 61) watch(1);
       if (tick % 20 === 11) clearing();
       if (tick % 20 === 15) handy();
       if (tick % 10 === 0) haul();

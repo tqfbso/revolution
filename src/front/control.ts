@@ -1,14 +1,14 @@
 // The mouse and the keys: who is picked, what a click means, and where a building would go.
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
-import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
+import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
 import { type Card, type hud, KEYS } from './hud';
 import { COL, type marksView } from './marks';
 import { type Building, footing, M, mm, type Play, TURN, type Unit } from './play';
-import { answer, BUILDING } from './words';
+import { answer, BUILDING, report, type Said, type Task } from './words';
 
 type Hud = ReturnType<typeof hud>;
 type Marks = ReturnType<typeof marksView>;
@@ -32,7 +32,8 @@ export function control(o: {
   ui: Hud;
   /** where a unit is drawn, in metres */
   drawn(u: Unit): { x: number; y: number; z: number } | null;
-  speak(s: ReturnType<typeof answer>): void;
+  /** `idle`: only said when nobody else has anything to say */
+  speak(s: Said | null, idle?: boolean): void;
   /** the player has done something, for the first steps */
   did(what: string): void;
 }) {
@@ -114,8 +115,10 @@ export function control(o: {
     units = list;
     building = b;
   };
-  const roger = (task: 'attack' | 'support' | 'hold') => {
-    if (units.length) o.speak(answer(task, !units.some((u) => u.foot)));
+  /** One of those chosen answers for all. */
+  const roger = (task: Task) => {
+    const l = units.filter((u) => fights(u) && !u.dead);
+    if (l.length) o.speak(answer(task, l[Math.floor(Math.random() * l.length)]), task === 'pick');
   };
   const ids = () => units.map((u) => u.id);
 
@@ -195,23 +198,24 @@ export function control(o: {
     if (foe) {
       p.give({ k: 'hit', units: ids(), unit: foe.id, building: -1 });
       c = COL.theirs;
-      if (!twice) roger('attack');
+      if (!twice) roger('fight');
     } else if (b && b.side !== me) {
       p.give({ k: 'hit', units: ids(), unit: -1, building: b.id });
       c = COL.theirs;
-      if (!twice) roger('attack');
+      if (!twice) roger('fight');
     } else if (b && mends(b)) {
       const e = units.filter((u) => u.kind === 'engineer');
       p.give({ k: 'work', units: e.map((u) => u.id), building: b.id });
       c = COL.yes;
+      roger('mend');
     } else if (s?.house && units.some((u) => u.foot)) {
       p.give({ k: 'house', units: ids(), house: s.house.id });
       c = COL.yes;
-      if (!twice) roger('support');
+      if (!twice) roger('house');
       o.did('house');
     } else {
       p.give({ k: 'go', units: ids(), x: mm(x), z: mm(z), rush: twice });
-      if (!twice) roger(Math.random() < 0.6 ? 'attack' : 'support');
+      roger(twice ? 'run' : 'go');
       o.did('go');
     }
     flashes.push({ x, z, until: t + 700, c });
@@ -292,6 +296,15 @@ export function control(o: {
       const all = l.every((u) => units.includes(u));
       pick(all ? units.filter((u) => !l.includes(u)) : [...new Set([...units, ...l])]);
     };
+    const before = units.length;
+    choose(e, d, add);
+    if (units.length && (units.length !== before || !d.add)) roger('pick');
+  });
+  const choose = (
+    e: PointerEvent,
+    d: { x: number; y: number; add: boolean },
+    add: (l: Unit[]) => void,
+  ) => {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 7) {
       const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b);
       const [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b);
@@ -325,7 +338,7 @@ export function control(o: {
     }
     if (s?.building?.side === me) return pick([], s.building);
     if (!d.add) pick([]);
-  });
+  };
   const inSight = (want: (u: Unit) => boolean) =>
     w.live.filter((u) => {
       if (u.side !== me || u.dead || u.gone || !fights(u) || !want(u)) return false;
@@ -350,7 +363,8 @@ export function control(o: {
       building && l.includes(building)
         ? building
         : l.sort((a, q) => a.queue.length - q.queue.length || a.id - q.id)[0];
-    if (b) {
+    if (b && !w.afford(me, UNITS[c.kind])) o.speak(report('short'), true);
+    else if (b) {
       p.give({ k: 'train', building: b.id, kind: c.kind });
       o.did(`train:${c.kind}`);
     }
@@ -366,7 +380,6 @@ export function control(o: {
   };
   ui.onStop = () => {
     p.give({ k: 'stop', units: ids() });
-    roger('hold');
   };
   let called = { t: -1e9, n: -1 };
   addEventListener('keydown', (e) => {

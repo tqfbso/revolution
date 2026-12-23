@@ -1,8 +1,8 @@
-// What things are called and what the radio says. Lines with a recording are spoken in the voices of
-// the Brodna battle; the others are only written.
-import { line, SPOKEN } from '../command/radio';
-import type { Who } from '../command/play';
+// What things are called and what the radio says: recordings of this game's own (lines.ts) and those
+// of the Brodna battle that fit.
+import { SPOKEN } from '../command/radio';
 import type { BuildingKind, UnitKind } from '../sim/front/kinds';
+import { LINES } from './lines';
 
 export const PLACE: Record<string, string> = {
   south: 'the south bank',
@@ -51,71 +51,62 @@ export const FIRES = {
   eyes: ['Drone', 'Shows you everything around a spot for half a minute.'],
 } as const;
 
-const pick = <T>(l: readonly T[]): T => l[Math.floor(Math.random() * l.length)];
-const recorded = (what: string, who: readonly Who[]) =>
-  who.filter((k) => SPOKEN[`${k}:${what}`]).map((k) => `${k}:${what}`);
-
 export interface Said {
   key: string;
   text: string;
+  /** one voice, a little higher or lower for each soldier */
+  rate?: number;
 }
-let before = '';
-/** One of several recordings of the same news, and not the one heard last. */
+const TEXT: Record<string, string> = { ...SPOKEN, ...LINES };
+/** The last time each line was heard, counted in lines: the one unheard for longest comes next. */
+const heard = new Map<string, number>();
+let count = 0;
 function one(keys: string[], text = ''): Said | null {
-  const rest = keys.filter((k) => k !== before);
-  const key = pick(rest.length ? rest : keys);
-  if (!key) return text ? { key: '', text } : null;
-  before = key;
-  const [who, ...what] = key.split(':');
-  return { key, text: line(who as Who, what.join(':')) };
+  const l = keys.filter((k) => TEXT[k]);
+  if (!l.length) return text ? { key: '', text } : null;
+  const ago = (k: string) => (heard.get(k) ?? -9) + Math.random() * 1.5;
+  const key = l.map((k) => [ago(k), k] as const).sort((a, b) => a[0] - b[0])[0][1];
+  heard.set(key, ++count);
+  return { key, text: TEXT[key] };
 }
-const FOOT: Who[] = ['A', 'B', 'D', 'E'];
-const WHEELS: Who[] = ['C', 'F'];
+const both = (k: string) => [k, `${k}:1`, `${k}:2`, `${k}:3`];
 
-export const answer = (task: 'attack' | 'support' | 'hold', wheels: boolean) =>
-  one(recorded(`roger:${task}`, wheels ? WHEELS : FOOT));
+export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
+/** What the soldier or crew at the head of those chosen says to an order. */
+export function answer(task: Task, u: { id: number; kind: UnitKind; foot: boolean }): Said | null {
+  const who = u.kind === 'engineer' ? 'eng' : u.foot ? ['one', 'two', 'three'][u.id % 3] : u.kind;
+  const s = one(both(`${who}:${task}`)) ?? (task === 'pick' ? null : one(both(`${who}:go`)));
+  return s && { ...s, rate: 0.95 + ((u.id * 7) % 11) * 0.01 };
+}
 
+const SOLDIERS = ['one', 'two', 'three'];
 /** Turns what the rules say into words, or null if it is not worth the net. */
 export function report(key: string): Said | null {
   const [what, of] = key.split(':');
-  if (what === 'took' || what === 'gone') {
-    const k = `H:${key}`;
-    if (SPOKEN[k]) return { key: k, text: SPOKEN[k] };
-    return {
-      key: '',
-      text:
-        what === 'took'
-          ? `Brigade. We have ${PLACE[of]}.`
-          : `Brigade. They have taken ${PLACE[of]}.`,
-    };
-  }
-  if (what === 'built') {
-    if (of === 'sandbags' || of === 'wire') return null;
-    return { key: '', text: `Engineers. ${BUILDING[of as BuildingKind][0]} ready.` };
-  }
   switch (what) {
+    case 'took':
+      return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
+    case 'gone':
+      return one([`H:${key}`, `hq:${key}`], `They have taken ${PLACE[of]}.`);
+    case 'built':
+      if (of === 'sandbags' || of === 'wire') return null;
+      return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
     case 'convoyhit':
-      return one(['H:convoyhit']);
-    case 'hit':
-      return one(recorded('hit', ['D', 'F']));
-    case 'lost':
-      return one(recorded('lost', ['A', 'B', 'C', 'D', 'F']));
-    case 'rocket':
-      return one(recorded('rocket', ['A', 'B', 'C']));
-    case 'kill':
-      return one(['C:kill']);
+      return one(['H:convoyhit', ...both('hq:convoyhit')]);
     case 'shot':
-      return one(['M:shot']);
     case 'smokeshot':
-      return one(['M:smokeshot']);
-    case 'basehit':
-      return { key: '', text: 'Brigade. Our base is under fire.' };
-    case 'baselost':
-      return { key: '', text: 'Brigade. We have lost a building.' };
-    case 'won':
-      return { key: '', text: 'Brigade. Their command post is gone. The town is ours.' };
-    case 'lostwar':
-      return one(['H:lost']);
+      return one([`M:${what}`]);
+    case 'hit':
+    case 'kill':
+    case 'lost':
+      return one(both(`${of}:${what}`));
+    case 'rocket':
+      return one(of === 'tank' ? ['C:rocket', 'ifv:rocket'] : ['ifv:rocket', 'B:rocket']);
+    case 'contact':
+    case 'pinned':
+    case 'down':
+      return one(SOLDIERS.flatMap((w) => both(`${w}:${what}`)));
+    default:
+      return one(both(`hq:${key}`));
   }
-  return null;
 }
