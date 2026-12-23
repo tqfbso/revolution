@@ -13,6 +13,10 @@ export type Card =
   | { t: 'fire'; kind: FireKind };
 export type Level = 'easy' | 'normal' | 'hard';
 
+/** where fuel is found, by the names on the map */
+const names = PLACES.filter((o) => o.fuel).map((o) => PLACE[o.key]);
+const FUEL = `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
+
 const LEVELS: Record<Level, [string, string]> = {
   easy: ['Easy', 'Weaker enemy, later attacks'],
   normal: ['Normal', 'An even fight'],
@@ -194,7 +198,8 @@ export function hud(icon: (kind: string) => string | null) {
     if (!l.length) return '';
     const s = Math.max(5, Math.ceil(wait / 5) * 5);
     const time = s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} min`;
-    return `You need ${l.join(' and ')}.${wait < 1e8 ? ` About ${time} at this rate.` : ''}`;
+    const from = cost.fuel > st.fuel ? ` ${FUEL}` : '';
+    return `You need ${l.join(' and ')}.${wait < 1e8 ? ` About ${time} at this rate.` : ''}${from}`;
   };
   /**
    * Why a card can not be used now: what is missing first, or that there is too little in store.
@@ -257,7 +262,7 @@ export function hud(icon: (kind: string) => string | null) {
       .map(([a, b]) => `<tr><td>${a}</td><td>+${b}</td></tr>`)
       .join(
         '',
-      )}</table><p>Capture more places to earn more. Lorries collect it by themselves, so keep their road safe. A supply depot near your places shortens the trip.</p><p>Fuel is for vehicles, mortars and drones.</p>`;
+      )}</table><p>Each place you hold gets its own lorry, free. It collects by itself, and a lost one is replaced. Capture more places for more lorries, and build a supply depot near them for shorter trips.</p><p>${FUEL}</p>`;
     tip.style.display = 'block';
     tip.style.left = '12px';
     tip.style.top = `${top.getBoundingClientRect().bottom + 6}px`;
