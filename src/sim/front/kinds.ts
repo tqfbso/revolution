@@ -5,14 +5,7 @@ import { BARN_, CHURCH_, CIVIC_, FLATS_, GARAGES_, HALL_, HOUSE_, TOWNHOUSE_ } f
 const s = (seconds: number) => seconds * 20;
 
 export type UnitKind =
-  | 'rifle'
-  | 'gunner'
-  | 'rocket'
-  | 'pilot'
-  | 'engineer'
-  | 'ifv'
-  | 'tank'
-  | 'lorry';
+  'rifle' | 'gunner' | 'rocket' | 'pilot' | 'engineer' | 'ifv' | 'tank' | 'lorry';
 export type BuildingKind =
   | 'command'
   | 'depot'

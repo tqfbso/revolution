@@ -74,11 +74,19 @@ const danger = (p: Play) =>
   !up(p, 'gunpit') &&
   !p.war.live.some((u) => u.side === p.me && !u.dead && (u.kind === 'rocket' || u.kind === 'tank'));
 
+/** Drones have hit something of his, and nothing he has brings them down. */
+const hunted = (p: Play) =>
+  p.war.struck[p.me] > 0 &&
+  !up(p, 'jammer', true) &&
+  !p.war.live.some((u) => u.side === p.me && !u.dead && u.kind === 'ifv');
+
 export function steps(show: (text: string, card?: Card) => void) {
   const did = new Set<string>();
   let i = 0;
   let quiet = false;
   let wait = 0;
+  /** for how long he has been told about drones, in seconds */
+  let told = 0;
   return {
     did: (what: string) => void did.add(what),
     quiet() {
@@ -93,6 +101,14 @@ export function steps(show: (text: string, card?: Card) => void) {
         show(
           "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses, an anti-tank gun or a tank of your own.",
           { t: 'train', kind: 'rocket' },
+        );
+        return;
+      }
+      if (told < 40 && hunted(p)) {
+        told += dt;
+        show(
+          'Enemy drones are hunting your vehicles and guns. A jammer drops every drone that comes near it, and carriers shoot them down.',
+          { t: 'build', kind: 'jammer' },
         );
         return;
       }

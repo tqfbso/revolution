@@ -23,7 +23,7 @@ import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
-import { EYES, type Side, TAKE } from '../sim/front/war';
+import { type Dart, EYES, type Side, TAKE } from '../sim/front/war';
 import {
   friendsBox,
   guestSheet,
@@ -89,6 +89,7 @@ const icons = new Set<string>([
   'rifle',
   'gunner',
   'rocket',
+  'pilot',
   'engineer',
   'ifv',
   'tank',
@@ -441,7 +442,16 @@ async function start() {
         if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
       } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
       else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
-      else if (e.t === 'hole')
+      else if (e.t === 'launch') {
+        const [x, z] = [e.d.x / M, e.d.z / M];
+        fx.skirt(x, z, 0, 1, 1.2, 0.25, 2);
+      } else if (e.t === 'flak') gun(e.c, m3(e.at), m3(e.to), false);
+      else if (e.t === 'downed') {
+        const [x, y, z] = m3(e.at);
+        drones.drop(e.d, x, y, z);
+        fire.strike([x, y, z], false, 1.6);
+        snd.play('impact', x, y, z, 0.5);
+      } else if (e.t === 'hole')
         hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
       else if (e.t === 'blast') {
         const [x, y, z] = m3(e.at);
@@ -511,8 +521,8 @@ async function start() {
     told.speed = u.speed / M;
     told.down = u.dead > 0;
     told.onBack = u.onBack;
-    told.tube = u.tube > 0;
-    told.low = u.low;
+    told.tube = u.tube > 0 && u.kind === 'rocket';
+    told.low = u.low || (u.tube > 0 && u.kind === 'pilot');
     told.reload = u.reload > 0;
     told.shot = p.since(u.fired) < 0.35;
     told.fight = p.since(u.contact) < 12;
@@ -527,6 +537,8 @@ async function start() {
   const kit = (u: Unit): number => {
     let k = u.kind === 'gunner' ? 1 << 2 : 1 << 1;
     if (u.kind === 'engineer') k |= (1 << 4) | (1 << 8);
+    // Pack, radio and goggles: the ground station.
+    if (u.kind === 'pilot') return (1 << 1) | (1 << 4) | (1 << 6) | (1 << 7);
     if (u.kind === 'gunner') k |= 1 << 4;
     if (u.luck % 9 === 0) k |= 1 << 6;
     if (u.luck % 10 < 4) k |= 1 << 7;
@@ -742,6 +754,10 @@ async function start() {
     machines.draw(things, view.camera);
     bases.draw(puts, heaps, pads, view.camera);
     drones.draw(sitting ? [] : w.eyes, w.tick + a, view.camera.position);
+    drones.strikers(sitting ? held : w.darts, w.tick, a, dt, view.camera.position, (x, y, z) => {
+      fx.blast(x, y, z, 0.35);
+      snd.boom(x, y, z, 0.3);
+    });
     green.step(view.camera);
 
     if (!plain) {
@@ -759,8 +775,12 @@ async function start() {
       });
       // What our drones see from where they are.
       for (const d of drones.up)
-        if (d.side === p.me) marks.round(d.x, d.z, EYES.wide / M, COL.pick, 0.5, 6);
+        if (d.side === p.me && !d.strikes) marks.round(d.x, d.z, EYES.wide / M, COL.pick, 0.5, 6);
       const wide = Math.max(1.5, view.dist * 0.016);
+      // Small and fast: a mark over each one that strikes, in the colour of its side.
+      for (const d of drones.up)
+        if (d.strikes)
+          marks.bar(d.x, d.y + 1.2, d.z, wide * 0.8, 1, d.side === p.me ? COL.ours : COL.theirs);
       const chosenOnes = hand?.units ?? [];
       for (const u of chosenOnes) {
         const o = drawn(u);
@@ -805,8 +825,13 @@ async function start() {
   };
   /** For the pictures on the cards: one thing alone. */
   let sitting: (() => void) | null = null;
+  let held: Dart[] = [];
   const portrait = async (kind: string, x: number, z: number, yaw: number) => {
     const y = town.height(x, z);
+    // A pilot has one of his drones up beside him.
+    const m = p.war.live[0];
+    const near = { id: 0, side: 0 as Side, m, t: m, x: mm(x + 0.75), z: mm(z + 0.2), y: 1950 };
+    held = kind === 'pilot' ? [{ ...near, from: 0, done: false }] : [];
     const of = (k: string) => p.war.live.find((u) => u.kind === k && !u.side);
     sitting = () => {
       if (kind in BUILDINGS)
@@ -833,6 +858,7 @@ async function start() {
             rifle: ['aim', (1 << 1) | (1 << 8)],
             gunner: ['aimk', (1 << 2) | (1 << 4)],
             rocket: ['tube', (1 << 3) | (1 << 8)],
+            pilot: ['idle', (1 << 1) | (1 << 4) | (1 << 6) | (1 << 7)],
             engineer: ['idle', (1 << 1) | (1 << 4) | (1 << 8)],
           } as Record<string, [Figure['pose'], number]>
         )[kind];
@@ -1119,7 +1145,7 @@ async function start() {
     snd.fire(hot);
     snd.work(sites());
     snd.drone(
-      drones.up.reduce<{ x: number; z: number } | null>(
+      drones.up.reduce<{ x: number; z: number; strikes: boolean } | null>(
         (b, d) =>
           !b ||
           Math.hypot(d.x - view.look.x, d.z - view.look.z) <

@@ -34,7 +34,8 @@ export interface Sound {
   /** the nearest place where something is being built, or null */
   work(at: { x: number; z: number } | null): void;
   /** the nearest drone in the air, or null */
-  drone(at: { x: number; z: number } | null): void;
+  /** `strikes`: a small fast one, higher and louder */
+  drone(at: { x: number; z: number; strikes?: boolean } | null): void;
   /** a message on the net; answers how long it lasts. `rate` makes one voice into several */
   radio(key: string, text: string, rate?: number): number;
   step(
@@ -73,7 +74,8 @@ export function sound(more?: More): Sound {
   let burn: GainNode;
   let mill: GainNode;
   let hum: GainNode;
-  let flying: { x: number; z: number } | null = null;
+  const rotors: [OscillatorNode, number][] = [];
+  let flying: { x: number; z: number; strikes?: boolean } | null = null;
   let site: { x: number; z: number } | null = null;
   let flames: { x: number; z: number } | null = null;
 
@@ -219,6 +221,7 @@ export function sound(more?: More): Sound {
         o.frequency.value = f;
         o.connect(soft);
         o.start();
+        rotors.push([o, f]);
       }
       soft.connect(hum).connect(mix.master);
     }
@@ -367,8 +370,12 @@ export function sound(more?: More): Sound {
         ? 0.6 / (1 + (Math.hypot(site.x - ear.x, ear.y, site.z - ear.z) / 34) ** 1.6)
         : 0;
       const buzz = flying
-        ? 0.05 / (1 + (Math.hypot(flying.x - ear.x, ear.y - 28, flying.z - ear.z) / 40) ** 1.6)
+        ? (flying.strikes ? 0.11 : 0.05) /
+          (1 + (Math.hypot(flying.x - ear.x, ear.y - 28, flying.z - ear.z) / 40) ** 1.6)
         : 0;
+      for (const [o, f] of rotors)
+        o.frequency.value +=
+          (f * (flying?.strikes ? 2.4 : 1) - o.frequency.value) * Math.min(1, dt * 5);
       hum.gain.value += (buzz - hum.gain.value) * Math.min(1, dt * 3);
       mill.gain.value += (toil - mill.gain.value) * Math.min(1, dt * 2);
       const near = cars

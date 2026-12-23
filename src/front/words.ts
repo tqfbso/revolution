@@ -1,7 +1,8 @@
 // What things are called and what the radio says: recordings of this game's own (lines.ts) and those
 // of the Brodna battle that fit.
 import { SPOKEN } from '../command/radio';
-import type { BuildingKind, UnitKind } from '../sim/front/kinds';
+import { type BuildingKind, type UnitKind, UNITS } from '../sim/front/kinds';
+import { DART } from '../sim/front/war';
 import { LINES } from './lines';
 
 export const PLACE: Record<string, string> = {
@@ -38,7 +39,10 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'Mortar pit',
     'Unlocks mortar strikes and smoke screens. With more pits, you can fire more often.',
   ],
-  drones: ['Drone post', 'Unlocks the recon drone, so you can look before you attack.'],
+  drones: [
+    'Drone post',
+    'Unlocks the recon drone, so you can look before you attack, and drone pilots at the barracks.',
+  ],
   bunker: [
     'Bunker',
     "A machine gun behind thick walls. Stops infantry. Can't hurt tanks. While it stands in a place you hold, the enemy can't capture it.",
@@ -46,6 +50,10 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
   gunpit: [
     'Anti-tank gun',
     'Hits tanks and carriers from long range. Like a bunker, it keeps a place yours while it stands.',
+  ],
+  jammer: [
+    'Jammer',
+    `Enemy drones that come within ${DART.jam / 1000} m lose their signal and fall. Put one by your base and one by your tanks.`,
   ],
   sandbags: ['Sandbags', 'Cover for your soldiers. Drag to build a line.'],
   wire: ['Barbed wire', 'Slows all infantry to a crawl, yours too. Drag to build a line.'],
@@ -67,11 +75,18 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
     'Rocket team',
     'Three soldiers who destroy tanks and carriers. Their range is short, so hide them in houses.',
   ],
+  pilot: [
+    'Drone pilots',
+    `Two soldiers who fly attack drones into tanks, carriers and guns up to ${UNITS.pilot.reach / 1000} m away. Jammers, carriers and rifle fire bring drones down.`,
+  ],
   engineer: [
     'Engineers',
     'Two builders. They put up your base and repair damaged buildings. More engineers build faster.',
   ],
-  ifv: ['Carrier', 'Fast and armoured. Its cannon tears up infantry but barely scratches a tank.'],
+  ifv: [
+    'Carrier',
+    'Fast and armoured. Its cannon tears up infantry and shoots down drones, but barely scratches a tank.',
+  ],
   tank: [
     'Tank',
     'Your heaviest gun, against armour, buildings and infantry. Send riflemen with it to deal with rocket teams.',
@@ -86,6 +101,7 @@ const COUNTED: Record<UnitKind, [one: string, many: string]> = {
   rifle: ['rifleman', 'riflemen'],
   gunner: ['machine gunner', 'machine gunners'],
   rocket: ['rocket soldier', 'rocket soldiers'],
+  pilot: ['drone pilot', 'drone pilots'],
   engineer: ['engineer', 'engineers'],
   ifv: ['carrier', 'carriers'],
   tank: ['tank', 'tanks'],
@@ -130,7 +146,8 @@ export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
 /** What the soldier or crew at the head of those chosen says to an order. */
 export function answer(task: Task, u: { id: number; kind: UnitKind; foot: boolean }): Said | null {
   const who = u.kind === 'engineer' ? 'eng' : u.foot ? ['one', 'two', 'three'][u.id % 3] : u.kind;
-  const s = one(both(`${who}:${task}`)) ?? (task === 'pick' ? null : one(both(`${who}:go`)));
+  const own = u.kind === 'pilot' ? one(both(`pilot:${task}`)) : null;
+  const s = own ?? one(both(`${who}:${task}`)) ?? (task === 'pick' ? null : one(both(`${who}:go`)));
   return s && { ...s, rate: 0.95 + ((u.id * 7) % 11) * 0.01 };
 }
 
@@ -148,6 +165,8 @@ export function report(key: string): Said | null {
     case 'built':
       if (of === 'sandbags' || of === 'wire') return null;
       return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
+    case 'launch':
+      return one(both('pilot:launch'));
     case 'convoyhit':
       return one(['H:convoyhit', ...both('hq:convoyhit')]);
     case 'shot':

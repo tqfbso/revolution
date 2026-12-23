@@ -150,5 +150,32 @@
       "ifv:rocket": "Rockets, in the houses!"
     },
     "starts": [0, 2.64, 4.72, 6.68, 8.6, 11.52, 13.52, 16.2, 18.04, 19.72]
+  },
+  "voice-brigade-drones": {
+    "lines": {
+      "hq:drone:1": "Drone incoming!",
+      "hq:drone:2": "Enemy drones. Keep the carriers close.",
+      "hq:drone:3": "Drones over our vehicles!",
+      "hq:up:pilot": "Drone pilots ready."
+    },
+    "starts": [0, 3.2, 6.92, 9.92]
+  },
+  "voice-engineers-jammer": {
+    "lines": {
+      "eng:built:jammer": "Jammer is on. Their drones will drop."
+    }
+  },
+  "voice-pilot": {
+    "lines": {
+      "pilot:launch:1": "Drone is up.",
+      "pilot:launch:2": "Flying. I have a picture.",
+      "pilot:launch:3": "There they are. Going in.",
+      "pilot:kill:1": "Straight through the roof.",
+      "pilot:kill:2": "Tank hit. It's burning.",
+      "pilot:pick:1": "Goggles on.",
+      "pilot:pick:2": "Batteries are full.",
+      "pilot:go": "Packing up. Moving."
+    },
+    "starts": [0, 2.16, 6.8, 10.4, 13.28, 16.72, 19.12, 21.76]
   }
 }
