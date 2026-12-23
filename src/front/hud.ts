@@ -19,8 +19,8 @@ const FUEL = `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names
 
 const LEVELS: Record<Level, [string, string]> = {
   easy: ['Easy', 'Weaker enemy, later attacks'],
-  normal: ['Normal', 'An even fight'],
-  hard: ['Hard', 'Stronger enemy, earlier attacks'],
+  normal: ['Normal', 'Slightly weaker enemy'],
+  hard: ['Hard', 'Equal enemy, early attacks'],
 };
 
 export const RAISE: UnitKind[] = ['rifle', 'gunner', 'rocket', 'engineer', 'ifv', 'tank'];
@@ -197,9 +197,9 @@ export function hud(icon: (kind: string) => string | null) {
     }
     if (!l.length) return '';
     const s = Math.max(5, Math.ceil(wait / 5) * 5);
-    const time = s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} min`;
+    const time = s < 60 ? `${s} seconds` : s > 60 ? `${Math.ceil(s / 60)} minutes` : 'a minute';
     const from = cost.fuel > st.fuel ? ` ${FUEL}` : '';
-    return `You need ${l.join(' and ')}.${wait < 1e8 ? ` About ${time} at this rate.` : ''}${from}`;
+    return `You need ${l.join(' and ')}.${wait < 1e8 ? ` You will have it in about ${time}.` : ''}${from}`;
   };
   /**
    * Why a card can not be used now: what is missing first, or that there is too little in store.
@@ -262,7 +262,7 @@ export function hud(icon: (kind: string) => string | null) {
       .map(([a, b]) => `<tr><td>${a}</td><td>+${b}</td></tr>`)
       .join(
         '',
-      )}</table><p>Each place you hold gets its own lorry, free. It collects by itself, and a lost one is replaced. Capture more places for more lorries, and build a supply depot near them for shorter trips.</p><p>${FUEL}</p>`;
+      )}</table><p>Every place you hold gets a free lorry, which brings its supplies in by itself. If a lorry is lost, another replaces it. To earn more, capture more places. To shorten the trips, build a supply depot near them.</p><p>${FUEL}</p>`;
     tip.style.display = 'block';
     tip.style.left = '12px';
     tip.style.top = `${top.getBoundingClientRect().bottom + 6}px`;
