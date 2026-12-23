@@ -155,6 +155,9 @@ export interface Light {
   /** 0 the scene, 1 faded to the paper of the map */
   veil: { value: number };
   render(): void;
+  /** The graphics card still has two pictures to finish: skip this turn. Safari can show an empty
+   * canvas when they pile up, as they do while zooming before the picture size has settled. */
+  behind(now: number): boolean;
   /** Draws outside the page's own loop, where a pass would otherwise draw only once, and waits
    * for the graphics card. Gives the milliseconds it took. */
   timed(): Promise<number>;
@@ -215,6 +218,12 @@ export function light(
   sun.shadow.autoUpdate = false;
   let turn = 0;
 
+  const queue = (
+    renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }
+  ).device?.queue;
+  let unfinished = 0;
+  let sent = 0;
+
   const fwd = new THREE.Vector3();
   const self: Light = {
     sun,
@@ -230,16 +239,21 @@ export function light(
       dome.position.copy(camera.position);
       if (self.shadowsEvery && turn++ % self.shadowsEvery === 0) sun.shadow.needsUpdate = true;
       pipeline.render();
+      if (!queue) return;
+      unfinished++;
+      sent = performance.now();
+      const over = () => void unfinished--;
+      queue.onSubmittedWorkDone().then(over, over);
     },
+    // Never wait longer than a second, should the card forget to answer.
+    behind: (now) => unfinished >= 2 && now - sent < 1000,
     async timed() {
       (
         renderer as unknown as { _nodes: { nodeFrame: { update(): void } } }
       )._nodes.nodeFrame.update();
       const t = performance.now();
       self.render();
-      await (
-        renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }
-      ).device?.queue.onSubmittedWorkDone();
+      await queue?.onSubmittedWorkDone();
       return performance.now() - t;
     },
   };
