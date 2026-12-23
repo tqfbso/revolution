@@ -62,6 +62,15 @@ The numbers are in `src/sim/front/kinds.ts`.
 
 Whoever has no command post left has lost.
 
+## Words on screen
+
+- Say what a thing does, what it beats and what beats it, in plain words a new player knows. Numbers
+  come from the rules, never typed into a sentence.
+- One word for one thing: a **place** is captured and held, **units** are trained, buildings are
+  built, repaired and demolished, a card **requires** a building, **armour** is tanks and carriers.
+- Names match what the recorded voices call them (`src/front/lines.ts`).
+- No em dashes.
+
 ## Co-op
 
 Two to four people share one side: one base, one store, everybody may order anything. Orders are

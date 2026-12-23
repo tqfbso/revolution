@@ -14,47 +14,47 @@ const up = (p: Play, kind: string, begun = false) =>
 
 const STEPS: Step[] = [
   {
-    text: 'Move the view with W A S D and zoom with the wheel or two fingers.',
+    text: 'Look around: move with W A S D, zoom with the mouse wheel or two fingers.',
     done: (_, did) => did.has('moved'),
   },
   {
-    text: 'Build a barracks. Choose the card, then click near your command post, or on a house that lights up for half the price.',
+    text: 'Build a barracks. Pick its card, then click near your command post. In a highlighted house it costs half.',
     card: { t: 'build', kind: 'barracks' },
     done: (p) => up(p, 'barracks', true),
   },
   {
-    text: 'Your engineers are on their way. Meanwhile drag a box around your riflemen and right-click on the south bank, the ring to the north-east.',
+    text: 'Your engineers are on it. Now drag a box around your riflemen and right-click the south bank, the ring north-east of your base.',
     done: (p, did) => did.has('go') || ours(p) > 0,
   },
   {
-    text: 'Hold a place and lorries bring its supplies home. Take the south bank.',
+    text: 'Capture the south bank: get two soldiers there and clear out any enemies. Lorries will then bring its supplies to your base.',
     done: (p) => ours(p) > 0,
   },
   {
-    text: 'Raise more riflemen.',
+    text: 'Train more riflemen.',
     card: { t: 'train', kind: 'rifle' },
     done: (_, did) => did.has('train:rifle'),
   },
   {
-    text: 'Soldiers in houses are hard to hit. Pick some and right-click on a house to send them in.',
+    text: 'Soldiers in houses are harder to hit. Select some and right-click a house to send them in.',
     done: (_, did) => did.has('house'),
   },
   {
-    text: 'Take a second place. Each one earns supplies and lets you lead a bigger army.',
+    text: 'Capture a second place. Every place you hold brings in supplies and raises your army limit.',
     done: (p) => ours(p) > 1,
   },
   {
-    text: 'Their tanks will come. Raise a rocket team, or build an anti-tank gun by the bridge.',
+    text: 'Enemy tanks will come. Train a rocket team, or build an anti-tank gun by the bridge.',
     card: { t: 'train', kind: 'rocket' },
     done: (p, did) => did.has('train:rocket') || up(p, 'gunpit', true) || up(p, 'armour', true),
   },
   {
-    text: 'Build a motor pool, then a carrier. Send vehicles and soldiers with one click and they arrive together.',
+    text: 'Build a motor pool, then a carrier. Vehicles and soldiers sent with one order arrive together.',
     card: { t: 'build', kind: 'motors' },
     done: (p) => up(p, 'motors', true),
   },
   {
-    text: 'Their command post is in the north, over the river. Bring it down to win.',
+    text: 'Now go for the win. Cross the river, find the enemy command post in the north and destroy it.',
     done: (p) => p.war.buildings.some((b) => b.side !== p.me && b.kind === 'command' && b.known),
   },
 ];
