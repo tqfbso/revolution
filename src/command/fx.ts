@@ -6,6 +6,7 @@ import {
   cameraPosition,
   clamp,
   cross,
+  float,
   Fn,
   mix,
   normalize,
@@ -51,6 +52,7 @@ interface Puff {
   /** the ground under it */
   floor: number;
   d: number;
+  gun: boolean;
 }
 interface Streak {
   x: number;
@@ -91,6 +93,55 @@ interface Bit {
   col: number;
   rest: boolean;
 }
+/** A picture of a gun going off that lies along the barrel, or of the dust it beats out of the
+ * ground, which lies flat. */
+interface Shot {
+  flat: boolean;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  size: number;
+  age: number;
+  /** seconds for the pictures to run through */
+  life: number;
+  alpha: number;
+  r: number;
+  g: number;
+  b: number;
+  /** 1 or -1: which way up, so that no two look the same */
+  flip: number;
+  /** the first picture shown: a later one for gas that no longer burns */
+  first: number;
+  floor: number;
+  /** how far from the eye */
+  d: number;
+}
+interface Spark {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  left: number;
+  floor: number;
+}
+/** A rocket on its way, laying its trail. */
+interface Flight {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  speed: number;
+  left: number;
+  gone: number;
+  next: number;
+}
 /** Something that goes on smoking or burning. */
 export interface Source {
   x: number;
@@ -100,7 +151,7 @@ export interface Source {
   left: number;
   every: number;
   wait: number;
-  kind: 'fire' | 'black' | 'grey' | 'screen';
+  kind: 'fire' | 'black' | 'grey' | 'screen' | 'wisp';
   size: number;
 }
 
@@ -108,6 +159,11 @@ const rnd = (a = 1, b?: number) =>
   b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const DUST: [number, number, number] = [0.42, 0.37, 0.3];
 const PLASTER: [number, number, number] = [0.52, 0.47, 0.41];
+/** The most there is at once of what guns make, however many fire. When it is reached the nearest
+ * to the eye are kept. */
+const MOST = { blasts: 36, skirts: 20, flames: 110, sparks: 220, puffs: 240 };
+/** m from the eye within which small arms smoke and stir up dust */
+const FINE = 230;
 /** a light wind from the west */
 export const WIND = { x: 1.1, z: -0.35 };
 
@@ -115,7 +171,7 @@ export type Fx = Awaited<ReturnType<typeof effects>>;
 
 export async function effects(ground: (x: number, z: number) => number) {
   const group = new THREE.Group();
-  const names = ['blast', 'puff', 'fire'];
+  const names = ['blast', 'puff', 'fire', 'muzzle', 'skirt'];
   const pics = await Promise.all(
     names.flatMap((n) => [picture(`${n}_a`, false), picture(`${n}_b`, false)]),
   );
@@ -211,6 +267,137 @@ export async function effects(ground: (x: number, z: number) => number) {
     group.add(c.mesh);
   });
 
+  // ---- a gun's blast along the barrel, and the sheet of dust under it
+  const shotLook = (i: 3 | 4) => (s: THREE.Node<'vec4'>[]) => {
+    const [p, q, c, d] = s;
+    const m = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const see = cameraPosition.sub(p.xyz);
+    const to = normalize(see);
+    const clear = smoothstep(0.7, 2, see.length().div(p.w));
+    const wide = p.w.mul(clear.greaterThan(0.01).select(1, 0));
+    let R: V3;
+    let U: V3;
+    let V: V3;
+    if (i === 4) {
+      R = normalize(vec3(d.x, 0, d.z)) as unknown as V3;
+      V = vec3(0, 1, 0) as unknown as V3;
+      U = cross(V, R).mul(q.x) as unknown as V3;
+    } else {
+      // A barrel that points at the eye still shows a round ball of smoke, never a thin edge.
+      const flat = d.xyz.sub(to.mul(d.xyz.dot(to)));
+      R = normalize(flat) as unknown as V3;
+      V = to as unknown as V3;
+      U = cross(V, R).mul(q.x) as unknown as V3;
+    }
+    const long = i === 3 ? d.xyz.cross(to).length().max(0.8) : float(1);
+    // The muzzle is near the left edge of the picture, the middle of the dust left of its centre.
+    m.positionNode = p.xyz
+      .add(
+        R.mul(
+          positionGeometry.x
+            .add(i === 3 ? 0.33 : 0.06)
+            .mul(wide)
+            .mul(long),
+        ),
+      )
+      .add(U.mul(positionGeometry.y.mul(wide).mul(i === 3 ? 0.78 : 1)))
+      .add(to.mul(i === 3 ? 0.4 : 0));
+    const uv0 = varying(positionGeometry.xy.add(0.5));
+    const f = varying(q.y);
+    const alpha = varying(q.z.mul(clear));
+    const vR = varying(R);
+    const vU = varying(U);
+    const vV = varying(V);
+    const tint = varying(c);
+    const at = (fr: F) =>
+      vec2(fr.mod(8).add(uv0.x), fr.div(8).floor().add(uv0.y.oneMinus())).div(8);
+    const both = (t: THREE.Texture) =>
+      mix(texture(t, at(f.floor())), texture(t, at(f.floor().add(1).min(63))), f.fract());
+    const A = both(pics[i * 2]).toVar();
+    const B = both(pics[i * 2 + 1]).toVar();
+    const by = (axis: V3, a: F, b: F) => {
+      const k = sun.dot(axis);
+      return k
+        .max(0)
+        .mul(k.max(0))
+        .mul(a)
+        .add(k.min(0).mul(k.min(0)).mul(b));
+    };
+    m.fog = false;
+    const haze = airAt(p.xyz);
+    m.colorNode = Fn(() => {
+      const lit = by(vR, A.x, A.y)
+        .add(by(vU, A.z, B.x))
+        .add(by(vV, B.y, i === 3 ? B.y.mul(0.8) : B.z));
+      const sky = i === 3 ? A.z.mul(0.6).add(B.y.mul(0.28)).add(0.12) : B.y.mul(0.8).add(0.12);
+      const col = tint.rgb.mul(
+        vec3(1.0, 0.89, 0.74)
+          .mul(lit)
+          .add(vec3(0.5, 0.56, 0.63).mul(sky)),
+      );
+      const own = mix(col, haze.rgb, haze.a);
+      if (i === 4) return own;
+      const h = B.z;
+      // The gas is brightest where it is thickest, and the smoke round it keeps its folds.
+      const k = h.mul(A.w).mul(B.y.mul(0.5).add(0.5));
+      const hot = vec3(k.mul(2.7), k.pow(1.6).mul(1.2), k.pow(4).mul(0.6));
+      // Gas going out turns to brown soot. Red over pale smoke would come out pink.
+      const soot = own.mul(mix(vec3(1, 1, 1), vec3(0.62, 0.5, 0.4), smoothstep(0, 0.25, h)));
+      return mix(soot, hot, smoothstep(0.12, 0.55, h));
+    })();
+    const low = smoothstep(
+      0,
+      1,
+      positionWorld.y.sub(varying(q.w)).div(varying(p.w).mul(0.13)).add(0.12),
+    );
+    m.opacityNode = clamp(A.w.mul(alpha).mul(i === 3 ? low : 1), 0, 1);
+    return m;
+  };
+  const blastCrowd = new Crowd(quad, shotLook(3), MOST.blasts, 4);
+  const skirtCrowd = new Crowd(quad, shotLook(4), MOST.skirts, 4);
+  skirtCrowd.mesh.renderOrder = 9;
+  blastCrowd.mesh.renderOrder = 13;
+  group.add(skirtCrowd.mesh, blastCrowd.mesh);
+
+  // ---- the flame of anything smaller: one of the burning pictures of the big gun
+  const flameMat = (s: THREE.Node<'vec4'>[]) => {
+    const [p, d] = s;
+    const m = new THREE.MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const see = cameraPosition.sub(p.xyz);
+    const far = see.length();
+    const to = normalize(see);
+    const size = p.w.max(far.mul(0.0024));
+    const flat = d.xyz.sub(to.mul(d.xyz.dot(to)));
+    const long = flat.length().max(0.5);
+    const R = normalize(flat);
+    const odd = d.w.fract().greaterThan(0.5).select(1, -1);
+    m.positionNode = p.xyz
+      .add(R.mul(positionGeometry.x.add(0.42).mul(size).mul(2.1).mul(long)))
+      .add(cross(to, R).mul(positionGeometry.y.mul(size).mul(odd)))
+      .add(to.mul(0.12));
+    // the part of the picture the flame fills
+    const cut = varying(vec2(positionGeometry.x.mul(0.34).add(0.23), positionGeometry.y.mul(0.36)));
+    const fr = varying(d.w.floor()).add(0.5).floor();
+    const at = vec2(fr.mod(8).add(cut.x), fr.div(8).floor().add(cut.y.oneMinus()).sub(0.5));
+    const h = texture(pics[7], at.div(8)).z.mul(texture(pics[6], at.div(8)).w);
+    m.colorNode = vec3(1.8, h.mul(0.85).add(0.28), h.pow(3).mul(0.5).add(0.06));
+    m.opacityNode = smoothstep(0.12, 0.85, h);
+    m.fog = false;
+    return m;
+  };
+  const flameCrowd = new Crowd(quad, flameMat, MOST.flames, 2);
+  flameCrowd.mesh.renderOrder = 22;
+  group.add(flameCrowd.mesh);
+
   // ---- tracers and rockets: thin streaks turned to face the eye
   const streakMat = (s: THREE.Node<'vec4'>[]) => {
     const [p, d] = s;
@@ -232,11 +419,11 @@ export async function effects(ground: (x: number, z: number) => number) {
     m.fog = false;
     return m;
   };
-  const streakCrowd = new Crowd(quad, streakMat, 160, 2);
+  const streakCrowd = new Crowd(quad, streakMat, 480, 2);
   streakCrowd.mesh.renderOrder = 20;
   group.add(streakCrowd.mesh);
 
-  // ---- muzzle flashes: a tongue along the barrel and a ragged ball
+  // ---- the flash of a shell going off: a ragged ball
   const flashMat = (s: THREE.Node<'vec4'>[]) => {
     const [p, d] = s;
     const m = new THREE.MeshBasicNodeMaterial({
@@ -304,6 +491,60 @@ export async function effects(ground: (x: number, z: number) => number) {
   const flashes: Flash[] = [];
   const bits: Bit[] = [];
   const sources: Source[] = [];
+  const shots: Shot[] = [];
+  const flames: (Flash & { d: number })[] = [];
+  const sparks: Spark[] = [];
+  const flights: Flight[] = [];
+  /** puffs still in the air that came from guns */
+  let guns = 0;
+
+  const eye = new THREE.Vector3();
+  const view = new THREE.Frustum();
+  const ball = new THREE.Sphere();
+  const farFrom = (x: number, y: number, z: number) => Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+  const onScreen = (x: number, y: number, z: number, r: number) => {
+    ball.center.set(x, y, z);
+    ball.radius = r;
+    return view.intersectsSphere(ball);
+  };
+  /** Room for one more, if need be in place of the farthest. */
+  const admit = <T extends { d: number }>(
+    list: T[],
+    o: T,
+    most: number,
+    same: (q: T) => boolean,
+  ) => {
+    let n = 0;
+    let worst = -1;
+    list.forEach((q, i) => {
+      if (!same(q)) return;
+      n++;
+      if (worst < 0 || q.d > list[worst].d) worst = i;
+    });
+    if (n < most) list.push(o);
+    else if (list[worst].d > o.d) list[worst] = o;
+  };
+  const shoot = (o: Omit<Shot, 'age' | 'flip' | 'floor' | 'd'>) => {
+    if (!onScreen(o.x, o.y, o.z, o.size)) return;
+    admit(
+      shots,
+      {
+        ...o,
+        age: 0,
+        flip: Math.random() < 0.5 ? 1 : -1,
+        floor: ground(o.x, o.z),
+        d: farFrom(o.x, o.y, o.z),
+      },
+      o.flat ? MOST.skirts : MOST.blasts,
+      (q) => q.flat === o.flat,
+    );
+  };
+  /** Smoke or dust of small arms: the more of it hangs in the air, the nearer it has to be. */
+  const wisp = (o: Partial<Puff> & { x: number; y: number; z: number }, reach = FINE) => {
+    const d = farFrom(o.x, o.y, o.z);
+    if (d > reach * (1 - guns / MOST.puffs) || !onScreen(o.x, o.y, o.z, 6)) return;
+    puff({ ...o, gun: true });
+  };
 
   const puff = (o: Partial<Puff> & { x: number; y: number; z: number }) => {
     if (puffs.length > 1000) return;
@@ -327,8 +568,10 @@ export async function effects(ground: (x: number, z: number) => number) {
       heat: 0,
       floor: ground(o.x, o.z),
       d: 0,
+      gun: false,
       ...o,
     });
+    if (o.gun) guns++;
   };
   const bit = (
     x: number,
@@ -519,63 +762,101 @@ export async function effects(ground: (x: number, z: number) => number) {
         speed,
         left: l,
         gone: 0,
-        len: heavy ? 7 : 5,
+        len: heavy ? 13 : 5,
         wide: heavy ? 0.12 : 0.045,
         tint: 0,
       });
     },
-    muzzle(x: number, y: number, z: number, dx: number, dy: number, dz: number, size: number) {
-      flashes.push({
+    /** The flame at a muzzle for a moment; `size` is its width in metres. */
+    flame(x: number, y: number, z: number, dx: number, dy: number, dz: number, size: number) {
+      if (!onScreen(x, y, z, size * 2)) return;
+      const life = size > 0.9 ? 0.07 : 0.045;
+      const d = farFrom(x, y, z);
+      // Which of the burning pictures, and which way up.
+      const round = 5 + Math.floor(rnd(9)) + rnd(0.02, 0.98);
+      admit(flames, { x, y, z, dx, dy, dz, size, age: 0, life, round, d }, MOST.flames, () => true);
+    },
+    /** Burning gas and smoke along a barrel; `size` is the width of the whole picture, of which
+     * the smoke fills three quarters. */
+    jet(
+      x: number,
+      y: number,
+      z: number,
+      dx: number,
+      dy: number,
+      dz: number,
+      size: number,
+      life: number,
+      alpha: number,
+      first = 4,
+    ) {
+      const [r, g, b] = [0.4, 0.39, 0.375];
+      shoot({ flat: false, x, y, z, dx, dy, dz, size, life, alpha, first, r, g, b });
+    },
+    /** Dust beaten out of the ground under a muzzle. */
+    skirt(x: number, z: number, dx: number, dz: number, size: number, alpha: number, life = 4.2) {
+      const [r, g, b] = DUST;
+      const y = ground(x, z) + 0.35 + size * 0.015;
+      shoot({ flat: true, x, y, z, dx, dy: 0, dz, size, life, alpha, first: 2, r, g, b });
+    },
+    wisp,
+    /** A shot striking armour: splinters of hot metal, and paint and dirt knocked off. */
+    clang(x: number, y: number, z: number, big: number) {
+      if (!onScreen(x, y, z, 12)) return;
+      const n = Math.round(4 + big * 3);
+      const floor = ground(x, z);
+      for (let i = 0; i < n && sparks.length < MOST.sparks; i++) {
+        const a = rnd(6.283);
+        const v = rnd(5, 11) * (0.7 + big * 0.16);
+        const up = rnd(-0.1, 0.9);
+        sparks.push({
+          x,
+          y,
+          z,
+          vx: Math.cos(a) * v,
+          vy: up * v,
+          vz: Math.sin(a) * v,
+          left: rnd(0.18, 0.5),
+          floor,
+        });
+      }
+      const flash = { dx: 0, dy: 1, dz: 0, size: 0.28 * big, age: 0, life: 0.07, round: rnd(1) };
+      flashes.push({ x, y, z, ...flash });
+      for (let i = 0; i < Math.ceil(big * 0.8); i++)
+        wisp(
+          {
+            x: x + rnd(-0.4, 0.4),
+            y: y + rnd(-0.2, 0.4),
+            z: z + rnd(-0.4, 0.4),
+            vx: rnd(-2, 2),
+            vy: rnd(0.3, 1.6),
+            vz: rnd(-2, 2),
+            size: 0.3 * big,
+            grow: 0.32 * big,
+            life: rnd(1, 2.4),
+            alpha: 0.4,
+            r: 0.24,
+            g: 0.225,
+            b: 0.205,
+          },
+          FINE * 2,
+        );
+    },
+    /** A rocket that burns its way to where it is going. */
+    fly(x: number, y: number, z: number, tx: number, ty: number, tz: number, speed: number) {
+      const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
+      flights.push({
         x,
         y,
         z,
-        dx,
-        dy,
-        dz,
-        size,
-        age: 0,
-        life: size > 1 ? 0.075 : 0.045,
-        round: rnd(1),
+        dx: (tx - x) / l,
+        dy: (ty - y) / l,
+        dz: (tz - z) / l,
+        speed,
+        left: l,
+        gone: 0,
+        next: 7,
       });
-      if (size > 0.8) {
-        const n = size > 2 ? 9 : 2;
-        for (let i = 0; i < n; i++) {
-          const v = rnd(2, 9) * Math.min(size, 2.6) * 0.5;
-          puff({
-            x: x + dx * i * 0.25,
-            y: y + dy * i * 0.25,
-            z: z + dz * i * 0.25,
-            vx: dx * v + rnd(-1, 1),
-            vy: dy * v + rnd(0.6),
-            vz: dz * v + rnd(-1, 1),
-            size: size * 0.55,
-            grow: size * 0.65,
-            life: rnd(1.2, 3),
-            alpha: 0.26,
-            r: 0.42,
-            g: 0.415,
-            b: 0.405,
-          });
-        }
-        if (size > 2) {
-          const g0 = ground(x, z);
-          for (let i = 0; i < 10; i++) {
-            const a = rnd(6.28);
-            puff({
-              x: x + Math.cos(a) * 1.5,
-              y: g0 + 0.4,
-              z: z + Math.sin(a) * 1.5,
-              vx: Math.cos(a) * 4,
-              vy: 0.3,
-              vz: Math.sin(a) * 4,
-              size: 1.4,
-              grow: 1.1,
-              life: rnd(2, 4),
-              alpha: 0.3,
-            });
-          }
-        }
-      }
     },
     /** Dust and spray thrown up behind a moving vehicle. */
     wake(x: number, z: number, speed: number, road: boolean) {
@@ -634,6 +915,20 @@ export async function effects(ground: (x: number, z: number) => number) {
               spin: 0,
               turn: rnd(-0.12, 0.12),
             });
+          else if (s.kind === 'wisp')
+            wisp({
+              x,
+              y: s.y,
+              z,
+              vy: rnd(0.4, 0.9),
+              size: s.size,
+              grow: 0.55,
+              life: rnd(1.4, 2.4),
+              alpha: 0.2,
+              r: 0.6,
+              g: 0.59,
+              b: 0.58,
+            });
           else if (s.kind === 'screen')
             puff({
               x: x + rnd(-2, 2),
@@ -672,12 +967,43 @@ export async function effects(ground: (x: number, z: number) => number) {
       }
 
       const cam = camera.position;
+      eye.copy(cam);
+      view.setFromProjectionMatrix(
+        pose.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        THREE.WebGPUCoordinateSystem,
+      );
+      for (let i = flights.length - 1; i >= 0; i--) {
+        const f = flights[i];
+        f.gone += f.speed * dt;
+        // The motor lights a few metres out, and its smoke hangs where it was laid.
+        for (; f.next < Math.min(f.gone, f.left); f.next += rnd(2.6, 4))
+          wisp(
+            {
+              x: f.x + f.dx * f.next,
+              y: f.y + f.dy * f.next,
+              z: f.z + f.dz * f.next,
+              vx: rnd(-0.3, 0.3),
+              vy: rnd(0.3),
+              vz: rnd(-0.3, 0.3),
+              size: 0.55,
+              grow: 0.6,
+              life: rnd(1.6, 3),
+              alpha: 0.34,
+              r: 0.6,
+              g: 0.6,
+              b: 0.59,
+            },
+            FINE * 1.8,
+          );
+        if (f.gone >= f.left) flights.splice(i, 1);
+      }
       right.value.setFromMatrixColumn(camera.matrixWorld, 0);
       up.value.setFromMatrixColumn(camera.matrixWorld, 1);
       for (let i = puffs.length - 1; i >= 0; i--) {
         const p = puffs[i];
         p.age += dt;
         if (p.age >= p.life) {
+          if (p.gun) guns--;
           puffs[i] = puffs[puffs.length - 1];
           puffs.pop();
           continue;
@@ -723,7 +1049,113 @@ export async function effects(ground: (x: number, z: number) => number) {
       }
       for (const c of clouds) c.end();
 
+      blastCrowd.begin();
+      skirtCrowd.begin();
+      for (let i = shots.length - 1; i >= 0; i--) {
+        const s = shots[i];
+        s.age += dt;
+        s.d = farFrom(s.x, s.y, s.z);
+        if (s.age >= s.life) {
+          shots[i] = shots[shots.length - 1];
+          shots.pop();
+        }
+      }
+      shots.sort((a, b) => b.d - a.d);
+      for (const s of shots) {
+        const c = s.flat ? skirtCrowd : blastCrowd;
+        const k = c.next();
+        if (k < 0) continue;
+        const t = s.age / s.life;
+        // The pictures were taken close together at first and further apart later. The first
+        // frame of a shot is already a flame.
+        const f = Math.max(s.first, Math.min(62.9, 64 * Math.pow(t, s.flat ? 1 / 1.7 : 0.42)));
+        const slow = 0.5 * s.age * Math.min(1, s.age / 1.5);
+        const d = c.data;
+        d[k] = s.x + WIND.x * slow;
+        d[k + 1] = s.y;
+        d[k + 2] = s.z + WIND.z * slow;
+        d[k + 3] = s.size * (1 + t * 0.12);
+        d[k + 4] = s.flip;
+        d[k + 5] = f;
+        d[k + 6] = s.alpha * (1 - t * 0.55);
+        d[k + 7] = s.floor;
+        d[k + 8] = s.r;
+        d[k + 9] = s.g;
+        d[k + 10] = s.b;
+        d[k + 11] = 0;
+        d[k + 12] = s.dx;
+        d[k + 13] = s.dy;
+        d[k + 14] = s.dz;
+        d[k + 15] = 0;
+      }
+      blastCrowd.end();
+      skirtCrowd.end();
+
+      flameCrowd.begin();
+      for (let i = flames.length - 1; i >= 0; i--) {
+        const f = flames[i];
+        const k = flameCrowd.next();
+        if (k >= 0) {
+          const d = flameCrowd.data;
+          d[k] = f.x;
+          d[k + 1] = f.y;
+          d[k + 2] = f.z;
+          d[k + 3] = f.size * (1 - (f.age / f.life) * 0.4);
+          d[k + 4] = f.dx;
+          d[k + 5] = f.dy;
+          d[k + 6] = f.dz;
+          d[k + 7] = f.round;
+        }
+        f.age += dt;
+        if (f.age > f.life) {
+          flames[i] = flames[flames.length - 1];
+          flames.pop();
+        }
+      }
+      flameCrowd.end();
+
       streakCrowd.begin();
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.left -= dt;
+        s.vy -= 9.8 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.z += s.vz * dt;
+        if (s.y < s.floor + 0.05 && s.vy < 0) s.vy *= -0.35;
+        if (s.left <= 0) {
+          sparks[i] = sparks[sparks.length - 1];
+          sparks.pop();
+          continue;
+        }
+        const k = streakCrowd.next();
+        if (k < 0) continue;
+        const v = Math.hypot(s.vx, s.vy, s.vz) || 1;
+        const d = streakCrowd.data;
+        d[k] = s.x;
+        d[k + 1] = s.y;
+        d[k + 2] = s.z;
+        d[k + 3] = 0.03 * Math.min(1, s.left * 5);
+        d[k + 4] = s.vx / v;
+        d[k + 5] = s.vy / v;
+        d[k + 6] = s.vz / v;
+        d[k + 7] = Math.max(0.12, v * 0.045);
+      }
+      for (const f of flights) {
+        if (f.gone < 7) continue;
+        const k = streakCrowd.next();
+        if (k < 0) break;
+        const at = f.gone - 0.9;
+        const d = streakCrowd.data;
+        d[k] = f.x + f.dx * at;
+        d[k + 1] = f.y + f.dy * at;
+        d[k + 2] = f.z + f.dz * at;
+        d[k + 3] = 0.24;
+        d[k + 4] = f.dx;
+        d[k + 5] = f.dy;
+        d[k + 6] = f.dz;
+        d[k + 7] = 1.9;
+      }
       for (let i = streaks.length - 1; i >= 0; i--) {
         const s = streaks[i];
         s.gone += s.speed * dt;

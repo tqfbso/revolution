@@ -7,13 +7,14 @@ import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
 import { eye } from '../command/camera';
 import { effects, type Source } from '../command/fx';
+import { gunfire } from '../command/gunfire';
 import { greenery } from '../command/greenery';
 import { ground } from '../command/ground';
 import { houses } from '../command/houses';
 import { light } from '../command/light';
 import { menView, type Figure } from '../command/men';
 import { BASE } from '../command/models';
-import { kickHull, type Lean, moveHull, moveMan, type Told } from '../command/motion';
+import { kickBarrel, kickHull, type Lean, moveHull, moveMan, type Told } from '../command/motion';
 import { loadField } from '../command/play';
 import { sound } from '../command/sound';
 import { drawStreet, layStreet } from '../command/street';
@@ -307,37 +308,27 @@ async function start() {
     return y;
   };
   const m3 = (v: readonly number[]): P3 => [v[0] / M, v[1] / M, v[2] / M];
-  const along = ([x, y, z]: P3, [tx, ty, tz]: P3): P3 => {
-    const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
-    return [(tx - x) / l, (ty - y) / l, (tz - z) / l];
+  const fire = gunfire(fx, machines.shapes, town.height, (x, z) => roads.road[cell(x, z)] === 1);
+  const isMan = (m: Unit | Building): m is Unit => 'foot' in m;
+  const manOf = (m: Unit | Building) => (isMan(m) && m.house < 0 ? (figures.get(m) ?? null) : null);
+  const shot = (m: Unit | Building, from: P3, to: P3, trace: boolean, mg: boolean) => {
+    fire.small(manOf(m), from, to, mg, trace);
+    snd.play(mg ? 'mg' : 'rifle', ...from, mg ? 0.85 : 0.7, m.side ? 0.88 : 1);
   };
-  const shot = (m: Unit | Building, at: P3, to: P3, trace: boolean, mg: boolean) => {
-    const [x, y, z] = at;
-    const [dx, dy, dz] = along(at, to);
-    const o = m.house >= 0 ? 0.1 : 0.85;
-    fx.muzzle(x + dx * o, y + dy * o, z + dz * o, dx, dy, dz, mg ? 0.5 : 0.36);
-    if (trace) fx.tracer(x + dx, y + dy, z + dz, ...to, 420);
-    snd.play(mg ? 'mg' : 'rifle', x, y, z, mg ? 0.85 : 0.7, m.side ? 0.88 : 1);
+  const gun = (c: Unit | Building, from: P3, to: P3, big: boolean) => {
+    if (isMan(c)) fire.gun(bodies.get(c) ?? null, from, to, big);
+    else {
+      // The gun in its pit: the end of the barrel in the model, wherever it is turned.
+      const [a, long] = [c.aim * TURN, 4.55];
+      const at: P3 = [c.x / M + Math.sin(a) * long, footOf(c) + 1.1, c.z / M + Math.cos(a) * long];
+      fire.gun(null, c.house < 0 ? at : from, to, big);
+    }
+    if (big) snd.tank(...from);
+    else snd.cannon(...from);
   };
-  const rocket = (at: P3, to: P3) => {
-    const [x, y, z] = at;
-    const [dx, dy, dz] = along(at, to);
-    fx.muzzle(x, y, z, dx, dy, dz, 1.1);
-    fx.tracer(x, y, z, ...to, 140, true);
-    for (let i = 0; i < 16; i++)
-      fx.puff({
-        x: x + dx * i * 1.6,
-        y: y + dy * i * 1.6,
-        z: z + dz * i * 1.6,
-        size: 0.5,
-        grow: 0.8,
-        life: 2.5 + Math.random() * 2,
-        alpha: 0.35,
-        r: 0.62,
-        g: 0.62,
-        b: 0.62,
-      });
-    snd.play('rocket', x, y, z, 1.3);
+  const rocket = (m: Unit, from: P3, to: P3) => {
+    fire.rocket(manOf(m), from, to);
+    snd.play('rocket', ...from, 1.3);
   };
   const hole = (h: number, [x, y, z]: P3, nx: number, nz: number, r: number, soot: number) => {
     homes.hit(town.houses[h], x, y, z, r, soot);
@@ -445,15 +436,10 @@ async function start() {
       else if (e.t === 'strike') {
         const [x, y, z] = m3(e.at);
         const big = e.big / 1000;
-        fx.strike(x, y, z, e.wall, big);
+        fire.strike([x, y, z], e.wall, big);
         if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
-      } else if (e.t === 'gun') {
-        const [at, to] = [m3(e.at), m3(e.to)];
-        fx.muzzle(...at, ...along(at, to), e.big ? 3 : 1);
-        fx.tracer(...at, ...to, e.big ? 900 : 700, true);
-        if (e.big) snd.tank(...at);
-        else snd.cannon(...at);
-      } else if (e.t === 'rocket') rocket(m3(e.at), m3(e.to));
+      } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
+      else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
       else if (e.t === 'hole')
         hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
       else if (e.t === 'blast') {
@@ -581,6 +567,9 @@ async function start() {
           fade: 0.2,
         }),
       );
+    // Each round of a burst is felt.
+    if (u.fired !== f.fired && f.pose.startsWith('fire')) f.at = 0;
+    f.fired = u.fired;
     moveMan(f, tell(u, a), dt, people.clips, people.frame);
     f.y = p.height(f.x, f.z);
     f.kit = kit(u);
@@ -620,6 +609,8 @@ async function start() {
           roll: 0,
           dp: 0,
           dr: 0,
+          back: 0,
+          db: 0,
           shot: u.fired,
         }),
       );
@@ -647,6 +638,8 @@ async function start() {
       kickHull(o, o.turret, tank ? 0.34 : 0.05);
     }
     moveHull(o, speed, dt, tank ? 0.8 : 1);
+    o.x -= Math.sin(yaw + o.turret) * o.back;
+    o.z -= Math.cos(yaw + o.turret) * o.back;
     o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
     const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
     o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
@@ -663,8 +656,7 @@ async function start() {
         )
       : 0;
     o.lift += (lift - o.lift) * Math.min(1, dt * 3);
-    const kick = Math.max(0, 1 - p.since(u.fired) * 3);
-    o.kick = kick * kick * (tank ? 0.42 : 0.07);
+    o.kick = kickBarrel(p.since(u.fired) + a * TICK, tank) * (tank ? 0.45 : 0.09);
     const see = p.seen(u);
     if (u.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
     else if (
@@ -1239,6 +1231,22 @@ async function start() {
         mm,
         portrait,
         fx,
+        fire,
+        /** one frame of the picture, with the war held still */
+        async frame(dt: number) {
+          this.soft(dt);
+          await sky.timed();
+        },
+        /** the same without the graphics card */
+        soft(dt: number) {
+          draw(1, dt);
+          fx.step(dt, view.camera);
+        },
+        /** forgets what was drawn, for a unit that was changed by hand */
+        afresh() {
+          figures.clear();
+          bodies.clear();
+        },
       },
     });
   if (q.has('still')) {

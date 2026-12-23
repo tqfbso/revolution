@@ -81,7 +81,7 @@ describe('how a man moves on screen', () => {
 });
 
 it('a hull dips when it brakes and comes to rest level', () => {
-  const o = { pace: 6, pitch: 0, roll: 0, dp: 0, dr: 0 };
+  const o = { pace: 6, pitch: 0, roll: 0, dp: 0, dr: 0, back: 0, db: 0 };
   let dip = 0;
   for (let t = 0; t < 8; t += DT) {
     moveHull(o, Math.max(0, 6 - t * 4), DT, 1);

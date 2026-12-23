@@ -80,6 +80,8 @@ export interface Figure {
   kit: number;
   seed: number;
   hidden: boolean;
+  /** the tick of his last round */
+  fired?: number;
 }
 
 const NEAR = 60;

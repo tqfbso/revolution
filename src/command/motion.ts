@@ -160,6 +160,9 @@ export interface Lean {
   roll: number;
   dp: number;
   dr: number;
+  /** metres a shot has pushed it back along the barrel, and how fast it is still going */
+  back: number;
+  db: number;
 }
 
 /** Brakes throw the nose down, the throttle lifts it, and it rocks before it settles. */
@@ -174,6 +177,8 @@ export function moveHull(o: Lean, speed: number, dt: number, soft: number): void
     o.dr += (-o.roll * 60 - o.dr * 5) * h;
     o.pitch += o.dp * h;
     o.roll += o.dr * h;
+    o.db -= (o.back * 90 + o.db * 19) * h;
+    o.back += o.db * h;
   }
 }
 
@@ -181,4 +186,15 @@ export function moveHull(o: Lean, speed: number, dt: number, soft: number): void
 export function kickHull(o: Lean, turret: number, k: number): void {
   o.dp -= Math.cos(turret) * k;
   o.dr += Math.sin(turret) * k * 1.25;
+  o.db += k * 7;
+}
+
+/** How far the barrel stands back, 0 to 1, so many seconds after a shot: home in a twentieth of a
+ * second for a tank, and pushed out again slowly by its springs. */
+export function kickBarrel(t: number, big: boolean): number {
+  const [home, out] = big ? [0.05, 0.6] : [0.02, 0.13];
+  if (t < 0 || t > home + out) return 0;
+  if (t < home) return t / home;
+  const k = 1 - (t - home) / out;
+  return k * k * (3 - 2 * k);
 }
