@@ -674,7 +674,7 @@ async function start() {
     sheet.show(on);
     view.on = !on;
   };
-  view.onTop = () => going && flip(true);
+  paper.onMap = () => going && flip(!sheet.shown);
   sheet.el.addEventListener('wheel', (e) => {
     if (!going || !sheet.shown) return;
     if (e.deltaY < 0) {

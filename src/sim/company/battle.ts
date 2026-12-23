@@ -137,6 +137,8 @@ export interface Car {
   back: number;
   /** too badly hit to go forward until somebody has seen to it */
   hurt: boolean;
+  /** ticks it has wanted to go on and could not */
+  held: number;
 }
 
 export const isCar = (t: Man | Car): t is Car => 'hp' in t;
@@ -196,6 +198,9 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
   const span = (a: number, b: number) => a + nextInt(rng, b - a + 1);
 
   const { foot, tracks, houses } = f;
+  // Lorries keep to the roads. Tanks and carriers like them too, but take to the grass for a
+  // shorter way; next to a wall the ground stays as dear as it was.
+  const open = tracks.map((k) => (k === 22 ? 12 : k));
   const nHouses = houses.length / HOUSE_WORDS;
   const companies: Company[] = [];
   const men: Man[] = [];
@@ -375,6 +380,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       aimed: NEVER,
       back: NEVER,
       hurt: false,
+      held: 0,
     };
     cars.push(c);
     return c;
@@ -531,12 +537,12 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     const from = middle(id);
     if (!from.n) return false;
     // A fresh word from the company gets men off the ground, but not twice in a breath.
-    const stir = tick - co.told > s(20);
+    const stir = tick - co.told > s(8);
     co.told = tick;
     // Men who ran can be got hold of again once nobody is shooting at them.
     if (stir)
       for (const q of mineOf(id))
-        if (q.broken && tick - q.contact > s(4)) {
+        if (q.broken && tick - q.contact > s(2)) {
           q.broken = false;
           q.will = Math.max(q.will, 420);
         }
@@ -579,17 +585,31 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       q.slotZ = at.z;
       q.there = false;
       q.storm = -1;
-      q.delay = tick + i * (o.task === 'attack' ? 10 : 6);
+      q.delay = tick + i * 2;
       for (const m of q.men) {
-        if (stir) m.fear = idiv(m.fear * 6, 10);
+        // Up and off, even those who were flat on the ground.
+        if (stir) m.fear = Math.min(idiv(m.fear * 6, 10), 480);
         m.going = false;
         m.into = -1;
       }
     });
     wheels.forEach((c, i) => {
-      spot((i * 2 - wheels.length + 1) * 6500, mine.length ? 8000 : 0, tracks);
+      // Not where another company has parked: the next free place behind it.
+      for (let n = 0; n < 4; n++) {
+        spot((i * 2 - wheels.length + 1) * 6500, (mine.length ? 8000 : 0) + n * 9000, tracks);
+        const [px, pz] = [at.x, at.z];
+        const full = cars.some(
+          (e) =>
+            e.co !== id &&
+            e.kind !== 'lorry' &&
+            alive(e) &&
+            Math.abs(e.slotX - px) + Math.abs(e.slotZ - pz) < 9000,
+        );
+        if (!full) break;
+      }
       c.slotX = at.x;
       c.slotZ = at.z;
+      c.held = 0;
       c.there = false;
       c.delay = tick + i * 14;
     });
@@ -605,7 +625,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       );
     if (wheels.length)
       co.tracks = newWay(
-        tracks,
+        co.kind === 'supply' ? tracks : open,
         x,
         z,
         wheels.map((c) => cellOf(c.x, c.z)),
@@ -1187,7 +1207,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       const pinned = m.fear > 720 && !q.broken;
       const mine = (idiv(tick, 110) + q.id) % 2 === m.spot % 2;
       // Told to go, all go at once; after that one half moves while the other shoots.
-      const dash = tick - co.told < s(12);
+      const dash = tick - co.told < s(16);
       const bound = !contact || mine || q.broken || dash || co.order.task !== 'attack';
       if (m.going) {
         const dx = m.goX - m.x;
@@ -1238,7 +1258,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
             dir.z = idiv(dz * 1024, d);
           }
           if (dir.x || dir.z) {
-            v = q.broken || contact || dash ? 3800 : co.order.task === 'attack' ? 3000 : 2200;
+            v = dash ? 4500 : q.broken || contact ? 3800 : co.order.task === 'attack' ? 3000 : 2400;
             v = idiv(v * (940 + idiv(m.luck * 12, 100)), 1000);
           }
         }
@@ -1468,6 +1488,64 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
   };
 
   // ---------------------------------------------------------------- vehicles
+  /** headings a driver tries, off the way he wants to go: straight on, then more and more */
+  const TRY = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90].map((k) => k * DEG);
+  const steered: [number, number] = [0, 0];
+  /**
+   * How far off his way a driver turns to get past what is in it, and how fast he can go. Behind
+   * one that is moving his way he follows; round anything that stands he goes, on whichever side is
+   * open. Held up for long he squeezes by, and in the end nothing holds him: no jam is for ever.
+   */
+  const steer = (c: Car, a: number): [number, number] => {
+    steered[0] = 0;
+    steered[1] = 1 << 20;
+    // Keep to the right, so that two columns pass each other.
+    const right = -7 * DEG;
+    if (c.held > s(9)) return steered;
+    const wide = c.held > s(4) ? 2700 : 3500;
+    const near: Car[] = [];
+    for (const e of cars) {
+      if (e === c || e.gone) continue;
+      const ex = e.x - c.x;
+      const ez = e.z - c.z;
+      if (ex > 15000 || ex < -15000 || ez > 15000 || ez < -15000) continue;
+      near.push(e);
+    }
+    let best = 0;
+    let bs = -(1 << 30);
+    let follow = 1 << 20;
+    for (const k of TRY) {
+      const h = (a + right + k) & 65535;
+      const [sn, cs] = [isin(h), icos(h)];
+      let clear = 13000;
+      for (let l = 2000; l <= 12000; l += 2000)
+        if (!free(c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), tracks)) {
+          clear = l - 2000;
+          break;
+        }
+      let slow = 1 << 20;
+      for (const e of near) {
+        const ex = e.x - c.x;
+        const ez = e.z - c.z;
+        const ahead = idiv(ex * sn + ez * cs, TRIG_ONE);
+        const side = Math.abs(idiv(ex * cs - ez * sn, TRIG_ONE));
+        if (ahead <= 0 || side > wide) continue;
+        const gap = Math.max(0, ahead - 7500);
+        const along = Math.abs(swing(h, e.yaw)) < 50 * DEG;
+        if (along && e.speed > 1200) slow = Math.min(slow, e.speed + gap - 1500);
+        else clear = Math.min(clear, gap);
+      }
+      const score = clear - idiv(Math.abs(k), DEG) * 70 - (slow < 2500 ? 1500 : 0);
+      if (score > bs) {
+        bs = score;
+        best = k + right;
+        follow = Math.min(slow, clear >= 12000 ? 1 << 20 : clear < 700 ? 0 : 900 + idiv(clear, 2));
+      }
+    }
+    steered[0] = best;
+    steered[1] = Math.max(0, follow);
+    return steered;
+  };
   const carStep = (c: Car) => {
     if (!alive(c)) return;
     const co = companies[c.co];
@@ -1513,9 +1591,12 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       const dz = c.slotZ - c.z;
       const d = dist(dx, dz);
       const way = co.spent ? rear[c.side].tracks : co.tracks;
-      let ok = d > 26000 && !!way?.done && downhill(way, c.x, c.z);
-      if (!ok && !(d > 26000 && way && !way.done)) {
-        if (d > 26000 && way) needWay(way, c.x, c.z);
+      // Along the way until the place is nearer than the point the way leads to.
+      const o = co.order;
+      const far = d > 26000 + (co.spent ? 0 : dist(c.slotX - o.x, c.slotZ - o.z));
+      let ok = far && !!way?.done && downhill(way, c.x, c.z);
+      if (!ok && !(far && way && !way.done)) {
+        if (far && way) needWay(way, c.x, c.z);
         ok = d > 3000;
         dir.x = idiv(dx * 1024, d || 1);
         dir.z = idiv(dz * 1024, d || 1);
@@ -1527,12 +1608,10 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
       if (ok) {
         const attack = co.order.task === 'attack' && !co.spent;
         const a = angle(dir.x, dir.z);
-        const off = Math.abs(swing(c.yaw, a));
-        c.yaw = turnTo(c.yaw, a, c.kind === 'tank' ? 390 : 500);
+        const was = c.yaw;
+        const rate = c.kind === 'tank' ? 390 : 500;
         want = attack ? 4600 : 6200;
         if (lorry) want = 8000;
-        if (off > 63 * DEG) want = idiv(want * 12, 100);
-        else if (off > 28 * DEG) want = idiv(want, 2);
         if (attack && c.kind === 'ifv') {
           // Carriers keep to the pace of their own infantry.
           const m = middleOf[c.co];
@@ -1541,25 +1620,22 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         }
         // Stop to shoot, then on again.
         if (fighting && !co.spent && idiv(tick + c.id * 34, 100) % 3 === 0) want = 0;
-        const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
-        for (const e of cars) {
-          if (e === c || e.gone) continue;
-          const ex = e.x - c.x;
-          const ez = e.z - c.z;
-          if (ex > 11000 || ex < -11000 || ez > 11000 || ez < -11000) continue;
-          const ahead = idiv(ex * sn + ez * cs, TRIG_ONE);
-          const side = idiv(ex * cs - ez * sn, TRIG_ONE);
-          if (ahead <= 0 || ahead > 11000 || Math.abs(side) > 3400) continue;
-          // Two that stand in each other's way: the first goes.
-          const back = idiv(-ex * isin(e.yaw) - ez * icos(e.yaw), TRIG_ONE);
-          if (back > 0 && !e.dead && !e.there && c.id < e.id) continue;
-          const meets = Math.abs(swing(c.yaw, e.yaw)) > 100 * DEG;
-          if (e.dead || (e.there && !c.there) || (meets && e.speed < 1500)) {
-            // Round a wreck, a parked one, or one coming the other way.
-            c.yaw = (c.yaw + (side >= 0 ? -1 : 1) * 420) & 65535;
-            want = Math.min(want, 1800);
-          } else if (c.id > e.id || !meets) want = Math.min(want, Math.max(0, ahead - 8500));
+        if (want > 0) {
+          const [turn, most] = steer(c, a);
+          const to = (a + turn) & 65535;
+          c.yaw = turnTo(was, to, rate);
+          const off = Math.abs(swing(c.yaw, to));
+          if (off > 63 * DEG) want = idiv(want * 12, 100);
+          else if (off > 28 * DEG) want = idiv(want, 2);
+          want = Math.min(want, most);
+          // Counts up while it is held, and down again slowly, so that it gets clear of the place.
+          if (c.held > s(9)) c.held = c.held > s(10) ? c.held - 1 : 0;
+          else if (c.speed >= 700) c.held = Math.max(0, c.held - 2);
+          else if (++c.held > s(9)) c.held = s(15);
+          // Near enough, when others have the place itself.
+          if (c.held > s(3) && d < (c.held > s(6) ? 40000 : 16000)) c.there = true;
         }
+        const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
         around(c.x + idiv(sn * 4500, TRIG_ONE), c.z + idiv(cs * 4500, TRIG_ONE), 3000, (m) => {
           if (m.house >= 0 || m.side !== c.side) return;
           const ex = m.x - c.x;
@@ -1574,15 +1650,20 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
     c.speed += up > 75 ? 75 : up < -200 ? -200 : up;
     if (Math.abs(c.speed) > 20) {
       const step = idiv(c.speed, TPS);
-      const nx = c.x + idiv(isin(c.yaw) * step, TRIG_ONE);
-      const nz = c.z + idiv(icos(c.yaw) * step, TRIG_ONE);
+      // Wedged for long: along the way itself, whichever way the hull points.
+      const wedged = c.held > s(9) && step > 0 && !c.there;
+      const nx = c.x + (wedged ? idiv(dir.x * step, 1024) : idiv(isin(c.yaw) * step, TRIG_ONE));
+      const nz = c.z + (wedged ? idiv(dir.z * step, 1024) : idiv(icos(c.yaw) * step, TRIG_ONE));
       if (free(nx, nz, tracks)) {
         c.x = nx;
         c.z = nz;
       } else {
         place(nx, nz, tracks);
-        c.x += idiv((at.x - c.x) * 6, 100);
-        c.z += idiv((at.z - c.z) * 6, 100);
+        const k = wedged ? 30 : 6;
+        c.x += idiv((at.x - c.x) * k, 100);
+        c.z += idiv((at.z - c.z) * k, 100);
+        // Up against something: that is not getting on.
+        if (!wedged) c.speed = Math.min(c.speed, 500);
       }
     }
     if (lorry || tick < s(3)) return;
@@ -1762,6 +1843,7 @@ export function battle(f: Field, starts: readonly Start[], seed: number) {
         h = hashNum(h, c.z);
         h = hashNum(h, c.hp * 65536 + c.yaw);
         h = hashNum(h, c.back * 2 + (c.hurt ? 1 : 0));
+        h = hashNum(h, c.held);
       }
       for (const q of squads) h = hashNum(h, q.will);
       for (const c of companies) h = hashNum(h, c.ammo);

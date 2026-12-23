@@ -59,7 +59,7 @@ describe('the company battle', () => {
     play(4, 20);
     expect(play(3, 150).g.hash()).toBe(a.g.hash());
     // Moves whenever the rules do: change it with them, and say so in the pull request.
-    expect(a.g.hash()).toBe(105819290);
+    expect(a.g.hash()).toBe(3988370598);
   });
 
   it('keeps whole numbers only', { timeout: 60000 }, () => {
@@ -110,7 +110,7 @@ describe('the company battle', () => {
     expect(co.ammo).toBe(0);
   });
 
-  it('a company told to go somewhere else is on its way within three seconds', () => {
+  it('a company told to go somewhere else is on its way within a second and a half', () => {
     const g = game(field, 2, { ai: [1] });
     const go = (x: number, z: number) =>
       g.give({ k: 'order', side: 0, co: 1, task: 'attack', x: x * M, z: z * M });
@@ -122,10 +122,39 @@ describe('the company battle', () => {
     const from = men.map((m) => [m.x, m.z]);
     const c = g.battle.middle(1);
     go(c.x / M - 70, c.z / M + 60);
-    for (let i = 0; i < 3 * TPS; i++) g.step();
+    for (let i = 0; i < 1.5 * TPS; i++) g.step();
     const off = men.filter((m, i) => Math.hypot(m.x - from[i][0], m.z - from[i][1]) > 2 * M);
     expect(off.length).toBeGreaterThan(men.length / 2);
   });
+
+  it(
+    'carriers waiting on the bridge for their men do not hold up the tanks',
+    {
+      timeout: 60000,
+    },
+    () => {
+      const g = game(field, 1, { ai: [] });
+      g.start();
+      const { battle: b } = g;
+      g.give({ k: 'order', side: 0, co: 0, task: 'attack', x: 96 * M, z: -92 * M });
+      g.give({ k: 'order', side: 0, co: 2, task: 'support', x: 96 * M, z: -92 * M });
+      g.step();
+      // Nobody shoots: this is about the road.
+      for (const o of [...b.men, ...b.cars]) if (o.side === 1) o.gone = true;
+      // Their infantry never sets out, so they stand where they are: two by two on the bridge.
+      for (const q of b.squads) if (q.co === 0) q.delay = 1e9;
+      b.cars
+        .filter((c) => c.co === 0)
+        .forEach((c, i) => {
+          c.x = (12 + (i >> 1) * 7) * M;
+          c.z = (25 - (i >> 1) * 8 + (i % 2) * 4) * M;
+        });
+      for (let i = 0; i < 230 * TPS; i++) g.step();
+      const tanks = b.cars.filter((c) => c.co === 2);
+      expect(tanks.length).toBe(6);
+      for (const c of tanks) expect(Math.hypot(c.x - 96 * M, c.z + 92 * M)).toBeLessThan(60 * M);
+    },
+  );
 
   it('sends a reserve company when one is spent, and no more than there are', () => {
     const g = game(field, 1, { ai: [] });

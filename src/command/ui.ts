@@ -32,6 +32,7 @@ export interface Ui {
   started(): void;
   orders: HTMLElement;
   onStart: () => void;
+  onMap: () => void;
   onHold: (slot: number) => void;
   /** a card pressed twice: go and look */
   onFind: (slot: number) => void;
@@ -52,7 +53,7 @@ export function ui(): Ui {
     el(
       'p',
       'keys',
-      'In the battle: W A S D move, Q E turn, wheel zooms. F1 to F6 pick a company, twice to go there. M brings back this map. N turns sound off.',
+      'In the battle: W A S D move, Q E turn, wheel zooms. F1 to F6 pick a company, twice to go there. M or the Map button brings back this map. N turns sound off.',
     ),
     el('p', 'keys', 'Map data © OpenStreetMap contributors'),
   );
@@ -62,7 +63,10 @@ export function ui(): Ui {
   log.id = 'radio';
   const state = el('div', 'slip');
   state.id = 'state';
-  document.body.append(orders, strip, log, state);
+  const chart = el('button', 'slip', 'Map<kbd>M</kbd>');
+  chart.id = 'chart';
+  chart.onclick = () => self.onMap();
+  document.body.append(orders, strip, log, state, chart);
   go.onclick = () => self.onStart();
 
   const buttons = (list: [string, string, string][], press: (i: number) => void) => {
@@ -166,6 +170,7 @@ export function ui(): Ui {
     slot: -1,
     orders,
     onStart: () => {},
+    onMap: () => {},
     onHold: () => {},
     onFind: () => {},
     choose(slot) {
