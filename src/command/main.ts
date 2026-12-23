@@ -32,6 +32,9 @@ const q = new URLSearchParams(location.search);
 const PIXELS = 4.6e6;
 /** ms a still frame may take before the fight adds smoke and men to it */
 const ROOM = 10;
+/** the least of the full size it may be drawn at: under this, men turn to mush. A hot laptop then
+ * shows fewer frames, not a worse picture. */
+const LEAST = 0.7;
 type P3 = [number, number, number];
 /** wrecks that smoke at once */
 const BURN = 7;
@@ -63,7 +66,8 @@ async function start() {
   const renderer = new THREE.WebGPURenderer({
     forceWebGL: q.get('renderer') === 'webgl2',
     powerPreference: 'high-performance',
-    alpha: false,
+    // See-through, so a frame Safari fails to show leaves the grey of the page and not black.
+    alpha: true,
   });
   document.body.prepend(renderer.domElement);
   document.body.append(build);
@@ -754,8 +758,16 @@ async function start() {
   let since = 0;
   let counted = 0;
   let share = 1;
-  const setShare = (k: number) => sky.share((share = k));
-  const governor = createGovernor(1, () => share, setShare);
+  const setShare = (k: number) => {
+    sky.share((share = k));
+    // No finer cut left to make: shadows a frame older are the next least missed.
+    sky.shadowsEvery = k > LEAST ? 2 : 3;
+  };
+  const governor = createGovernor(1, () => share, setShare, {
+    min: LEAST,
+    // A few heavy minutes must not leave the picture coarse for the rest of the battle.
+    wait: 8000,
+  });
   let frames = 0;
   const talk = (dt: number) => {
     quiet -= dt;
@@ -773,6 +785,7 @@ async function start() {
   };
   const frame = () => {
     const t = performance.now();
+    if (sky.behind(t)) return;
     const real = (t - last) / 1000;
     last = t;
     const dt = Math.min(real, 0.1);
@@ -905,7 +918,7 @@ async function start() {
     // The second half only: a graphics card at rest takes a moment to get up to speed.
     const late = ms.slice(ms.length >> 1).sort((a, c) => a - c);
     const m = late[late.length >> 1];
-    setShare(Math.max(0.5, Math.min(1, Math.sqrt(ROOM / m))));
+    setShare(Math.max(LEAST, Math.min(1, Math.sqrt(ROOM / m))));
   }
   void renderer.setAnimationLoop(frame);
   if (!going) ready();

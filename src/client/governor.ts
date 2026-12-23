@@ -22,6 +22,8 @@ export function createGovernor(
   base: number,
   get: () => number,
   set: (s: number) => void,
+  /** the smallest scale, and the longest wait (ms) before trying a step up again */
+  { min = MIN_SCALE, wait = 120000 } = {},
 ): Governor {
   const intervals: number[] = [];
   const cpus: number[] = [];
@@ -49,10 +51,10 @@ export function createGovernor(
       cpus.length = 0;
       windowStart = now;
       const scale = get();
-      if (m > SLOW_MS && c < 0.6 * m && scale > MIN_SCALE + 1e-3 && now - lastChange > 1500) {
+      if (m > SLOW_MS && c < 0.6 * m && scale > min + 1e-3 && now - lastChange > 1500) {
         // A step up that made it slow again: wait longer before the next try.
-        if (now - lastRaise < 3000) patience = Math.min(120000, patience * 2);
-        set(Math.max(MIN_SCALE, scale - STEP_DOWN));
+        if (now - lastRaise < 3000) patience = Math.min(wait, patience * 2);
+        set(Math.max(min, scale - STEP_DOWN));
         lastChange = now;
       } else if (m < FAST_MS && scale < base - 1e-3 && now - lastChange > patience) {
         set(Math.min(base, scale + STEP_UP));
