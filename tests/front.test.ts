@@ -1,0 +1,154 @@
+import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { openField } from '../src/sim/company/field';
+import { game } from '../src/sim/front/game';
+import { type BuildingKind, BUILDINGS } from '../src/sim/front/kinds';
+import { type Command, war } from '../src/sim/front/war';
+
+const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
+const field = openField(
+  raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
+);
+const M = 1000;
+
+function set(supplies = 6000) {
+  const w = war(field, 5, { supplies: [supplies, 0], fuel: [900, 0] });
+  const run = (seconds: number, until = () => false) => {
+    for (let i = 0; i < seconds * 20 && !until(); i++) {
+      w.step();
+      w.events.length = 0;
+    }
+  };
+  /** the free spot nearest to a point */
+  const spot = (kind: BuildingKind, x0: number, z0: number) => {
+    let best: { x: number; z: number } | null = null;
+    let d = 1 << 30;
+    for (let x = x0 - 80 * M; x < x0 + 80 * M; x += 4 * M)
+      for (let z = z0 - 80 * M; z < z0 + 80 * M; z += 4 * M) {
+        const e = w.dist(x - x0, z - z0);
+        if (e < d && !w.refuse(0, kind, x, z, 0, -1)) [best, d] = [{ x, z }, e];
+      }
+    if (!best) throw new Error(`nowhere for a ${kind}`);
+    return best;
+  };
+  const build = (kind: BuildingKind, x: number, z: number) => {
+    const s = spot(kind, x, z);
+    expect(w.run({ k: 'build', side: 0, units: [], kind, ...s, yaw: 0, house: -1 })).toBe(true);
+    const b = w.buildings[w.buildings.length - 1];
+    run(120, () => w.standing(b));
+    expect(w.standing(b), `${kind} is finished`).toBe(true);
+    return b;
+  };
+  return { w, run, spot, build };
+}
+const HOME = [-196 * M, 236 * M] as const;
+
+describe('the Velna', () => {
+  it('comes out the same twice over, also after another war', () => {
+    const play = (seed: number) => {
+      const g = game(field, { seed, computer: ['normal', 'hard'] });
+      for (let i = 0; i < 20 * 150; i++) {
+        g.step();
+        g.war.events.length = 0;
+      }
+      return g.war.hash();
+    };
+    const first = play(3);
+    expect(play(4)).not.toBe(first);
+    expect(play(3)).toBe(first);
+  });
+
+  it('builds a barracks, pays for it, and raises riflemen in it', () => {
+    const { w, run, build } = set();
+    const had = w.store[0].supplies;
+    const b = build('barracks', ...HOME);
+    expect(w.store[0].supplies).toBeLessThan(had);
+    const n = w.live.length;
+    expect(w.run({ k: 'train', side: 0, building: b.id, kind: 'rifle' })).toBe(true);
+    run(20);
+    expect(w.live.filter((u) => u.side === 0).length).toBeGreaterThanOrEqual(n - 13 + 4);
+  });
+
+  it('sets up in a house for half the price', () => {
+    const { w, run } = set();
+    let house = -1;
+    for (let h = 0; h < w.ground.nHouses && house < 0; h++)
+      if (!w.refuse(0, 'barracks', 0, 0, 0, h)) house = h;
+    expect(house).toBeGreaterThanOrEqual(0);
+    const had = w.store[0].supplies;
+    w.run({ k: 'build', side: 0, units: [], kind: 'barracks', x: 0, z: 0, yaw: 0, house });
+    expect(had - w.store[0].supplies).toBe(BUILDINGS.barracks.supplies / 2);
+    run(120, () => w.has(0, 'barracks'));
+    expect(w.has(0, 'barracks')).toBe(true);
+  });
+
+  it('refuses what is missing, too dear, too far or on a street', () => {
+    const { w } = set(100);
+    expect(w.refuse(0, 'armour', ...HOME, 0, -1)).toBe('needs:motors');
+    expect(w.refuse(0, 'barracks', ...HOME, 0, -1)).toBe('poor');
+    const rich = set().w;
+    expect(rich.refuse(0, 'barracks', ...HOME, 0, -1)).toBe('ground');
+    expect(['far', 'ground']).toContain(rich.refuse(0, 'barracks', 300 * M, 300 * M, 0, -1));
+  });
+
+  it('brings soldiers and a carrier to a place together, and takes it', () => {
+    const { w, run } = set();
+    const l = w.live.filter((u) => u.side === 0 && (u.kind === 'rifle' || u.kind === 'ifv'));
+    const [x, z] = [-62 * M, 150 * M];
+    w.run({ k: 'go', side: 0, units: l.map((u) => u.id), x, z, rush: false });
+    const at = new Map<number, number>();
+    run(120, () => {
+      for (const u of l)
+        if (!at.has(u.id) && w.dist(u.x - x, u.z - z) < 34 * M) at.set(u.id, w.tick);
+      return at.size === l.length;
+    });
+    expect(at.size).toBe(l.length);
+    const times = [...at.values()].sort((a, b) => a - b);
+    expect((times[times.length - 1] - times[0]) / 20).toBeLessThan(14);
+    run(30);
+    expect(w.holds[0].side).toBe(0);
+  });
+
+  it('lays a floating bridge that vehicles cross', () => {
+    const { w, run, build } = set();
+    build('barracks', ...HOME);
+    build('forward', -200 * M, 130 * M);
+    const s = { x: -160 * M, z: 20 * M };
+    expect(w.refuse(0, 'pontoon', s.x, s.z, 0, -1)).toBe('');
+    const engineers = w.live.filter((u) => u.side === 0 && u.kind === 'engineer').map((u) => u.id);
+    const order: Command = {
+      k: 'build',
+      side: 0,
+      units: engineers,
+      kind: 'pontoon',
+      ...s,
+      yaw: 0,
+      house: -1,
+    };
+    expect(w.run(order)).toBe(true);
+    const b = w.buildings[w.buildings.length - 1];
+    run(240, () => w.standing(b));
+    expect(w.standing(b)).toBe(true);
+    const car = w.live.find((u) => u.side === 0 && u.kind === 'ifv')!;
+    w.run({ k: 'go', side: 0, units: [car.id], x: b.x1, z: b.z1, rush: true });
+    let onDeck = false;
+    run(120, () => {
+      if (w.dist(car.x - b.x, car.z - b.z) < 12 * M) onDeck = true;
+      return car.there;
+    });
+    expect(onDeck).toBe(true);
+    expect(w.dist(car.x - b.x1, car.z - b.z1)).toBeLessThan(20 * M);
+  });
+
+  it('is won when the last command post falls', () => {
+    const { w, run } = set();
+    w.run({ k: 'scrap', side: 1, building: 1 });
+    run(2);
+    expect(w.over).toBe(null);
+    w.buildings[1].hp = 1;
+    w.buildings[1].dead = w.tick;
+    run(2);
+    expect(w.over).toBe(0);
+  });
+});

@@ -54,29 +54,47 @@ export function openGround(f: Field) {
   const free = (x: number, z: number, cost: Uint8Array) => cost[cellOf(x, z)] > 0;
   /** Cells that can be come to at all, on foot and on wheels: not a yard walled in all round. */
   const reach = [new Uint8Array(n), new Uint8Array(n)];
+  // Found again after every change, some cells a tick, and only then put to use.
+  const fresh = [new Uint8Array(n), new Uint8Array(n)];
   const stack = new Int32Array(n);
+  let top = 0;
+  /** 0 on foot, 1 on wheels, 2 nothing to do */
+  let pass = 2;
+  const put = (k: number) => {
+    if (fresh[pass][k] || !(pass ? tracks : foot)[k]) return;
+    fresh[pass][k] = 1;
+    stack[top++] = k;
+  };
+  const refill = () => {
+    fresh[pass].fill(0);
+    top = 0;
+    put(nearest(pass ? tracks : foot, PLACES[0].x, PLACES[0].z));
+  };
   const flood = () => {
-    [foot, tracks].forEach((cost, o) => {
-      const to = reach[o];
-      to.fill(0);
-      let top = 0;
-      const put = (k: number) => {
-        if (to[k] || !cost[k]) return;
-        to[k] = 1;
-        stack[top++] = k;
-      };
-      put(nearest(cost, PLACES[0].x, PLACES[0].z));
-      while (top) {
+    pass = 0;
+    refill();
+  };
+  const spill = (cells: number) => {
+    while (pass < 2 && cells > 0) {
+      const cost = pass ? tracks : foot;
+      const to = fresh[pass];
+      while (top && cells-- > 0) {
         const k = stack[--top];
         const i = k % N;
-        if (i > 0) put(k - 1);
-        if (i < N - 1) put(k + 1);
-        if (k >= N) put(k - N);
-        if (k < n - N) put(k + N);
+        if (i > 0 && !to[k - 1] && cost[k - 1]) put(k - 1);
+        if (i < N - 1 && !to[k + 1] && cost[k + 1]) put(k + 1);
+        if (k >= N && !to[k - N] && cost[k - N]) put(k - N);
+        if (k < n - N && !to[k + N] && cost[k + N]) put(k + N);
       }
-    });
+      if (top) return;
+      if (++pass === 2) {
+        reach[0].set(fresh[0]);
+        reach[1].set(fresh[1]);
+      } else refill();
+    }
   };
   flood();
+  spill(1 << 30);
   /** Sets `at` to the point itself if it can be stood on, else to the nearest that can. */
   const place = (x: number, z: number, cost: Uint8Array) => {
     const lim = HALF - CELL;
@@ -194,6 +212,7 @@ export function openGround(f: Field) {
   /** The way as far as it is known: the finished one, or none yet. */
   const known = (r: Road | null): Way | null => r?.now ?? null;
   const work = (cells: number) => {
+    spill(cells);
     while (cells > 0 && jobs.length) {
       const r = jobs[0];
       if (r.stale) {
@@ -278,10 +297,11 @@ export function openGround(f: Field) {
       if (kind === 'wire') foot[k] = 90;
       else if (kind === 'sandbags') tracks[k] = Math.max(tracks[k], 60);
       else if (!b.solid) {
-        tracks[k] = 0;
+        tracks[k] = reach[1][k] = 0;
         cover[k] = 90;
       } else {
         foot[k] = tracks[k] = 0;
+        reach[0][k] = reach[1][k] = 0;
         house[k] = OWN + id;
       }
     });

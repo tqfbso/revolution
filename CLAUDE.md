@@ -10,6 +10,10 @@ plays the live build. He is not a programmer: write to him in plain words, outco
   their own.
 - `/command/` is the company-scale scene Fabio is judging (`command/index.html`, `src/command/`,
   decision 008). It shares only the sound mixer and the noise functions with the rest.
+- `/front/` is the base-building game Fabio asked for on 23 December 2026 ("The Velna", decision 012,
+  design in `docs/FRONT.md`): rules in `src/sim/front/`, page in `src/front/`. It draws with
+  Brodna's code in `src/command/`, so look at both pages after a change there. Card pictures come
+  from `tools/front/icons.mjs`; `tools/front/battle.ts` plays wars without a screen.
 - `docs/ROADMAP.md` opens with the current direction; its later milestones wait to be re-planned.
   `docs/VISION.md` holds the art direction, `docs/DECISIONS.md` the choices that are expensive to
   reverse (add an entry for a new one). `docs/archive/` is Revolution I and a dropped plan.

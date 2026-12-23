@@ -21,7 +21,7 @@ import { openTown, type TownFile } from '../command/town';
 import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
-import { isBuilding, type Side } from '../sim/front/war';
+import type { Side } from '../sim/front/war';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
 import { hud, type Level } from './hud';
@@ -65,7 +65,19 @@ function fail(e: unknown) {
   document.body.append(d);
   throw e;
 }
-const icons = new Set<string>();
+/** pictures on the cards, made by tools/front/icons.mjs */
+const icons = new Set<string>([
+  ...Object.keys(BUILDINGS),
+  'rifle',
+  'gunner',
+  'rocket',
+  'engineer',
+  'ifv',
+  'tank',
+  'fire_he',
+  'fire_smoke',
+  'fire_eyes',
+]);
 
 async function start() {
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null));
@@ -619,6 +631,10 @@ async function start() {
     }
     for (const b of w.buildings)
       if (!b.dead && (b.side === p.me || b.known || w.over !== null)) put(b);
+    if (sitting) {
+      men.length = things.length = puts.length = 0;
+      sitting();
+    }
     marks.begin();
     if (going && !plain) hand?.ghosts(puts);
     people.draw(men, view.camera);
@@ -680,6 +696,51 @@ async function start() {
       hand?.step(marks, dt);
     }
     marks.end();
+  };
+  /** For the pictures on the cards: one thing alone. */
+  let sitting: (() => void) | null = null;
+  const portrait = async (kind: string, x: number, z: number, yaw: number) => {
+    const y = town.height(x, z);
+    const of = (k: string) => p.war.live.find((u) => u.kind === k && !u.side);
+    sitting = () => {
+      if (kind in BUILDINGS)
+        puts.push(
+          { kind: kind as Put['kind'], x, y: y + 0.1, z, yaw, done: 1, hurt: 0, side: 0 },
+          ...(kind === 'gunpit'
+            ? [{ kind: 'cannon' as const, x, y: y + 0.15, z, yaw, done: 1, hurt: 0, side: 0 }]
+            : []),
+        );
+      else if (kind === 'tank' || kind === 'ifv') {
+        const o = bodies.get(of('ifv')!)!;
+        const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
+        things.push({
+          ...o,
+          make: kind,
+          x,
+          y,
+          z,
+          q: q_,
+          turret: 0.25,
+          lift: 0.03,
+          kick: 0,
+          burnt: 0,
+        });
+      } else if (kind in UNITS) {
+        const f = figures.get(of('rifle')!)!;
+        const [pose, kit_] = (
+          {
+            rifle: ['aim', (1 << 1) | (1 << 8)],
+            gunner: ['aimk', (1 << 2) | (1 << 4)],
+            rocket: ['tube', (1 << 3) | (1 << 8)],
+            engineer: ['idle', (1 << 1) | (1 << 4) | (1 << 8)],
+          } as Record<string, [Figure['pose'], number]>
+        )[kind];
+        men.push({ ...f, x, y, z, yaw, pose, at: 0.8, since: 9, kit: kit_, hidden: false });
+      }
+    };
+    view.step(10);
+    draw(1, 0.001);
+    for (let i = 0; i < 2; i++) await sky.timed();
   };
   const drawn = (u: Unit) => (u.foot ? figures.get(u) : bodies.get(u)) ?? null;
 
@@ -915,7 +976,8 @@ async function start() {
           spots();
         },
         mm,
-        isBuilding,
+        portrait,
+        fx,
       },
     });
   if (q.has('still')) {

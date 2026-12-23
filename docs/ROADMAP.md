@@ -7,7 +7,15 @@ RTS are kept under [archive/](archive/). Which Three.js rendering features land 
 milestone is in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md); the rules for rendering code are in
 [.claude/rules/rendering.md](../.claude/rules/rendering.md).
 
-## Now (22 December 2026): companies on a real town
+## Now (23 December 2026): build a base, take the river
+
+After his fourth play of Brodna Fabio asked for base building back, with single soldiers and tanks
+under direct control, on the graphics, movement and voices of Brodna. That game is the Velna, at
+`/v2/front/` ([FRONT.md](FRONT.md), decision 012). The order: one full match against the computer
+that is fun, then co-op for two to four on one side, then more maps. Brodna's skirmish below stays
+playable as it is.
+
+## Before (22 December 2026): companies on a real town
 
 Fabio asked for a true version 2 and chose to command companies on Heartland's map. The first
 scene, the bridge at Brodna, he accepted as the base ("this is it"). It is now the full battle, at
