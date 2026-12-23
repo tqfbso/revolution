@@ -137,7 +137,8 @@ export async function machineView(): Promise<MachineView> {
         );
         return mix(c, char, burnt.mul(smoothstep(-0.9, 0.1, f.add(burnt)).mul(0.96)));
       })();
-      const rm = varying(extra.y);
+      // A hair more: 95 can arrive as 94.9999, and would turn into bare metal.
+      const rm = varying(extra.y).add(0.005);
       m.roughnessNode = mix(rm.floor().div(100).clamp(0.25, 1), float(0.95), burnt);
       m.metalnessNode = rm.fract().mul(burnt.oneMinus());
       if (nor) m.normalMap = nor;
@@ -157,7 +158,7 @@ export async function machineView(): Promise<MachineView> {
         [far, gf, null],
       ] as const) {
         const geo = pack([...geos.values()][0], ['_part', '_rm', '_run']);
-        const c = new Crowd(geo, look(make, geo, map, n), 30, 4);
+        const c = new Crowd(geo, look(make, geo, map, n), 64, 4);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
         set.set(make, c);
         group.add(c.mesh);

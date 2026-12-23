@@ -1,0 +1,91 @@
+# The Velna: base building on Brodna's ground
+
+Fabio, 23 December 2026: "base building has to be part of the game", with version 1's large maps
+and buildings that go up and get destroyed, under Brodna's graphics, movement and voices. The day
+before he had set the condition that the new game must feel, sound and look new. This is the design
+that answers both. It lives at `/front/` (`src/front/`, rules in `src/sim/front/`).
+
+## The match in one paragraph
+
+Two armies, one on each bank of the Velna, with a real town between them. Each starts with a command
+post, a few engineers and riflemen. You take the places that matter, lorries bring in what they
+yield, engineers put up a base, the base raises an army, and you cross the river and flatten the
+enemy's command post before he does it to you. Twenty-five to forty minutes.
+
+## What is new about the base
+
+1. **The town is building material.** Anything you can put up on open ground you can also set up in a
+   house that suits it, for half the price and half the time: a barracks in a block of flats, a
+   workshop in a factory hall, a gun nest behind any window. No two bases come out alike, and when
+   shells bring the house down you lose what was in it.
+2. **The river is the front, and you decide where it is crossed.** Two bridges stand at the start.
+   Engineers can throw a pontoon bridge over anywhere, and so can he. Pontoons can be sunk.
+3. **The base walks forward.** You build near what you already hold. A forward post by the bridge
+   mends vehicles, treats the wounded and opens new ground to build on.
+4. **Supply is something you see.** Places you hold load lorries, which drive to your nearest depot.
+   Nobody has to order them, but they can be ambushed and have to be kept safe.
+5. **Every building gives a button.** Mortar pits give barrages and smoke, a drone post gives eyes.
+   Lose the building, lose the button.
+
+## Command
+
+- You select and order single soldiers and vehicles, by click, box, or double click for all of a
+  kind. No companies, no squads.
+- **Move means move and fight.** People who meet an enemy on the way stop and deal with him. A
+  double right click is a run that stops for nothing.
+- **A mixed group arrives together.** Everybody in one order keeps the pace of whoever has furthest
+  to go, and at the end tanks stand in front of the men.
+- Idle soldiers take the best cover near them and shoot at whoever comes in reach, nearest first.
+- No pause during a battle. No help text to read: the first match says one thing to do at a time.
+
+## What things cost
+
+Two stores. **Supplies** pay for everything; every place yields them. **Fuel** is for vehicles and
+fire missions; only the station and the crossroads yield it. Every place held also raises the size
+of army you may have. Men are cheap and many, tanks are few: a tank takes eight places in the army,
+a soldier one.
+
+The numbers are in `src/sim/front/kinds.ts`.
+
+## How it ends
+
+Whoever has no command post left has lost.
+
+## Co-op
+
+Two to four people share one side: one base, one store, everybody may order anything. Orders are
+plain records carried out on a given tick (`Command` in `src/sim/front/war.ts`), and every machine
+works out the same battle from them, so co-op needs only to exchange them.
+
+## Models of the base
+
+Built by scripts in `art/front/`, in the way of `art/command/` (same `lib.py`, same true scale, same
+worn paint), and shipped in `public/models/front/`. For each kind, `<kind>.glb` with its pictures
+`<kind>.webp` and `<kind>_n.webp`, a `<kind>_far.glb` with about a seventh of the triangles, and
+`<kind>_ruin.glb`, which uses the same pictures. In Blender's axes the front is toward -y, as with
+the vehicles, and the origin is on the ground in the middle.
+
+| kind       | is                                                                    | across x deep, m | high, m |
+| ---------- | --------------------------------------------------------------------- | ---------------- | ------- |
+| `command`  | Command post: linked containers, earth walls, net, masts              | 16 x 24          | 5       |
+| `depot`    | Depot: crates, fuel bladders behind earth walls, a forklift           | 18 x 16          | 4       |
+| `barracks` | Barracks: two long tents on duckboards, a cook shelter                | 12 x 18          | 4       |
+| `motors`   | Motor pool: open steel shed, ramp, tyres, drums                       | 18 x 20          | 6       |
+| `armour`   | Tank workshop: sheet steel hall with a gantry crane, door in front    | 20 x 26          | 8       |
+| `forward`  | Forward post: tent with a white cross on green, generator, tool racks | 10 x 10          | 3       |
+| `mortars`  | Mortar pit: two tubes in a ring of earth walls, ready ammunition      | 10 x 10          | 2       |
+| `drones`   | Drone post: container with aerials, launch pads, a net                | 8 x 8            | 5       |
+| `bunker`   | Bunker: logs, earth and sandbags, a slot to the front                 | 6 x 6            | 2.4     |
+| `gunpit`   | Gun pit: a towed anti-tank gun in a sandbag ring                      | 8 x 8            | 2       |
+| `sandbags` | A length of sandbag wall                                              | 2 x 0.8          | 1       |
+| `wire`     | A length of coiled wire on stakes                                     | 2 x 1            | 1       |
+| `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                   | 6 x 8            | 1.2     |
+
+Every vertex carries `_part` (as on the vehicles: 1 turret or gun shield, 2 barrel; everything else
+0), `_rm` (as on the vehicles) and **`_step`**, 0 to 1: when in the building of it that piece
+appears. A piece has one value throughout. Ground sheets and earth walls come first, then frames,
+then skins and roofs, then aerials, nets and stores. The game lowers each piece into place when its
+time comes, so a half-built workshop is a frame without sheets.
+
+Up to 25,000 triangles for the large ones, 8,000 for the small, 1,500 for a length of wall. No glow,
+no bright colours, nothing that looks like science fiction.

@@ -1,0 +1,450 @@
+// What the armies put up: every building of a kind in one draw, each piece let down into place as
+// the work goes on. The models come from art/front.
+import * as THREE from 'three/webgpu';
+import {
+  attribute,
+  float,
+  Fn,
+  If,
+  mix,
+  normalLocal,
+  positionLocal,
+  positionWorld,
+  smoothstep,
+  texture,
+  uv,
+  varying,
+  vec3,
+} from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fbm } from '../client/noisetex';
+import { Crowd, pack } from '../command/crowd';
+import { model, picture } from '../command/models';
+import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
+
+type G = THREE.BufferGeometry;
+
+const BUILT = '../models/front/';
+/** near enough for the finest model, metres */
+const CLOSE = 120;
+/** the cloth of a flag takes the colour of its side */
+const CLOTH = 1;
+
+/** A pole and a flag, to say whose it is. */
+function flag(h: number): G {
+  const parts: G[] = [];
+  const add = (g: G, col: number, cloth: number) => {
+    const f = g.index ? g.toNonIndexed() : g;
+    f.deleteAttribute('uv');
+    const n = f.attributes.position.count;
+    const c = new THREE.Color(col);
+    const color = new Float32Array(n * 3);
+    const extra = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      c.toArray(color, i * 3);
+      extra[i * 4 + 1] = cloth;
+    }
+    f.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    f.setAttribute('extra', new THREE.BufferAttribute(extra, 4));
+    parts.push(f);
+  };
+  const pole = new THREE.CylinderGeometry(0.04, 0.05, h + 1, 8);
+  pole.translate(0, (h - 1) / 2, 0);
+  add(pole, 0x3a3f3c, 0);
+  const g = new THREE.PlaneGeometry(1.7, 1, 6, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 3) * 0.12);
+  g.translate(0.9, h - 0.6, 0);
+  add(g, 0x888888, CLOTH);
+  return mergeGeometries(parts);
+}
+
+/** Rubble in a unit square: chunks keep their size while the heap takes the size of the house. */
+function heap(seed: number): G {
+  let a = seed;
+  const rnd = () => {
+    a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff;
+    return a / 0x7fffffff;
+  };
+  const parts: G[] = [];
+  const top = (x: number, z: number) =>
+    Math.max(0, 1 - Math.max(Math.abs(x), Math.abs(z)) ** 2.2) *
+    (0.62 + 0.38 * Math.sin(x * 5 + z * 7 + seed));
+  const piece = (g: G, x: number, y: number, z: number, col: number) => {
+    const f = g.index ? g.toNonIndexed() : g;
+    const n = f.attributes.position.count;
+    const c = new THREE.Color(col).multiplyScalar(0.8 + rnd() * 0.4);
+    const color = new Float32Array(n * 3);
+    const extra = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      c.toArray(color, i * 3);
+      extra.set([x, y, z, col === 0 ? 1 : 0], i * 4);
+    }
+    f.deleteAttribute('uv');
+    f.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    f.setAttribute('extra', new THREE.BufferAttribute(extra, 4));
+    parts.push(f);
+  };
+  // The mound itself.
+  const m = new THREE.PlaneGeometry(2.16, 2.16, 14, 14);
+  m.rotateX(-Math.PI / 2);
+  const p = m.attributes.position;
+  const flat = new THREE.BufferGeometry();
+  const pos = new Float32Array(p.count * 3);
+  flat.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  flat.setIndex(m.index);
+  // The mound has no size of its own: all of it is in where its corners are.
+  const g = flat.toNonIndexed();
+  const at = m.toNonIndexed().attributes.position;
+  const count = at.count;
+  const color = new Float32Array(count * 3);
+  const extra = new Float32Array(count * 4);
+  const normal = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const x = at.getX(i);
+    const z = at.getZ(i);
+    extra.set([x, top(x, z) - 0.05, z, 0], i * 4);
+    const e = 0.08;
+    const n = new THREE.Vector3(
+      (top(x - e, z) - top(x + e, z)) * 1.5,
+      1,
+      (top(x, z - e) - top(x, z + e)) * 1.5,
+    );
+    n.normalize().toArray(normal, i * 3);
+    new THREE.Color(0x6b6054).multiplyScalar(0.82 + rnd() * 0.3).toArray(color, i * 3);
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  g.setAttribute('extra', new THREE.BufferAttribute(extra, 4));
+  parts.push(g);
+  const spin = (b: G) =>
+    b
+      .rotateX((rnd() - 0.5) * 1.1)
+      .rotateY(rnd() * 6.28)
+      .rotateZ((rnd() - 0.5) * 1.1);
+  for (let i = 0; i < 150; i++) {
+    const x = (rnd() * 2 - 1) * 1.05;
+    const z = (rnd() * 2 - 1) * 1.05;
+    const y = top(x, z);
+    const r = rnd();
+    if (r < 0.5)
+      piece(
+        spin(new THREE.BoxGeometry(0.3 + rnd() * 0.8, 0.2 + rnd() * 0.4, 0.3 + rnd() * 0.5)),
+        x,
+        y,
+        z,
+        rnd() < 0.5 ? 0x80503c : 0x948b7a,
+      );
+    else if (r < 0.72)
+      piece(spin(new THREE.BoxGeometry(1.2 + rnd() * 1.6, 0.24, 0.8 + rnd())), x, y, z, 0x989282);
+    else if (r < 0.9)
+      piece(spin(new THREE.BoxGeometry(0.16, 0.16, 2 + rnd() * 2.6)), x, y, z, 0x54432f);
+    else piece(spin(new THREE.BoxGeometry(1.1 + rnd(), 0.08, 1 + rnd())), x, y, z, 0x74432f);
+  }
+  return mergeGeometries(parts);
+}
+
+const OURS = new THREE.Color(0x2f5b86);
+const THEIRS = new THREE.Color(0x8c3b2c);
+
+/** Painted earth, stone and cloth; `side` colours the cloth of a flag. */
+const skin = (side?: THREE.Node<'float'>) =>
+  Fn(() => {
+    const base = varying(attribute<'vec3'>('color', 'vec3')).toVar();
+    const q = positionWorld;
+    if (side) {
+      const dyed = varying(attribute<'vec4'>('extra', 'vec4').y);
+      const mine = vec3(OURS.r, OURS.g, OURS.b);
+      const other = vec3(THEIRS.r, THEIRS.g, THEIRS.b);
+      base.assign(mix(base, mix(mine, other, side), dyed));
+    }
+    const grime = fbm(q.xz.mul(0.8).add(q.yy.mul(0.7)));
+    const fine = fbm(q.xz.mul(3.1).add(q.yy.mul(2.3)));
+    return base.mul(grime.mul(0.22).add(fine.mul(0.12)).add(0.96));
+  })();
+
+/** Where one stands: middle, height, and the way its front looks. */
+export interface Put {
+  kind: BuildingKind | 'sign' | 'pole';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** work done, harm taken, 0 to 1 */
+  done: number;
+  hurt: number;
+  side: number;
+  /** not there yet, only shown where it would go: 1 it may, 2 it may not */
+  ghost?: number;
+  /** what is left of it */
+  ruin?: boolean;
+  /** which way the gun in a gun pit looks, turned from its front */
+  aim?: number;
+}
+/** Trodden earth under a building, made level. */
+export interface Pad {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  hw: number;
+  hl: number;
+}
+export interface Heap {
+  x: number;
+  y: number;
+  z: number;
+  c: number;
+  s: number;
+  hl: number;
+  hw: number;
+  /** how high it lies when it has settled, and how far it has come, 0 to 1 */
+  high: number;
+  up: number;
+}
+
+const turned = (a: THREE.Node<'vec4'>) => {
+  const c = a.w.cos().toVar();
+  const s = a.w.sin().toVar();
+  return (v: THREE.Node<'vec3'>) =>
+    vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+};
+
+export interface Marks {
+  bunker: { slot: P3 };
+  drones: { pads: P3[] };
+  gunpit: { turret: P3; gun: P3; muzzle: P3 };
+  mortars: { muzzles: P3[] };
+}
+type P3 = [number, number, number];
+
+export async function baseView() {
+  const group = new THREE.Group();
+  const marks = (await (await fetch(`${BUILT}marks.json`)).json()) as Marks;
+
+  const look =
+    (map: THREE.Texture, nor: THREE.Texture | null, gun: P3 | null, ruin: boolean) =>
+    (slots: THREE.Node<'vec4'>[]) => {
+      const [a, b, t] = slots;
+      const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
+      const extra = attribute<'vec4'>('extra', 'vec4');
+      m.positionNode = Fn(() => {
+        const p = positionLocal.toVar();
+        const n = normalLocal.toVar();
+        // Each piece is let down into its place when its turn in the work comes.
+        const k = ruin ? float(1) : smoothstep(extra.z, extra.z.add(0.09), b.x.mul(1.1)).toVar();
+        if (gun)
+          If(extra.x.greaterThan(0.5), () => {
+            const c = t.x.cos().toVar();
+            const s = t.x.sin().toVar();
+            const swing = (v: THREE.Node<'vec3'>) =>
+              vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+            const o = vec3(...gun);
+            p.assign(swing(p.sub(o)).add(o));
+            n.assign(swing(n));
+          });
+        p.y.addAssign(k.oneMinus().mul(1.6));
+        const turn = turned(a);
+        normalLocal.assign(turn(n));
+        return turn(p)
+          .mul(k.greaterThan(0.001).select(float(1), float(0)))
+          .add(a.xyz);
+      })();
+      const hurt = varying(b.y);
+      const ghost = varying(b.w);
+      const soot = varying(extra.z);
+      m.colorNode = Fn(() => {
+        const base = texture(map, uv()).rgb.toVar();
+        const q = positionWorld;
+        const f = fbm(q.xz.mul(0.8).add(q.yy.mul(0.7)));
+        const char = mix(vec3(0.026, 0.023, 0.021), vec3(0.12, 0.095, 0.075), f.mul(0.5).add(0.5));
+        if (ruin) base.assign(mix(base, char, soot.mul(0.92)));
+        else {
+          const burn = smoothstep(-0.35, 0.5, f.add(hurt.mul(1.5)).sub(0.7)).mul(hurt);
+          base.assign(mix(base, char, burn.mul(0.85)));
+          const no = ghost.greaterThan(1.5).select(float(1), float(0));
+          const tint = mix(vec3(0.42, 0.62, 0.4), vec3(0.72, 0.2, 0.14), no);
+          base.assign(mix(base, tint, ghost.greaterThan(0.5).select(float(0.72), float(0))));
+        }
+        return base;
+      })();
+      // A hair more: 95 can arrive as 94.9999, and would turn into bare metal.
+      const rm = varying(extra.y).add(0.005);
+      const rough = rm.floor().div(100).clamp(0.25, 1);
+      m.roughnessNode = ruin ? mix(rough, float(0.95), soot) : rough;
+      m.metalnessNode = ruin ? rm.fract().mul(soot.oneMinus()) : rm.fract();
+      if (nor) m.normalMap = nor;
+      return m;
+    };
+
+  interface Kind {
+    near: Crowd;
+    far: Crowd;
+    ruin: Crowd;
+  }
+  const kinds = new Map<BuildingKind, Kind>();
+  await Promise.all(
+    (Object.keys(BUILDINGS) as BuildingKind[]).map(async (kind) => {
+      const [near, far, ruin, map, nor] = await Promise.all([
+        model(kind, BUILT),
+        model(`${kind}_far`, BUILT),
+        model(`${kind}_ruin`, BUILT),
+        picture(kind, true, BUILT),
+        picture(`${kind}_n`, false, BUILT),
+      ]);
+      const [g, gf, gr] = [near, far, ruin].map((o) =>
+        pack([...o.values()][0], ['_part', '_rm', '_step']),
+      );
+      const gun = kind === 'gunpit' ? marks.gunpit.turret : null;
+      const many = kind === 'sandbags' || kind === 'wire' ? 780 : kind === 'pontoon' ? 90 : 24;
+      const crowd = (geo: G, n: THREE.Texture | null, max: number, lost: boolean) => {
+        const c = new Crowd(geo, look(map, n, gun, lost), max, 3);
+        c.mesh.castShadow = c.mesh.receiveShadow = true;
+        c.mesh.name = kind;
+        group.add(c.mesh);
+        return c;
+      };
+      const k = {
+        near: crowd(g, nor, many, false),
+        far: crowd(gf, null, many, false),
+        ruin: crowd(gr, nor, many > 100 ? 120 : 40, true),
+      };
+      group.add(k.near.shadeWith(gf, look(map, null, gun, false)));
+      kinds.set(kind, k);
+    }),
+  );
+
+  // Flags: on a house that has been taken over, and by each building.
+  const cloth = (slots: THREE.Node<'vec4'>[]) => {
+    const [a, b] = slots;
+    const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.9 });
+    m.positionNode = Fn(() => {
+      const turn = turned(a);
+      normalLocal.assign(turn(normalLocal));
+      return turn(positionLocal).add(a.xyz);
+    })();
+    m.colorNode = skin(varying(b.z));
+    return m;
+  };
+  const flags = { sign: flag(3.8), pole: flag(6.4) };
+  const poles = Object.fromEntries(
+    Object.entries(flags).map(([k, g]) => {
+      const c = new Crowd(g, cloth, 120, 2);
+      c.mesh.geometry.setAttribute('color', g.getAttribute('color'));
+      c.mesh.castShadow = c.mesh.receiveShadow = true;
+      group.add(c.mesh);
+      return [k, c];
+    }),
+  ) as Record<keyof typeof flags, Crowd>;
+
+  // Earth thrown up to make the ground level: a block with its top at the building's foot.
+  const block = new THREE.BoxGeometry(2, 4, 2);
+  block.translate(0, -2, 0);
+  const earth = new Float32Array(block.attributes.position.count * 3);
+  for (let i = 0; i < earth.length; i += 3) new THREE.Color(0x6a604d).toArray(earth, i);
+  block.setAttribute('color', new THREE.BufferAttribute(earth, 3));
+  const pads = new Crowd(
+    block,
+    (slots) => {
+      const [a, b] = slots;
+      const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+      m.positionNode = Fn(() => {
+        const turn = turned(a);
+        normalLocal.assign(turn(normalLocal));
+        // Wider at the bottom: loose earth does not stand up straight.
+        const out = positionLocal.y.mul(-0.3);
+        const p = vec3(
+          positionLocal.x.mul(b.x.add(out)),
+          positionLocal.y,
+          positionLocal.z.mul(b.y.add(out)),
+        );
+        return turn(p).add(a.xyz);
+      })();
+      m.colorNode = skin();
+      return m;
+    },
+    90,
+    2,
+  );
+  pads.mesh.geometry.setAttribute('color', block.getAttribute('color'));
+  pads.mesh.receiveShadow = true;
+  group.add(pads.mesh);
+
+  const fallen = (slots: THREE.Node<'vec4'>[]) => {
+    const [a, b, c] = slots;
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
+    m.positionNode = Fn(() => {
+      const mid = attribute<'vec4'>('extra', 'vec4').xyz;
+      const p = vec3(mid.x.mul(b.x), mid.y.mul(b.z).mul(c.x), mid.z.mul(b.y)).add(
+        positionLocal.mul(c.y),
+      );
+      const turn = (v: THREE.Node<'vec3'>) =>
+        vec3(v.x.mul(a.w).sub(v.z.mul(b.w)), v.y, v.x.mul(b.w).add(v.z.mul(a.w)));
+      normalLocal.assign(turn(normalLocal));
+      return turn(p)
+        .add(a.xyz)
+        .sub(vec3(0, c.x.oneMinus().mul(1.2), 0));
+    })();
+    m.colorNode = skin();
+    return m;
+  };
+  const heaps = [3, 11, 29].map((seed) => {
+    const g = heap(seed);
+    const c = new Crowd(g, fallen, 80, 3);
+    c.mesh.geometry.setAttribute('color', g.getAttribute('color'));
+    c.mesh.castShadow = c.mesh.receiveShadow = true;
+    group.add(c.mesh);
+    return c;
+  });
+  const all = [...kinds.values()].flatMap((k) => [k.near, k.far, k.ruin]);
+  all.push(poles.sign, poles.pole);
+  const row = new Float32Array(12);
+  return {
+    group,
+    marks,
+    draw(
+      list: readonly Put[],
+      ruins: readonly Heap[],
+      level: readonly Pad[],
+      camera: THREE.PerspectiveCamera,
+    ) {
+      pads.begin();
+      for (const o of level) {
+        const k = pads.next();
+        if (k >= 0) pads.data.set([o.x, o.y, o.z, o.yaw, o.hw, o.hl, 0, 0], k);
+      }
+      pads.end();
+      for (const c of all) c.begin();
+      const eye = camera.position;
+      const one = (c: Crowd, o: Put, x: number, z: number) => {
+        const k = c.next();
+        if (k < 0) return;
+        row.set([x, o.y, z, o.yaw, o.done, o.hurt, o.side, o.ghost ?? 0, o.aim ?? 0, 0, 0, 0]);
+        c.data.set(c.vecs === 3 ? row : row.subarray(0, 8), k);
+      };
+      for (const o of list) {
+        if (o.kind === 'sign' || o.kind === 'pole') {
+          one(poles[o.kind], o, o.x, o.z);
+          continue;
+        }
+        const k = kinds.get(o.kind)!;
+        const d = Math.hypot(o.x - eye.x, o.y - eye.y, o.z - eye.z);
+        const c = o.ruin ? k.ruin : d < CLOSE ? k.near : k.far;
+        // A wall is three lengths of two metres.
+        if (o.kind === 'sandbags' || o.kind === 'wire')
+          for (const i of [-2, 0, 2])
+            one(c, o, o.x + i * Math.cos(o.yaw), o.z - i * Math.sin(o.yaw));
+        else one(c, o, o.x, o.z);
+      }
+      for (const c of all) c.end();
+      for (const c of heaps) c.begin();
+      ruins.forEach((o, i) => {
+        const c = heaps[i % heaps.length];
+        const k = c.next();
+        const size = Math.min(1.7, 0.75 + Math.sqrt(o.hl * o.hw) * 0.07);
+        if (k >= 0) c.data.set([o.x, o.y, o.z, o.c, o.hl, o.hw, o.high, o.s, o.up, size, 0, 0], k);
+      });
+      for (const c of heaps) c.end();
+    },
+  };
+}

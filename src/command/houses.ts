@@ -18,6 +18,7 @@ import {
   Loop,
   mix,
   normalWorldGeometry,
+  positionLocal,
   positionWorld,
   smoothstep,
   textureLoad,
@@ -36,6 +37,7 @@ import {
   HALL,
   HOUSE,
   LAND,
+  NEAR,
   SHED,
   TOWNHOUSE,
   type House,
@@ -1383,6 +1385,8 @@ export interface Houses {
   /** Blows a hole at a point of a house. */
   hit(h: House, x: number, y: number, z: number, r: number, soot: number): void;
   breakable(h: House): boolean;
+  /** How far a house has come down, 0 standing to 1 gone; only where houses can fall. */
+  fall(h: House, k: number): void;
 }
 
 /** Which long side looks on the street: 1 or -1. */
@@ -1408,38 +1412,72 @@ function streetSide(town: Town, h: House): number {
   return side;
 }
 
-export function houses(town: Town): Houses {
+/** Lets a house go down: it sinks and leans as its walls give, and is gone at the end. */
+function falling(m: THREE.MeshStandardNodeMaterial, rows: THREE.DataTexture) {
+  m.positionNode = Fn(() => {
+    const row = attribute<'vec4'>('info', 'vec4').w.add(0.5).floor().div(32).floor();
+    const k = textureLoad(rows, ivec2(int(0), int(row))).z;
+    const at = textureLoad(rows, ivec2(int(HOLES + 1), int(row)));
+    const p = positionLocal.toVar();
+    const up = p.y.sub(at.x).max(0);
+    const lean = up.mul(k.mul(k.oneMinus())).mul(0.5);
+    const crumble = noise(p.xz.mul(0.31).add(p.yy.mul(0.17)))
+      .mul(k)
+      .mul(1.6);
+    return vec3(
+      p.x.add(lean.mul(at.z)).add(crumble),
+      p.y.sub(k.mul(at.y)).add(crumble),
+      p.z.add(lean.mul(at.w)).sub(crumble),
+    );
+  })();
+}
+
+/** `falls`: any house of the fine grids can come down, not only have holes shot in it. */
+export function houses(town: Town, falls = false): Houses {
   const group = new THREE.Group();
   const whole = new THREE.MeshStandardNodeMaterial();
   surface(whole, null);
   const near = town.houses.filter(
     (h) => Math.hypot(h.x - BX, h.z - BZ) < BREAK && h.style !== SHED,
   );
+  const holed = near.length;
+  if (falls) {
+    // The first row after those is for houses that never fall.
+    const first = new Set(near);
+    near.push(
+      ...town.houses.filter(
+        (h) => !first.has(h) && Math.abs(h.x) < NEAR - 5 && Math.abs(h.z) < NEAR - 5,
+      ),
+    );
+  }
   const row = new Map(near.map((h, i) => [h.id, i]));
-  const data = new Float32Array((HOLES + 1) * near.length * 4);
-  const tex = new THREE.DataTexture(
-    data,
-    HOLES + 1,
-    near.length,
-    THREE.RGBAFormat,
-    THREE.FloatType,
-  );
+  const wide = HOLES + (falls ? 2 : 1);
+  const rows = near.length + (falls ? 1 : 0);
+  const data = new Float32Array(wide * rows * 4);
+  if (falls)
+    near.forEach((h, i) => {
+      const a = h.seed * 40;
+      data.set([h.base, h.h + h.roof + 4, Math.cos(a), Math.sin(a)], (i * wide + HOLES + 1) * 4);
+    });
+  const tex = new THREE.DataTexture(data, wide, rows, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
   const broken = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
     shadowSide: THREE.DoubleSide,
   });
   surface(broken, tex);
+  if (falls) for (const m of [whole, broken]) falling(m, tex);
 
   const tiles = new Map<string, Shell>();
   for (const h of town.houses) {
     const r = row.get(h.id);
-    const size = r === undefined ? 512 : 130;
-    const key = `${r === undefined ? 'w' : 'b'}${Math.floor(h.x / size)},${Math.floor(h.z / size)}`;
+    const open = r !== undefined && r < holed;
+    const size = open ? 130 : 512;
+    const key = `${open ? 'b' : 'w'}${Math.floor(h.x / size)},${Math.floor(h.z / size)}`;
     let s = tiles.get(key);
     if (!s) tiles.set(key, (s = new Shell(h)));
-    s.row = r ?? 0;
-    build(s, h, r !== undefined, streetSide(town, h));
+    s.row = r ?? (falls ? near.length : 0);
+    build(s, h, open, streetSide(town, h));
   }
   for (const [key, s] of tiles) {
     const mesh = new THREE.Mesh(s.geometry(), key[0] === 'w' ? whole : broken);
@@ -1449,11 +1487,11 @@ export function houses(town: Town): Houses {
   const next = new Uint8Array(near.length);
   return {
     group,
-    breakable: (h) => row.has(h.id),
+    breakable: (h) => (row.get(h.id) ?? holed) < holed,
     hit(h, x, y, z, r, soot) {
       const k = row.get(h.id);
-      if (k === undefined) return;
-      const at = k * (HOLES + 1) * 4;
+      if (k === undefined || k >= holed) return;
+      const at = k * wide * 4;
       data[at] = 1;
       data[at + 1] = Math.max(data[at + 1], soot);
       const slot = at + (1 + (next[k]++ % HOLES)) * 4;
@@ -1461,6 +1499,12 @@ export function houses(town: Town): Houses {
       data[slot + 1] = y;
       data[slot + 2] = z;
       data[slot + 3] = r;
+      tex.needsUpdate = true;
+    },
+    fall(h, k) {
+      const at = row.get(h.id);
+      if (at === undefined || !falls) return;
+      data[at * wide * 4 + 2] = k;
       tex.needsUpdate = true;
     },
   };

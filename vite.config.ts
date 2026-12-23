@@ -63,8 +63,10 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2000,
-    // The field prototype is the front page; the company battle has a page of its own.
-    rollupOptions: { input: { index: 'index.html', command: 'command/index.html' } },
+    // The field prototype is the front page; the company battle and the Velna have pages of their own.
+    rollupOptions: {
+      input: { index: 'index.html', command: 'command/index.html', front: 'front/index.html' },
+    },
   },
   worker: { format: 'es' },
   // Whole games are simulated in the tests; a shared CI runner needs more than the 5 s default.

@@ -1,0 +1,401 @@
+:root {
+  --panel: #23251fee;
+  --edge: #3b3e34;
+  --text: #ece6d4;
+  --soft: #a9a593;
+  --blue: #6fa3d6;
+  --red: #d8654c;
+  --gold: #d9b65e;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #7f8584;
+  color: var(--text);
+  font:
+    13px/1.4 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas {
+  display: block;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+#top {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  gap: 20px;
+  padding: 8px 16px;
+  font-variant-numeric: tabular-nums;
+}
+#top div {
+  min-width: 70px;
+}
+#top b {
+  display: block;
+  font-size: 19px;
+  line-height: 1.15;
+  font-weight: 600;
+}
+#top span {
+  font-size: 11px;
+  color: var(--soft);
+}
+#top .low b {
+  color: var(--red);
+}
+#mini {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  width: 236px;
+  height: 236px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: crosshair;
+}
+#mini canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#cards {
+  position: fixed;
+  left: 262px;
+  bottom: 12px;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+}
+#cards .row {
+  display: flex;
+  gap: 5px;
+  align-items: stretch;
+}
+#cards .row > em {
+  width: 14px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--soft);
+}
+.card {
+  position: relative;
+  width: 74px;
+  height: 90px;
+  padding: 0;
+  border: 1px solid #4a4d41;
+  border-radius: 2px;
+  background: #34372e;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+}
+.card img {
+  position: absolute;
+  inset: 0 0 22px;
+  width: 100%;
+  height: 48px;
+  object-fit: cover;
+}
+.card .n {
+  position: absolute;
+  left: 4px;
+  right: 2px;
+  top: 49px;
+  font-size: 10.5px;
+  line-height: 1.05;
+  font-weight: 600;
+  text-shadow: 0 1px 2px #000a;
+}
+.card .p {
+  position: absolute;
+  left: 4px;
+  bottom: 1px;
+  font-size: 10.5px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.card .p i {
+  font-style: normal;
+  color: var(--gold);
+}
+.card .k {
+  position: absolute;
+  right: 3px;
+  top: 2px;
+  font-size: 10px;
+  color: var(--soft);
+  text-shadow: 0 1px 2px #000;
+}
+.card .q {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: var(--blue);
+  color: #14202b;
+  font-weight: 700;
+  font-size: 11px;
+}
+.card .g {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--blue);
+}
+.card:hover {
+  border-color: #8b8d7a;
+}
+.card.on {
+  border-color: var(--text);
+  background: #4a4e40;
+}
+.card.off {
+  opacity: 0.42;
+}
+.card.poor .p {
+  color: var(--red);
+}
+.card.next {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+#tip {
+  position: fixed;
+  display: none;
+  width: 236px;
+  padding: 9px 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+#tip b {
+  display: block;
+  font-size: 14px;
+}
+#tip p {
+  margin: 3px 0 0;
+}
+#tip .why {
+  color: var(--gold);
+}
+#pick {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  width: 232px;
+  padding: 10px 13px;
+  display: none;
+}
+#pick b {
+  font-size: 15px;
+}
+#pick p {
+  margin: 2px 0 0;
+  color: var(--soft);
+}
+#pick .hp {
+  height: 4px;
+  margin: 6px 0;
+  background: #14150f;
+}
+#pick .hp i {
+  display: block;
+  height: 100%;
+  background: #8fae7a;
+}
+#pick button {
+  margin: 8px 6px 0 0;
+  padding: 5px 10px;
+  border: 1px solid #55594b;
+  border-radius: 2px;
+  background: #3a3e33;
+  cursor: pointer;
+}
+#hint {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  max-width: 470px;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.35;
+}
+#hint button {
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+#net {
+  position: fixed;
+  left: 12px;
+  bottom: 258px;
+  width: 330px;
+  pointer-events: none;
+}
+#net p {
+  margin: 4px 0 0;
+  padding: 4px 9px;
+  width: fit-content;
+  background: #1b1c17c9;
+  border-radius: 2px;
+  transition: opacity 0.6s;
+}
+#say {
+  position: fixed;
+  display: none;
+  padding: 3px 8px;
+  font-size: 12px;
+  pointer-events: none;
+  transform: translate(16px, 14px);
+  z-index: 4;
+}
+#say.no {
+  color: #f0a08e;
+}
+#box {
+  position: fixed;
+  display: none;
+  border: 1px solid #f0ead8;
+  background: #f0ead81c;
+  pointer-events: none;
+}
+.tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 1px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  background: #1b1c17c4;
+  border-radius: 2px;
+  border-bottom: 2px solid #d8d2bf;
+}
+.tag.s0 {
+  border-color: var(--blue);
+}
+.tag.s1 {
+  border-color: var(--red);
+}
+#sheet {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 470px;
+  transform: translate(-50%, -50%);
+  padding: 26px 32px 28px;
+  z-index: 8;
+}
+#sheet h1 {
+  margin: 0 0 4px;
+  font-size: 34px;
+  line-height: 1.1;
+}
+#sheet p {
+  margin: 8px 0;
+  font-size: 14.5px;
+}
+#sheet .levels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 16px 0 14px;
+}
+#sheet .levels button {
+  padding: 9px 8px;
+  border: 1px solid #55594b;
+  border-radius: 2px;
+  background: #34372e;
+  cursor: pointer;
+}
+#sheet .levels button b {
+  display: block;
+  font-size: 15px;
+}
+#sheet .levels button span {
+  font-size: 11.5px;
+  color: var(--soft);
+}
+#sheet .levels button.on {
+  border-color: var(--text);
+  background: #4a4e40;
+}
+#sheet .go {
+  width: 100%;
+  padding: 13px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--blue);
+  color: #101a24;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#sheet .go:disabled {
+  background: #59606a;
+  cursor: default;
+}
+#sheet table {
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+#sheet td {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--edge);
+}
+#sheet td + td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#build {
+  position: fixed;
+  right: 8px;
+  top: 6px;
+  font-size: 10.5px;
+  color: #1b1c17aa;
+  pointer-events: none;
+}
+@media (max-width: 1180px) {
+  .card {
+    width: 62px;
+  }
+}
+@media (max-width: 1500px) {
+  #pick {
+    bottom: 228px;
+  }
+}
+body.plain > :not(canvas) {
+  display: none !important;
+}

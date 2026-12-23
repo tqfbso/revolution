@@ -6,10 +6,10 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export const BASE = '../models/command/';
 
 /** The meshes of a model file by name, moved into their file's own frame. */
-export async function model(name: string): Promise<Map<string, THREE.BufferGeometry>> {
+export async function model(name: string, base = BASE): Promise<Map<string, THREE.BufferGeometry>> {
   const g = await new GLTFLoader()
     .setMeshoptDecoder(MeshoptDecoder)
-    .loadAsync(`${BASE}${name}.glb`);
+    .loadAsync(`${base}${name}.glb`);
   g.scene.updateMatrixWorld(true);
   const out = new Map<string, THREE.BufferGeometry>();
   g.scene.traverse((o) => {
@@ -30,8 +30,8 @@ export async function model(name: string): Promise<Map<string, THREE.BufferGeome
   return out;
 }
 
-export async function picture(name: string, colour: boolean): Promise<THREE.Texture> {
-  const t = await new THREE.TextureLoader().loadAsync(`${BASE}${name}.webp`);
+export async function picture(name: string, colour: boolean, base = BASE): Promise<THREE.Texture> {
+  const t = await new THREE.TextureLoader().loadAsync(`${base}${name}.webp`);
   t.flipY = false;
   t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.anisotropy = 8;

@@ -50,7 +50,12 @@ export async function greenery(
   town: Town,
   w: Ways,
   samples: number,
-): Promise<{ group: THREE.Group; step(camera: THREE.PerspectiveCamera): void }> {
+): Promise<{
+  group: THREE.Group;
+  step(camera: THREE.PerspectiveCamera): void;
+  /** Clears whatever grows where `on` says so, within r of a point. */
+  cut(x: number, z: number, r: number, on: (x: number, z: number) => boolean): void;
+}> {
   const [geos, twigs] = await Promise.all([model('trees'), picture('twigs', true)]);
   const group = new THREE.Group();
   const spots = new Map<string, number[]>();
@@ -243,6 +248,14 @@ export async function greenery(
   const mat = new THREE.Matrix4();
   return {
     group,
+    cut(x, z, r, on) {
+      for (const p of [...stands.flatMap((t) => t.patches), ...grass.patches]) {
+        if (Math.abs(p.x - x) > r + 450 || Math.abs(p.z - z) > r + 450) continue;
+        for (let i = 0; i < p.data.length; i += 8)
+          if (on(p.data[i], p.data[i + 2])) p.data[i + 3] = 0;
+      }
+      lens.makeScale(0, 0, 0);
+    },
     step(camera) {
       // While the eye rests there is nothing to choose again.
       if (camera.matrixWorld.equals(was) && camera.projectionMatrix.equals(lens)) return;
