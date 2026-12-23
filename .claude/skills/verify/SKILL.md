@@ -30,6 +30,8 @@ Rebuild after an edit, restart the server after a rebuild, and stop it when you 
 - Battle rules or balance: `npx vite-node tools/fieldrun.ts flank 1`, or `all 4` for every plan
   over four seeds.
 - Co-op: `node tools/coopcheck.mjs 20` plays a host and a guest and fails if their hashes differ.
+  For the Velna `node tools/front/coopcheck.mjs`, with a folder as argument for pictures; it says at
+  the top how to go over a real WebRTC line.
 - Something else: write a short Playwright script in a temporary folder in the way of
   `tools/shot.mjs`, using the mouse as a player would.
 

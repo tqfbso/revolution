@@ -164,3 +164,13 @@ to be part of the game. `/front/` is that game ([FRONT.md](FRONT.md)); `/command
 - Heartland had put version 1's base on a real map and Fabio called it "version 1.2". So the base is
   new in kind: most of it can be set up in the houses of the town, the river can be bridged anywhere,
   and supplies come on lorries that can be ambushed.
+
+## 013 Friends share one side of the Velna, in lockstep, with the host's page as the clock
+
+- Only orders travel, as in Revolution I and the block battle, but in code of its own
+  (`src/front/coop/`): the older one knows other orders, and its host kept no record.
+- The host keeps every order of the battle. That one record serves whoever joins late, reloads or
+  loses the line, so there is a single way in. Ten minutes of battle take some seconds to play through.
+- One base, one store, one army, and nobody owns a unit. Friends see each other's selection instead.
+- The meeting point is the public PeerJS server. If it proves unreliable, only `link.ts` changes.
+- CI plays a war in Node, Chromium, Firefox and WebKit, and three browsers in one battle.

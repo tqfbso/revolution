@@ -426,3 +426,100 @@ button {
 body.plain > :not(canvas) {
   display: none !important;
 }
+
+/* playing with friends */
+#sheet .friends {
+  margin: 0 0 14px;
+}
+#sheet .friends button {
+  padding: 9px 14px;
+  border: 1px solid #55594b;
+  border-radius: 2px;
+  background: #34372e;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#sheet .friends .ask {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+}
+#sheet .friends .link {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+#sheet .friends input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: #191a16;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#sheet .friends .name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 14.5px;
+}
+#sheet .friends .who {
+  margin: 5px 0;
+}
+.who i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+.who.away {
+  opacity: 0.45;
+}
+#sheet .soft {
+  color: var(--soft);
+}
+#party {
+  position: fixed;
+  left: 12px;
+  top: 74px;
+  max-width: 230px;
+  padding: 7px 12px 8px;
+}
+#party p {
+  margin: 2px 0;
+}
+#party .who {
+  cursor: pointer;
+}
+#party .foot p {
+  font-size: 11px;
+  color: var(--soft);
+}
+#party.bad .foot p {
+  font-size: 13px;
+  color: var(--gold);
+}
+#party button {
+  margin-top: 4px;
+  padding: 3px 9px;
+  border: 1px solid #55594b;
+  border-radius: 2px;
+  background: #3a3e33;
+  font-size: 12px;
+  cursor: pointer;
+}
+#mini .view {
+  position: absolute;
+  width: 26px;
+  height: 18px;
+  border: 1.5px solid;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
