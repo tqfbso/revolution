@@ -6,7 +6,7 @@ import { game, type Setup } from '../sim/front/game';
 import { BUILDINGS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
 import { type Building, type Command, TPS, type Unit } from '../sim/front/war';
-import type { Town } from '../command/town';
+import { type Town, WATER } from '../command/town';
 
 export type { Building, Command, Unit };
 export const TICK = 1 / TPS;
@@ -16,7 +16,7 @@ export const mm = (v: number) => Math.round(v * M);
 
 export const places = PLACES.map((p) => ({ key: p.key, x: p.x / M, z: p.z / M, r: p.r / M }));
 /** the deck of a floating bridge */
-export const DECK = -0.2;
+export const DECK = WATER + 0.65;
 
 type Plain<T> = T extends unknown ? Omit<T, 'side'> : never;
 /** An order without saying whose it is. */

@@ -17,7 +17,7 @@ import { kickHull, type Lean, moveHull, moveMan, type Told } from '../command/mo
 import { loadField } from '../command/play';
 import { sound } from '../command/sound';
 import { drawStreet, layStreet } from '../command/street';
-import { openTown, type TownFile } from '../command/town';
+import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
@@ -125,15 +125,15 @@ async function start() {
   await renderer.init();
   size();
   addEventListener('resize', size);
-  const [people, machines, fx, green] = await Promise.all([
+  const [people, machines, bases, fx, green] = await Promise.all([
     menView(),
     machineView(),
+    baseView(),
     effects(town.height),
     growing,
   ]);
   const land = ground(town, renderer);
   const homes = houses(town, true);
-  const bases = baseView();
   scene.add(await drawStreet(town, lay));
 
   // ---------------------------------------------------------------- the war
@@ -193,6 +193,8 @@ async function start() {
   const feet = new Map<Building, number>();
   const pads: Pad[] = [];
   const heaps: Heap[] = [];
+  /** what is left of buildings, where nothing new has been built */
+  const ruins: Put[] = [];
   /** houses and buildings on their way down */
   const coming: { house: number; heap: Heap; t: number; long: number }[] = [];
   const fires: { x: number; z: number; from: Source[] }[] = [];
@@ -212,7 +214,15 @@ async function start() {
       });
   };
   const clearFor = (b: Building) => {
-    if (b.house >= 0 || b.kind === 'pontoon' || b.kind === 'sandbags' || b.kind === 'wire') return;
+    if (b.house >= 0) return;
+    const room = BUILDINGS[b.kind].hw + BUILDINGS[b.kind].hl;
+    for (let i = ruins.length - 1; i >= 0; i--) {
+      const o = ruins[i];
+      const s = BUILDINGS[o.kind as Building['kind']];
+      if (Math.hypot(o.x - b.x / M, o.z - b.z / M) < (room + s.hw + s.hl) / 2 / M)
+        ruins.splice(i, 1);
+    }
+    if (b.kind === 'pontoon' || b.kind === 'sandbags' || b.kind === 'wire') return;
     const s = BUILDINGS[b.kind];
     const [x, z, yaw] = [b.x / M, b.z / M, b.yaw * TURN];
     const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
@@ -229,7 +239,7 @@ async function start() {
   const footOf = (b: Building): number => {
     let y = feet.get(b);
     if (y === undefined) {
-      y = b.kind === 'pontoon' ? -0.2 : town.height(b.x / M, b.z / M);
+      y = b.kind === 'pontoon' ? WATER : town.height(b.x / M, b.z / M);
       feet.set(b, y);
     }
     return y;
@@ -318,6 +328,9 @@ async function start() {
     const [x, z] = [b.x / M, b.z / M];
     if (b.house >= 0) return;
     const y = footOf(b);
+    const left = { kind: b.kind, x, y, z, yaw: b.yaw * TURN, done: 1, hurt: 1, side: b.side };
+    if (b.need > b.done) dust(x, y, z, 4, 3);
+    else if (b.kind !== 'pontoon') ruins.push({ ...left, ruin: true });
     if (b.kind === 'sandbags' || b.kind === 'wire') return dust(x, y, z, 4, 2);
     const i = p.decks.indexOf(b);
     if (i >= 0) p.decks.splice(i, 1);
@@ -327,20 +340,6 @@ async function start() {
     snd.play('collapse', x, y, z, 1.5);
     dust(x, y, z, s.hl / 700, 12);
     if (b.kind === 'pontoon') return;
-    const a = b.yaw * TURN;
-    const heap: Heap = {
-      x,
-      y,
-      z,
-      c: Math.sin(a),
-      s: Math.cos(a),
-      hl: (s.hl / M) * 0.9,
-      hw: (s.hw / M) * 0.9,
-      high: 1.3,
-      up: 0,
-    };
-    heaps.push(heap);
-    coming.push({ house: -1, heap, t: 0, long: 1.2 });
     smokes(x, y + 1, z, 1.9);
   };
 
@@ -601,14 +600,18 @@ async function start() {
       for (let i = 0; i < n; i++) {
         const k = ((i + 0.5) / n) * 2 - 1;
         const at = { x: x + ex * k, z: z + ez * k };
-        puts.push({ kind: 'pontoon', ...at, y: -0.2, yaw, ...o, done: Math.min(1, done * n - i) });
+        puts.push({ kind: 'pontoon', ...at, y: WATER, yaw, ...o, done: Math.min(1, done * n - i) });
       }
       return;
     }
     const y = footOf(b);
-    puts.push({ kind: b.kind, x, y, z, yaw, ...o });
-    if (b.kind === 'gunpit' && done >= 1)
-      puts.push({ kind: 'cannon', x, y: y + 0.06, z, yaw: b.aim * TURN, ...o });
+    puts.push({ kind: b.kind, x, y, z, yaw, ...o, aim: b.aim * TURN - yaw });
+    if (done < 1 || b.kind === 'sandbags' || b.kind === 'wire') return;
+    // Its flag stands at the front corner.
+    const s = BUILDINGS[b.kind];
+    const [i, j] = [s.hw / M - 0.5, s.hl / M - 0.4];
+    const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
+    puts.push({ kind: 'pole', x: x + i * cs + j * sn, y, z: z + j * cs - i * sn, yaw: 0, ...o });
   };
 
   const draw = (a: number, dt: number) => {
@@ -634,12 +637,12 @@ async function start() {
     if (sitting) {
       men.length = things.length = puts.length = 0;
       sitting();
-    }
+    } else puts.push(...ruins);
     marks.begin();
     if (going && !plain) hand?.ghosts(puts);
     people.draw(men, view.camera);
     machines.draw(things, view.camera);
-    bases.draw(puts, heaps, pads);
+    bases.draw(puts, heaps, pads, view.camera);
     green.step(view.camera);
 
     if (!plain) {
@@ -704,12 +707,7 @@ async function start() {
     const of = (k: string) => p.war.live.find((u) => u.kind === k && !u.side);
     sitting = () => {
       if (kind in BUILDINGS)
-        puts.push(
-          { kind: kind as Put['kind'], x, y: y + 0.1, z, yaw, done: 1, hurt: 0, side: 0 },
-          ...(kind === 'gunpit'
-            ? [{ kind: 'cannon' as const, x, y: y + 0.15, z, yaw, done: 1, hurt: 0, side: 0 }]
-            : []),
-        );
+        puts.push({ kind: kind as Put['kind'], x, y, z, yaw, done: 1, hurt: 0, side: 0 });
       else if (kind === 'tank' || kind === 'ifv') {
         const o = bodies.get(of('ifv')!)!;
         const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
@@ -816,7 +814,7 @@ async function start() {
   /** none before the start: nobody gives orders yet */
   let hand: ReturnType<typeof makeHand> | null = q.has('go') ? makeHand() : null;
   const settle = () => {
-    pads.length = 0;
+    pads.length = ruins.length = 0;
     feet.clear();
     for (const b of p.war.buildings) clearFor(b);
   };

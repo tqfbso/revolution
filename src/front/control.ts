@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
 import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
 import type { Eye } from '../command/camera';
-import type { House, Town } from '../command/town';
+import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
 import { type Card, type hud, KEYS } from './hud';
 import { COL, type marksView } from './marks';
@@ -479,7 +479,7 @@ export function control(o: {
             out.push({
               kind: 'pontoon',
               x: (c.x0 + (c.x1 - c.x0) * k) / M,
-              y: -0.2,
+              y: WATER,
               z: (c.z0 + (c.z1 - c.z0) * k) / M,
               yaw: c.yaw * TURN,
               done: 1,
