@@ -84,7 +84,11 @@ export interface Figure {
   fired?: number;
 }
 
+/** metres to where a man gets the plain model, and the plainest, of a few pixels */
 const NEAR = 60;
+const FAR = 170;
+/** the most of one side drawn with each of the three models; who finds no room gets the next */
+const MOST = [90, 420, 1600];
 
 export interface MenView {
   group: THREE.Group;
@@ -105,6 +109,8 @@ export async function menView(): Promise<MenView> {
     model('theirs'),
     model('ours_far'),
     model('theirs_far'),
+    model('ours_tiny'),
+    model('theirs_tiny'),
   ]);
   const pics = await Promise.all([
     picture('ours', true),
@@ -173,19 +179,20 @@ export async function menView(): Promise<MenView> {
   };
   const group = new THREE.Group();
   const crowds: Crowd[] = [];
-  const names = ['ours', 'theirs', 'ours_far', 'theirs_far'];
+  const names = ['ours', 'theirs', 'ours_far', 'theirs_far', 'ours_tiny', 'theirs_tiny'];
   const shapes = geos.map((g, i) => {
     const geo = g.get(names[i]) ?? [...g.values()][0];
     return pack(geo, ['_part', '_bones']);
   });
   shapes.forEach((geo, i) => {
-    const c = new Crowd(geo, look(i % 2, i < 2), i < 2 ? 90 : 420, 3);
+    const c = new Crowd(geo, look(i % 2, i < 2), MOST[i >> 1], 3);
     const rm = geo.getAttribute('_rm');
     c.mesh.geometry.setAttribute('_rm', rm);
     c.mesh.castShadow = c.mesh.receiveShadow = true;
     crowds.push(c);
     group.add(c.mesh);
-    if (i < 2) {
+    // The shadow is the next plainer model's.
+    if (i < 4) {
       const s = c.shadeWith(shapes[i + 2], look(i, false));
       s.geometry.setAttribute('_rm', shapes[i + 2].getAttribute('_rm'));
       group.add(s);
@@ -220,14 +227,12 @@ export async function menView(): Promise<MenView> {
         if (f.hidden) continue;
         ball.center.set(f.x, f.y + 1, f.z);
         if (!frustum.intersectsSphere(ball)) continue;
-        const near = camera.position.distanceTo(ball.center) * zoom < NEAR;
-        let c = crowds[f.side + (near ? 0 : 2)];
-        let k = c.next();
-        if (k < 0) {
-          c = crowds[f.side + 2];
-          k = c.next();
-          if (k < 0) continue;
-        }
+        const away = camera.position.distanceTo(ball.center) * zoom;
+        let c = crowds[f.side];
+        let k = -1;
+        for (let l = away < NEAR ? 0 : away < FAR ? 1 : 2; l < 3 && k < 0; l++)
+          k = (c = crowds[f.side + l * 2]).next();
+        if (k < 0) continue;
         const [i, j, t] = frames(f);
         const fade = Math.max(0, 1 - f.since / f.fade);
         const d = c.data;

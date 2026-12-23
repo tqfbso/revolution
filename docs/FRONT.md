@@ -41,8 +41,7 @@ enemy's command post before he does it to you. Twenty-five to forty minutes.
 ## What things cost
 
 Two stores. **Supplies** pay for everything; every place yields them. **Fuel** is for vehicles and
-fire missions; only the works, the station and the crossroads yield it. Every place held also
-raises the size of army you may have.
+fire missions; only the works, the station and the crossroads yield it.
 
 A person starts with 700 supplies and 100 fuel, and the command post alone brings 200 and 30 a
 minute. A place yields 120 supplies a minute, the main square 160, the works and the station 60 of
@@ -61,18 +60,36 @@ there and the soldiers can go to the attack.
 
 All soldiers come out of a barracks. The command post trains only engineers and lorries.
 
-**The computer.** It earns 35% of a person's income on Easy, 75% on Normal and 100% on Hard. Easy is
-for somebody in their first match: one tank at a time and none before 20 minutes, no raids on
+**An army as large as you can pay for.** The only limit is 500 a side (`ROOM`: a soldier is 1, a
+carrier 3, a tank 4), set by what a computer can move, draw and send, and it shows on screen only
+from 400 up. One price buys six riflemen, or three gunners or rocket soldiers. Shift trains five
+lots at once.
+
+**The computer.** It earns 35% of a person's income on Easy, 65% on Normal and 100% on Hard, and
+raises an army of up to 42, 170 and 420. Easy is for somebody in their first match: one tank at a time and none before 20 minutes, no raids on
 places, and long rests between attacks. `tools/front/novice.ts` plays a slow, clumsy person (one
 order every 15 to 20 seconds) against it; after a change to the balance that person should still not
 be overrun on Easy.
 
 One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
 missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
-Men are cheap and many, tanks are few: a tank takes eight places in the army,
-a soldier one.
-
 The numbers are in `src/sim/front/kinds.ts`.
+
+## Great armies
+
+What keeps hundreds of units fast; look here before raising `ROOM` or adding to what each one does.
+
+- **Rules.** `npx vite-node tools/front/host.ts 400 260` puts that many more units on each side and
+  has them fight; about 2 ms a tick at 400 a side, 4 ms at 800 (a tick lasts 50 ms). Who stands next
+  to whom is looked up in squares of 8 m, soldiers and vehicles apart; who is in sight in squares of
+  48 m, nearest first. Asking every unit about every other is what breaks first.
+- **Traffic.** Whoever is further along the way has right of way, parked vehicles make room, and no
+  two get the same spot at the end. `tests/front.test.ts` sends 210 over the river in one order.
+- **Drawing.** Each soldier and vehicle has three models; the plainest (`X_tiny.glb`, from
+  `tools/command/tiny.mjs`) serves beyond 170 and 320 m and throws the shadow of the middle one.
+  With `&host=400` the page has that many more a side from the start. 400 a side in view add about a
+  third to the triangles of the empty town.
+- **Friends.** An order may name 600 units and stays below half of what one message can hold.
 
 ## How it ends
 

@@ -40,7 +40,7 @@ const STEPS: Step[] = [
     done: (_, did) => did.has('house'),
   },
   {
-    text: 'Capture a second place. Every place you hold brings in supplies and raises your army limit.',
+    text: 'Capture a second place. Every place you hold brings in supplies by lorry.',
     done: (p) => ours(p) > 1,
   },
   {

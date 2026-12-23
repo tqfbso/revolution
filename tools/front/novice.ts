@@ -10,7 +10,7 @@ import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../../src/sim/front/kinds';
 import { BASES, PLACES } from '../../src/sim/front/places';
-import type { Unit } from '../../src/sim/front/war';
+import { ROOM, type Unit } from '../../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const f = openField(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
@@ -60,13 +60,25 @@ export function novice(seed: number, tell: (s: string) => void) {
         q.queue.length < 1,
     );
     const o = UNITS[kind];
-    if (!b || !w.afford(0, o) || w.used(0) + o.room * o.n > w.room(0)) return false;
+    if (!b || !w.afford(0, o) || w.used(0) + o.room * o.n > ROOM) return false;
     g.give({ k: 'train', side: 0, building: b.id, kind });
     return true;
   };
   const ok = (u: Unit) => !u.dead && !u.gone;
   const go = (l: Unit[], x: number, z: number) =>
     g.give({ k: 'go', side: 0, units: l.map((u) => u.id), x, z, rush: false });
+  let turn = 0;
+  const spend = (t: number, n: (k: UnitKind) => number): boolean => {
+    if (w.used(0) < 30 && train('rifle')) return true;
+    if (t > 240 && !has('motors') && build('motors')) return true;
+    if (n('rocket') < (t > 600 ? 6 : 2) && train('rocket')) return true;
+    if (has('motors') && !has('armour') && t > 480 && build('armour')) return true;
+    if (t > 150 && has('barracks') && extra()) return true;
+    if (has('armour') && w.store[0].supplies < 340 && w.store[0].fuel >= 100 && w.used(0) > 50) {
+      // Saves for a tank.
+    } else if (train(['rifle', 'gunner', 'rifle', 'ifv'][w.tick % 4] as UnitKind)) return true;
+    return train('tank');
+  };
   const act = () => {
     const t = w.tick / 20;
     const free = () => {
@@ -92,15 +104,9 @@ export function novice(seed: number, tell: (s: string) => void) {
       }
     }
     const n = (k: UnitKind) => w.live.filter((u) => u.side === 0 && ok(u) && u.kind === k).length;
-    if (w.used(0) < 30 && train('rifle')) return;
-    if (t > 240 && !has('motors') && build('motors')) return;
-    if (n('rocket') < (t > 600 ? 6 : 2) && train('rocket')) return;
-    if (has('motors') && !has('armour') && t > 480 && build('armour')) return;
-    if (t > 150 && has('barracks') && extra()) return;
-    if (has('armour') && w.store[0].supplies < 340 && w.store[0].fuel >= 100 && w.used(0) > 50) {
-      // Saves for a tank.
-    } else if (train(['rifle', 'gunner', 'rifle', 'ifv'][w.tick % 4] as UnitKind)) return;
-    if (train('tank')) return;
+    // With an army at hand every other order is for that, however full the store.
+    const fight = turn++ % 2 === 0 && (out || free().length >= Number(gather));
+    if (!fight && spend(t, n)) return;
     // Over the river with whoever is left, if that looks like enough.
     const l = free();
     if (!out && l.length >= Number(gather)) {
@@ -184,7 +190,7 @@ export function novice(seed: number, tell: (s: string) => void) {
     w.events.length = 0;
     if (loud && w.tick % 2400 === 0)
       tell(
-        `--- ${w.tick / 1200} min ${PLACES.map((p, i) => `${p.key}:${w.holds[i].side}`).join(' ')} | us ${w.used(0)}/${w.room(0)} ${JSON.stringify(w.store[0])} | them ${w.used(1)}/${w.room(1)} tanks ${w.live.filter((u) => u.side === 1 && u.kind === 'tank').length} ${JSON.stringify(w.store[1])}`,
+        `--- ${w.tick / 1200} min ${PLACES.map((p, i) => `${p.key}:${w.holds[i].side}`).join(' ')} | us ${w.used(0)}/${ROOM} ${JSON.stringify(w.store[0])} | them ${w.used(1)} tanks ${w.live.filter((u) => u.side === 1 && u.kind === 'tank').length} ${JSON.stringify(w.store[1])}`,
       );
   }
   const mine = w.holds.filter((h) => h.side === 0).length;

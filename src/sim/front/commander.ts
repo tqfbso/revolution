@@ -42,7 +42,9 @@ interface Nerve {
   /** uses its mortars and drones; armies queue two deep */
   guns: boolean;
   deep: number;
-  /** the greatest share of its room it fills, in % */
+  /** tanks more for each so many minutes of the battle */
+  grows: number;
+  /** the greatest army it raises, in `room` */
   room: number;
 }
 export const LEVELS: Record<Level, Nerve> = {
@@ -62,13 +64,14 @@ export const LEVELS: Record<Level, Nerve> = {
     reach: 1,
     guns: false,
     deep: 1,
-    room: 38,
+    grows: 60,
+    room: 42,
   },
   normal: {
     look: 3,
-    first: 260,
-    more: 110,
-    most: 1200,
+    first: 320,
+    more: 150,
+    most: 2400,
     peace: 300,
     tanks: 660,
     mercy: 180,
@@ -80,13 +83,14 @@ export const LEVELS: Record<Level, Nerve> = {
     reach: 2,
     guns: true,
     deep: 2,
-    room: 85,
+    grows: 5,
+    room: 170,
   },
   hard: {
     look: 2,
-    first: 300,
-    more: 150,
-    most: 1800,
+    first: 380,
+    more: 220,
+    most: 4500,
     peace: 180,
     tanks: 480,
     mercy: 0,
@@ -98,11 +102,12 @@ export const LEVELS: Record<Level, Nerve> = {
     reach: 3,
     guns: true,
     deep: 2,
-    room: 100,
+    grows: 3,
+    room: 420,
   },
 };
 /** What it earns against a person's 100. */
-export const EARNS: Record<Level, number> = { easy: 35, normal: 75, hard: 100 };
+export const EARNS: Record<Level, number> = { easy: 35, normal: 65, hard: 100 };
 
 /** What it puts up, in this order, and how many of each in the end. */
 const PLAN: BuildingKind[] = [
@@ -117,6 +122,9 @@ const PLAN: BuildingKind[] = [
   'drones',
   'armour',
   'motors',
+  'barracks',
+  'barracks',
+  'armour',
 ];
 
 interface Party {
@@ -301,6 +309,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const t = idiv(w.tick, TPS);
     return t >= nerve.tanks + (answered() ? 0 : nerve.mercy);
   };
+  const most = () => nerve.tanksMost + idiv(w.tick, nerve.grows * 60 * TPS);
   /** What it is putting by for the next building. */
   let put_by = { supplies: 0, fuel: 0 };
   const raise = () => {
@@ -314,7 +323,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const eng = n('engineer');
     const tanks = [...memory.values()].filter((m) => m.worth > 60).length;
     const st = w.store[side];
-    if (w.used(side) * 100 > w.room(side) * nerve.room) return;
+    if (w.used(side) > nerve.room) return;
     // An army that can hold what it has can wait for its next building.
     const strong =
       sum(mine.filter(fighter)) >= 90 + 45 * idiv(w.tick, 60 * TPS) ||
@@ -322,11 +331,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     // Fuel in store and no tank for it: the next money is for that.
     const able = sum(mine.filter(fighter)) >= 170 + 14 * idiv(w.tick, 60 * TPS);
     const tank =
-      able &&
-      mayTank() &&
-      w.has(side, 'armour') &&
-      st.fuel >= UNITS.tank.fuel &&
-      armour() < nerve.tanksMost;
+      able && mayTank() && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && armour() < most();
     if (tank) put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
     const saving = stage < 3 && !w.has(side, 'barracks');
     for (const b of w.buildings) {
@@ -356,7 +361,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         else if (foot < 16 || st.supplies > 260) make('rifle');
       } else if (b.kind === 'motors') {
         if (n('ifv') < 3 + n('tank')) make('ifv');
-      } else if (b.kind === 'armour' && mayTank() && armour() < nerve.tanksMost) make('tank');
+      } else if (b.kind === 'armour' && mayTank() && armour() < most()) make('tank');
     }
   };
 
@@ -529,7 +534,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     if (w.tick < calm) return;
     const ready = free;
     const want = Math.min(nerve.most, nerve.first + waves * nerve.more);
-    const full = w.used(side) * 100 > w.room(side) * (nerve.room - 12);
+    const full = w.used(side) * 100 > nerve.room * 86;
     if (busy && sum(ready) < want * 2) return;
     if (sum(ready) < want && !(full && sum(ready) > 150)) return;
     const to = choose(middle(ready));

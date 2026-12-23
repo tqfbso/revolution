@@ -2,7 +2,7 @@
 // the first steps for somebody new.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
-import { type Building, FIRE, TRICKLE, type Unit } from '../sim/front/war';
+import { type Building, FIRE, ROOM, TRICKLE, type Unit } from '../sim/front/war';
 import { TICK, type Play } from './play';
 import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
 
@@ -91,7 +91,7 @@ export function hud(icon: (kind: string) => string | null) {
     },
     /** what a click on the ground will do, when it is not an order */
     armed: null as Card | null,
-    onCard: (() => {}) as (c: Card, back: boolean) => void,
+    onCard: (() => {}) as (c: Card, back: boolean, many?: boolean) => void,
     onScrap: () => {},
     onStop: () => {},
     box,
@@ -151,7 +151,7 @@ export function hud(icon: (kind: string) => string | null) {
       const g = div('', 'g');
       q.style.display = g.style.display = 'none';
       el.append(q, g);
-      el.addEventListener('click', () => self.onCard(card, false));
+      el.addEventListener('click', (e) => self.onCard(card, false, e.shiftKey));
       el.addEventListener('contextmenu', () => self.onCard(card, true));
       el.addEventListener('pointerenter', () => over(card, el));
       el.addEventListener('pointerleave', () => (tip.style.display = 'none'));
@@ -233,8 +233,8 @@ export function hud(icon: (kind: string) => string | null) {
         short,
       };
     const o = UNITS[c.kind];
-    if (w.used(me) + o.room * o.n > w.room(me))
-      return { off: 'Army limit reached. Capture more places to raise it.', short };
+    if (w.used(me) + o.room * o.n > ROOM)
+      return { off: `Your army is as large as it can be: ${ROOM}.`, short };
     return { off: '', short };
   };
   let shown: { card: Card; el: HTMLElement } | null = null;
@@ -244,7 +244,11 @@ export function hud(icon: (kind: string) => string | null) {
     const { off, short } = why(card);
     const inside = card.t === 'build' && BUILDINGS[card.kind].inside.length > 0;
     tip.innerHTML = `<b>${name}</b><p>${what}</p>${
-      inside ? '<p>In a highlighted house: half the price, half the time.</p>' : ''
+      inside
+        ? '<p>In a highlighted house: half the price, half the time.</p>'
+        : card.t === 'train' && card.kind !== 'lorry'
+          ? '<p>Hold Shift to train five at once. Right-click to cancel one.</p>'
+          : ''
     }${off ? `<p class="why">${off}</p>` : short ? `<p class="why">${short}</p>` : ''}`;
     tip.style.display = 'block';
     const r = el.getBoundingClientRect();
@@ -297,7 +301,8 @@ export function hud(icon: (kind: string) => string | null) {
     const text = [
       String(st.supplies),
       String(st.fuel),
-      `${w.used(me)} / ${w.room(me)}`,
+      // The limit is so far off that it only shows when it comes near.
+      w.used(me) < ROOM * 0.8 ? String(w.used(me)) : `${w.used(me)} / ${ROOM}`,
       clock(now),
     ];
     const n = w.earns(me);
@@ -310,7 +315,7 @@ export function hud(icon: (kind: string) => string | null) {
     small.forEach((e, i) => e.textContent !== under[i] && (e.textContent = under[i]));
     nums.forEach((n, i) => n.textContent !== text[i] && (n.textContent = text[i]));
     cells[0].classList.toggle('low', st.supplies < 60);
-    cells[2].classList.toggle('low', w.used(me) >= w.room(me));
+    cells[2].classList.toggle('low', w.used(me) >= ROOM);
     for (const o of list) {
       const { off, short } = why(o.card);
       const cls = `card${off ? ' off' : short ? ' off poor' : ''}${same(self.armed, o.card) ? ' on' : ''}${o.el.classList.contains('next') ? ' next' : ''}`;
