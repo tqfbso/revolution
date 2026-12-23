@@ -253,4 +253,18 @@ describe('the Velna', () => {
     run(2);
     expect(w.over).toBe(0);
   });
+
+  it('brings a great army over the river without a jam', () => {
+    const w = game(field, { seed: 5, computer: [null, null], host: 200 }).war;
+    w.prepare();
+    const l = w.live.filter((u) => u.side === 0 && u.kind !== 'engineer');
+    for (const u of w.live) if (u.side === 1) [u.dead, u.gone] = [1, true];
+    const to = PLACES.find((p) => p.key === 'old')!;
+    w.run({ k: 'go', side: 0, units: l.map((u) => u.id), x: to.x, z: to.z, rush: false });
+    for (let i = 0; i < 270 * 20; i++) w.step();
+    const here = l.filter((u) => w.dist(u.x - to.x, u.z - to.z) < 80000);
+    expect(l.length).toBeGreaterThan(200);
+    expect(here.length).toBeGreaterThan(l.length * 0.97);
+    expect(here.filter((u) => !u.foot).length).toBeGreaterThan(18);
+  });
 });
