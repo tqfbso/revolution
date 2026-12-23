@@ -5,11 +5,12 @@
 import { type Car, type Company, type Man, type Task, TPS } from '../sim/company/battle';
 import { PLACES } from '../sim/company/brodna';
 import { type Field, openField } from '../sim/company/field';
-import { game, HOLD, LAST } from '../sim/company/game';
+import { type Choice, game, USUAL } from '../sim/company/game';
 import { dir, downhill, type Way } from '../sim/company/ways';
 import { BASE } from './models';
 
-export type { Car, Company, Man, Task };
+export { USUAL };
+export type { Car, Choice, Company, Man, Task };
 export const TICK = 1 / TPS;
 export const M = 1000;
 export const TURN = (2 * Math.PI) / 65536;
@@ -41,8 +42,8 @@ export async function loadField(): Promise<Field> {
 
 export type Play = ReturnType<typeof play>;
 
-export function play(field: Field, seed: number) {
-  const g = game(field, seed);
+export function play(field: Field, seed: number, choice: Choice & { plan?: string }) {
+  const g = game(field, seed, choice);
   const b = g.battle;
   /** x, z of each man and x, z, yaw of each vehicle, one tick ago */
   const men: number[] = [];
@@ -144,9 +145,9 @@ export function play(field: Field, seed: number) {
       const held = g.holding(0);
       return {
         ours: g.holds.filter((h) => h.side === 0).length,
-        left: held ? Math.max(0, (HOLD - held) * TICK) : -1,
-        theirs: g.holding(1) ? Math.max(0, (HOLD - g.holding(1)) * TICK) : -1,
-        clock: Math.max(0, (LAST - b.tick) * TICK),
+        left: held ? Math.max(0, (g.rules.hold - held) * TICK) : -1,
+        theirs: g.holding(1) ? Math.max(0, (g.rules.hold - g.holding(1)) * TICK) : -1,
+        clock: Math.max(0, (g.rules.last - b.tick) * TICK),
       };
     },
   };

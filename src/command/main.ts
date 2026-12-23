@@ -80,9 +80,17 @@ async function start() {
   let green: Awaited<ReturnType<typeof greenery>> | null = null;
   const lay = layStreet(town, w);
   const stand = greenery(town, w, samples).then((g) => (green = g));
-  const p = play(field, Number(q.get('seed') ?? Date.now() % 9973));
-  const b = p.battle;
+  // Drawn afresh with each battle and each change of mind on the order sheet.
+  const set = () =>
+    play(field, Number(q.get('seed') ?? Date.now() % 9973), {
+      ...paper.choice,
+      ...(Object.fromEntries(q) as { plan?: string }),
+    });
+  let p = set();
+  let b = p.battle;
   const plan = () => {
+    // Those who defend are dug in where they stand.
+    if (p.game.south) return;
     p.order(0, 'attack', 96, -92);
     p.order(1, 'attack', -62, 150);
     p.order(2, 'support', -48, 112);
@@ -138,6 +146,19 @@ async function start() {
   // ---------------------------------------------------------------- what the battle does to the world
   const figures = new Map<Man, Figure>();
   const bodies = new Map<Car, Machine & Lean & { level: THREE.Quaternion; shot: number }>();
+  paper.onChoice = () => {
+    if (going) return;
+    p = set();
+    b = p.battle;
+    figures.clear();
+    bodies.clear();
+    plan();
+    paper.choose(-1);
+    marks.slot = -1;
+    paper.refresh(p);
+    sheet.mark();
+    look(0.1);
+  };
   const fires: { x: number; z: number; from: Source[] }[] = [];
   const net: { who: Who; key: string }[] = [];
   let quiet = 0;
@@ -706,7 +727,10 @@ async function start() {
   });
 
   // ---------------------------------------------------------------- the start, and every frame
-  view.to(-128, 366, 85, 0.1);
+  /** At the head of the column, or over the bridgehead when we are the ones who wait. */
+  const look = (yaw: number) =>
+    p.game.south ? view.to(70, -60, 110, yaw) : view.to(-128, 366, 85, yaw);
+  look(0.1);
   view.step(10);
   const begin = () => {
     if (going) return;
@@ -715,9 +739,10 @@ async function start() {
     paper.started();
     p.game.start();
     // Down out of the map onto the head of the column.
-    view.to(-128, 330, 430, 0.1);
+    if (p.game.south) view.to(70, -60, 430, 0.1);
+    else view.to(-128, 330, 430, 0.1);
     view.step(10);
-    view.to(-128, 366, 85, 0.1);
+    look(0.1);
     flip(false);
   };
   paper.onStart = begin;

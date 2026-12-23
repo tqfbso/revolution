@@ -59,7 +59,7 @@ describe('the company battle', () => {
     play(4, 20);
     expect(play(3, 150).g.hash()).toBe(a.g.hash());
     // Moves whenever the rules do: change it with them, and say so in the pull request.
-    expect(a.g.hash()).toBe(3988370598);
+    expect(a.g.hash()).toBe(4219514548);
   });
 
   it('keeps whole numbers only', { timeout: 60000 }, () => {
@@ -153,6 +153,35 @@ describe('the company battle', () => {
       const tanks = b.cars.filter((c) => c.co === 2);
       expect(tanks.length).toBe(6);
       for (const c of tanks) expect(Math.hypot(c.x - 96 * M, c.z + 92 * M)).toBeLessThan(60 * M);
+    },
+  );
+
+  it('gives the enemy a plan from the seed, and not always the same one', () => {
+    for (const role of ['attack', 'defend'] as const) {
+      const of = (seed: number) => game(field, seed, { role }).plan;
+      const drawn = Array.from({ length: 24 }, (_, i) => of(i + 1));
+      expect(new Set(drawn).size).toBeGreaterThan(3);
+      expect(of(7)).toBe(drawn[6]);
+    }
+  });
+
+  it(
+    'the player who defends has the town, and wins when nobody is left to attack it',
+    { timeout: 60000 },
+    () => {
+      const g = game(field, 1, { role: 'defend', level: 'easy', length: 'short' });
+      expect(g.holds.filter((h) => h.side === 0).length).toBeGreaterThan(5);
+      // Ours stand north of the river, theirs come from the south.
+      expect(g.battle.middle(0).z).toBeLessThan(0);
+      expect(g.battle.middle(6).z).toBeGreaterThan(0);
+      expect(g.battle.rear[0].z).toBeLessThan(g.battle.rear[1].z);
+      g.start();
+      for (const c of g.battle.companies) if (c.side) c.order.task = 'hold';
+      for (const o of [...g.battle.men, ...g.battle.cars]) o.gone = o.side === 1;
+      for (const q of g.battle.companies) if (q.side) q.gone = true;
+      g.reserve[1].length = 0;
+      for (let i = 0; i < 60 * TPS && !g.over; i++) g.step();
+      expect(g.over).toBe('won');
     },
   );
 

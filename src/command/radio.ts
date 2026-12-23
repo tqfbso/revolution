@@ -127,6 +127,8 @@ const ANY: Record<string, string> = {
   'roger:back': 'falling back.',
 };
 const BRIGADE: Record<string, string> = {
+  stood: 'They are going back over the river. The town is still ours. Good work.',
+  fell: 'That is enough. Get your people out to the north.',
   convoyhit: 'They have hit the supply column on the road. That company goes without.',
 };
 

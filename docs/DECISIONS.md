@@ -120,3 +120,19 @@ plans for a company, not a man: the player gives six companies a task and a plac
   under fire too, and squads that ran are got back if nobody is shooting at them. In Fabio's second
   play men took five seconds to turn and whole companies ignored him, so he won with mortars.
 - `src/command/play.ts` is the only door between the rules and the picture.
+
+## 010 A skirmish is chosen on the order sheet, and the enemy draws a plan
+
+On 23 December 2026 Fabio put skirmish before a campaign. Three choices are made before a battle
+(`Choice` in `src/sim/company/game.ts`): attack or defend, easy, normal or hard, 20 or 45 minutes.
+
+- The player is always side 0. When he defends, the sides swap ends of the map, not colours.
+- Difficulty changes how fast the enemy commander thinks, the odds he wants, his mortars, spare men
+  and reserve companies. It never changes how well men shoot or how much they take.
+- The enemy's plan (`plans.ts`) comes from the seed: where his companies stand, timed moves, and what
+  each place is worth to him. The general rules of `commander.ts` run under it. On normal and hard he
+  takes up another plan after six to nine minutes. The end of the battle says what he had in mind.
+- In a short battle three places win it instead of five, held for half as long.
+- Computer against computer the attacker wins more often, so an attacking enemy has one reserve
+  company and a third of his spare men less. A defender who gives no order at all held out in all
+  three easy battles tried, four of six normal ones and one of three hard ones.

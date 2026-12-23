@@ -2,6 +2,7 @@
 // in mm, x east, z south, from the north end of the river under the main bridge.
 import { battle, type Battle, type Kind, type Side, type Start } from './battle';
 import type { Field } from './field';
+import type { Plan } from './plans';
 
 const M = 1000;
 const DEG = 182;
@@ -24,6 +25,7 @@ export const PLACES: Place[] = [
   { key: 'station', x: -28 * M, z: -500 * M, r: 65 * M },
 ];
 
+/** Six companies as they come up from the south. */
 const ours: [number, Kind, number, number, number][] = [
   [0, 'mech', -128, 380, 170],
   [1, 'mech', -178, 305, 165],
@@ -32,16 +34,24 @@ const ours: [number, Kind, number, number, number][] = [
   [4, 'foot', -170, 560, 175],
   [5, 'scout', 120, 300, 190],
 ];
-const theirs: [number, Kind, number, number, number][] = [
-  [0, 'foot', 20, -165, 0],
-  [1, 'mech', -255, -245, 10],
-  [2, 'tank', 60, -520, 0],
-  [3, 'mech', 175, -215, -30],
-  [4, 'mech', -45, -560, 0],
-  [5, 'scout', -62, 135, 0],
+/** The player's six when he holds the town: the same companies, the other way round. */
+const holding: typeof ours = [
+  [0, 'mech', 90, -100, 0],
+  [1, 'mech', 20, -205, 0],
+  [2, 'tank', 60, -420, 0],
+  [3, 'mech', -255, -245, 10],
+  [4, 'foot', -62, 135, 0],
+  [5, 'scout', -320, -20, 0],
+];
+/** Where each end's road leaves the map, in mm. */
+const REAR: [number, number][] = [
+  [-172 * M, 640 * M],
+  [233 * M, -690 * M],
 ];
 
-export function brodna(f: Field, seed: number): Battle {
+/** `south` is the side that attacks; `plan` places the companies that hold the town, if they are
+ * not the player's to place. */
+export function brodna(f: Field, seed: number, south: Side, plan: Plan | null): Battle {
   const start = (side: Side, l: typeof ours): Start[] =>
     l.map(([slot, kind, x, z, yaw]) => ({
       side,
@@ -51,9 +61,13 @@ export function brodna(f: Field, seed: number): Battle {
       z: z * M,
       yaw: (yaw * DEG) & 65535,
     }));
-  const b = battle(f, [...start(0, ours), ...start(1, theirs)], seed);
-  b.base(-172 * M, 640 * M);
-  b.base(233 * M, -690 * M);
+  const north = plan?.set?.map((o, i): (typeof ours)[number] => [i, ...o]) ?? holding;
+  const b = battle(
+    f,
+    south ? [...start(0, north), ...start(1, ours)] : [...start(0, ours), ...start(1, north)],
+    seed,
+  );
+  for (const side of [0, 1]) b.base(...REAR[side === south ? 0 : 1]);
   // Dug in and in the houses before it starts.
   for (const c of b.companies) b.order(c.id, { task: 'hold', x: 0, z: 0 });
   b.ready();
