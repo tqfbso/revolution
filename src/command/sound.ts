@@ -33,6 +33,8 @@ export interface Sound {
   whistle(x: number, y: number, z: number, seconds: number): void;
   /** the nearest place where something is being built, or null */
   work(at: { x: number; z: number } | null): void;
+  /** the nearest drone in the air, or null */
+  drone(at: { x: number; z: number } | null): void;
   /** a message on the net; answers how long it lasts. `rate` makes one voice into several */
   radio(key: string, text: string, rate?: number): number;
   step(
@@ -70,6 +72,8 @@ export function sound(more?: More): Sound {
   let net: GainNode;
   let burn: GainNode;
   let mill: GainNode;
+  let hum: GainNode;
+  let flying: { x: number; z: number } | null = null;
   let site: { x: number; z: number } | null = null;
   let flames: { x: number; z: number } | null = null;
 
@@ -202,6 +206,22 @@ export function sound(more?: More): Sound {
     mill = ctx.createGain();
     mill.gain.value = 0;
     mill.connect(mix.master);
+    // Rotors, none of them quite in tune with the next.
+    hum = ctx.createGain();
+    hum.gain.value = 0;
+    if (more) {
+      const soft = ctx.createBiquadFilter();
+      soft.type = 'lowpass';
+      soft.frequency.value = 1500;
+      for (const f of [196, 203, 211, 389]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        o.connect(soft);
+        o.start();
+      }
+      soft.connect(hum).connect(mix.master);
+    }
     if (more)
       void load(more.building)
         .then((b) => loop(b, mill))
@@ -260,6 +280,9 @@ export function sound(more?: More): Sound {
     },
     work(at) {
       site = at;
+    },
+    drone(at) {
+      flying = at;
     },
     boom(x, y, z, size) {
       play('grenade', x, y, z, 1.4 + size * 1.3, 1.05 - Math.min(0.4, size * 0.22));
@@ -343,6 +366,10 @@ export function sound(more?: More): Sound {
       const toil = site
         ? 0.6 / (1 + (Math.hypot(site.x - ear.x, ear.y, site.z - ear.z) / 34) ** 1.6)
         : 0;
+      const buzz = flying
+        ? 0.05 / (1 + (Math.hypot(flying.x - ear.x, ear.y - 28, flying.z - ear.z) / 40) ** 1.6)
+        : 0;
+      hum.gain.value += (buzz - hum.gain.value) * Math.min(1, dt * 3);
       mill.gain.value += (toil - mill.gain.value) * Math.min(1, dt * 2);
       const near = cars
         .filter((c) => !c.dead)
