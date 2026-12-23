@@ -55,12 +55,15 @@ export interface MachineView {
 }
 
 const MAKES: Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
+/** metres to where the plain model and the plainest take over, and the most drawn with each */
+const AWAY = [130, 320];
+const MOST = [40, 90, 240];
 
 export async function machineView(): Promise<MachineView> {
   const shapes = (await (await fetch(`${BASE}vehicles.json`)).json()) as Record<Make, Shape>;
   const group = new THREE.Group();
-  const near = new Map<Make, Crowd>();
-  const far = new Map<Make, Crowd>();
+  /** by make, from the full model to the plainest */
+  const crowds = new Map<Make, Crowd[]>();
 
   const look =
     (make: Make, geo: THREE.BufferGeometry, map: THREE.Texture, nor: THREE.Texture | null) =>
@@ -147,40 +150,51 @@ export async function machineView(): Promise<MachineView> {
 
   await Promise.all(
     MAKES.map(async (make) => {
-      const [g, gf, map, nor] = await Promise.all([
+      const [g, gf, gt, map, nor] = await Promise.all([
         model(make),
         model(`${make}_far`),
+        model(make === 'lorry' ? 'lorry_far' : `${make}_tiny`),
         picture(make, true),
         picture(`${make}_n`, false),
       ]);
-      for (const [set, geos, n] of [
-        [near, g, nor],
-        [far, gf, null],
-      ] as const) {
-        const geo = pack([...geos.values()][0], ['_part', '_rm', '_run']);
-        const c = new Crowd(geo, look(make, geo, map, n), 64, 4);
+      const shape = (m: Map<string, THREE.BufferGeometry>) =>
+        pack([...m.values()][0], ['_part', '_rm', '_run']);
+      const geos = [shape(g), shape(gf), shape(gt)];
+      const set = geos.map((geo, i) => {
+        const c = new Crowd(geo, look(make, geo, map, i ? null : nor), MOST[i], 4);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
-        set.set(make, c);
         group.add(c.mesh);
-        if (set === near) {
-          const plain = pack([...gf.values()][0], ['_part', '_rm', '_run']);
-          group.add(c.shadeWith(plain, look(make, plain, map, null)));
-        }
-      }
+        // The shadow is the next plainer model's.
+        if (i < 2) group.add(c.shadeWith(geos[i + 1], look(make, geos[i + 1], map, null)));
+        return c;
+      });
+      crowds.set(make, set);
     }),
   );
+  const frustum = new THREE.Frustum();
+  const mat = new THREE.Matrix4();
+  // Wide enough that the shadow of one just out of the picture still falls into it.
+  const ball = new THREE.Sphere(new THREE.Vector3(), 16);
   const v = new THREE.Vector3();
   return {
     group,
     shapes,
     draw(list, camera) {
-      for (const c of near.values()) c.begin();
-      for (const c of far.values()) c.begin();
+      frustum.setFromProjectionMatrix(
+        mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        THREE.WebGPUCoordinateSystem,
+      );
+      for (const set of crowds.values()) for (const c of set) c.begin();
       list.forEach((o, i) => {
-        const d0 = camera.position.distanceTo(v.set(o.x, o.y, o.z));
-        const c = (d0 < 130 ? near : far).get(o.make)!;
-        const k = c.next();
+        const away = camera.position.distanceTo(v.set(o.x, o.y, o.z));
+        ball.center.copy(v);
+        if (!frustum.intersectsSphere(ball)) return;
+        const set = crowds.get(o.make)!;
+        let l = away < AWAY[0] ? 0 : away < AWAY[1] ? 1 : 2;
+        let k = set[l].next();
+        while (k < 0 && l < 2) k = set[++l].next();
         if (k < 0) return;
+        const c = set[l];
         c.data.set(
           [
             o.x,
@@ -203,8 +217,7 @@ export async function machineView(): Promise<MachineView> {
           k,
         );
       });
-      for (const c of near.values()) c.end();
-      for (const c of far.values()) c.end();
+      for (const set of crowds.values()) for (const c of set) c.end();
     },
   };
 }

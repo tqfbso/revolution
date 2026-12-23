@@ -57,15 +57,15 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
 export const UNIT: Record<UnitKind, [name: string, what: string]> = {
   rifle: [
     'Riflemen',
-    "Four soldiers. Cheap, and good at capturing places and holding houses. Can't hurt armour.",
+    "Six soldiers. Cheap, and good at capturing places and holding houses. Can't hurt armour.",
   ],
   gunner: [
     'Machine gunners',
-    "Two gunners. They outrange riflemen and pin infantry down. Can't hurt armour.",
+    "Three gunners. They outrange riflemen and pin infantry down. Can't hurt armour.",
   ],
   rocket: [
     'Rocket team',
-    'Two soldiers who destroy tanks and carriers. Their range is short, so hide them in houses.',
+    'Three soldiers who destroy tanks and carriers. Their range is short, so hide them in houses.',
   ],
   engineer: [
     'Engineers',

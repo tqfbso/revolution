@@ -1,7 +1,7 @@
 // The mouse and the keys: who is picked, what a click means, and where a building would go.
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
-import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
+import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
 import { GROUND } from '../sim/front/war';
 import type { Eye } from '../command/camera';
@@ -351,7 +351,8 @@ export function control(o: {
   addEventListener('contextmenu', (e) => e.preventDefault());
 
   // ---------------------------------------------------------------- the cards and the keys
-  const train = (c: Card & { t: 'train' }, back: boolean) => {
+  /** `many`: as many times as there is money for, up to five, shared out among the buildings. */
+  const train = (c: Card & { t: 'train' }, back: boolean, many = false) => {
     const l = w.buildings.filter(
       (b) => b.side === me && w.standing(b) && BUILDINGS[b.kind].trains.includes(c.kind),
     );
@@ -361,29 +362,36 @@ export function control(o: {
       return;
     }
     // The one picked, else the one with the least to do.
-    const b =
-      building && l.includes(building)
-        ? building
-        : l.sort(
-            (a, q) =>
-              // Soldiers come out of a barracks wherever there is one.
-              Number(a.kind === 'command') - Number(q.kind === 'command') ||
-              a.queue.length - q.queue.length ||
-              a.id - q.id,
-          )[0];
-    if (b) {
+    const given = new Map<Building, number>();
+    const busy = (b: Building) => b.queue.length + (given.get(b) ?? 0);
+    const { supplies, fuel } = UNITS[c.kind];
+    const st = w.store[me];
+    for (let i = 1; i <= (many ? 5 : 1); i++) {
+      if (st.supplies < supplies * i || st.fuel < fuel * i) break;
+      const b =
+        building && l.includes(building)
+          ? building
+          : l.sort(
+              (a, q) =>
+                // Soldiers come out of a barracks wherever there is one.
+                Number(a.kind === 'command') - Number(q.kind === 'command') ||
+                busy(a) - busy(q) ||
+                a.id - q.id,
+            )[0];
+      if (!b) break;
+      given.set(b, (given.get(b) ?? 0) + 1);
       p.give({ k: 'train', building: b.id, kind: c.kind });
       o.did(`train:${c.kind}`);
     }
   };
-  ui.onCard = (c, back) => {
+  ui.onCard = (c, back, many) => {
     const no = back ? '' : ui.blocked(c);
     if (no) {
       ui.refuse(c);
       if (no === 'poor') o.speak(report('short'), true);
       return;
     }
-    if (c.t === 'train') return train(c, back);
+    if (c.t === 'train') return train(c, back, many);
     from = null;
     ui.armed = back || (ui.armed?.t === c.t && ui.armed.kind === c.kind) ? null : c;
   };
@@ -411,7 +419,7 @@ export function control(o: {
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
     const card = KEYS[e.code];
-    if (card) ui.onCard(card, false);
+    if (card) ui.onCard(card, false, e.shiftKey);
     else if (e.code === 'Escape') {
       if (ui.armed) ui.armed = null;
       else pick([]);

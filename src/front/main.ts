@@ -198,7 +198,8 @@ async function start() {
 
   // ---------------------------------------------------------------- the war
   const auto = q.get('auto') as Level | null;
-  const set = () => play(field, town, { seed, computer: [auto, level] });
+  const set = () =>
+    play(field, town, { seed, computer: [auto, level], host: Number(q.get('host') ?? 0) });
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
   scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
@@ -1238,6 +1239,7 @@ async function start() {
         },
         mm,
         portrait,
+        renderer,
         fx,
       },
     });

@@ -56,7 +56,7 @@ for (let i = 0; i < Number(minutes) * 1200 && w.over === null; i++) {
       const l = w.live.filter((u) => u.side === side);
       const st = w.store[side];
       return (
-        `${side ? 'E' : 'P'} ${Math.round(st.supplies)}/${Math.round(st.fuel)} room ${w.used(side as 0)}/${w.room(side as 0)} ` +
+        `${side ? 'E' : 'P'} ${Math.round(st.supplies)}/${Math.round(st.fuel)} room ${w.used(side as 0)} ` +
         UNIT_KINDS.map((k) => `${k[0]}${k[1]}${l.filter((u) => u.kind === k).length}`).join(' ') +
         ` lost ${w.tally[side].lost} hauled ${w.tally[side].hauled} b${w.buildings.filter((x) => x.side === side && !x.dead).length} ` +
         JSON.stringify(g.minds[side].state, (k, v) =>

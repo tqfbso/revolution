@@ -10,14 +10,17 @@ export interface Setup {
   computer: [Level | null, Level | null];
   /** for trying things out: what each side earns, in % of a person's */
   income?: [number, number];
+  /** for measuring: so many more units for each side from the start */
+  host?: number;
 }
 
 export type Game = ReturnType<typeof game>;
 
-export function game(f: Field, { seed, computer, income }: Setup) {
+export function game(f: Field, { seed, computer, income, host }: Setup) {
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
   const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
   const w = war(f, seed, {
+    host,
     income: income ?? [earns(computer[0]), earns(computer[1])],
     // What it starts with, the computer has less of too.
     supplies: [begins(computer[0], income?.[0]), begins(computer[1], income?.[1])],

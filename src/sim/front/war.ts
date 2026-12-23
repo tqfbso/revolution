@@ -30,6 +30,8 @@ export interface Group {
   x: number;
   z: number;
   n: number;
+  /** how many set out */
+  all: number;
   /** the pace of the slowest, when they are to arrive together */
   pace: number;
 }
@@ -92,6 +94,8 @@ export interface Unit {
   back: number;
   smoked: number;
   held: number;
+  /** ticks a vehicle has spent close to its spot or to the end of the way */
+  close: number;
   /** a lorry's load, its place, and whether it is on the way home */
   load: number;
   fuel: number;
@@ -218,6 +222,8 @@ export interface Options {
   supplies?: [number, number];
   fuel?: [number, number];
   income?: [number, number];
+  /** for measuring: so many more soldiers and vehicles for each side from the start */
+  host?: number;
 }
 
 export const FIRE = {
@@ -244,9 +250,9 @@ export interface Drone {
   z: number;
 }
 
-/** the size of army a side may have: this, and more for each place it holds */
-const ROOM = 60;
-const ROOM_PLACE = 10;
+/** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
+ * it is what a computer can still move, draw and send to friends smoothly. */
+export const ROOM = 500;
 /** what comes to a command post by itself, in a minute */
 export const TRICKLE = { supplies: 200, fuel: 30 };
 /** what a person starts with */
@@ -267,9 +273,11 @@ export const GROUND = 75000;
 export const TAKE = 15;
 /** how much farther out than other things a floating bridge may start */
 const BRIDGE = 110000;
-/** buckets of units, by 32 m */
-const B = 32000;
+/** buckets of units: small ones for who stands next to whom, large ones for who is in sight */
+const B = 8000;
 const BN = idiv(2 * HALF, B);
+const L = 48000;
+const LN = idiv(2 * HALF, L);
 
 export type War = ReturnType<typeof war>;
 
@@ -339,34 +347,73 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const standing = (b: Building) => !b.dead && b.done >= b.need;
 
   // ---------------------------------------------------------------- who is near whom
-  const heads = new Int32Array(BN * BN);
+  /** those on foot, and the vehicles */
+  const heads = [new Int32Array(BN * BN), new Int32Array(BN * BN)];
   const links: number[] = [];
-  const bucket = (v: number) => {
-    const b = Math.floor((v + HALF) / B);
-    return b < 0 ? 0 : b >= BN ? BN - 1 : b;
+  /** the large ones of each side by itself; no lorries */
+  const wide = [new Int32Array(LN * LN), new Int32Array(LN * LN)];
+  const chain: number[] = [];
+  const bucket = (v: number, size: number, n: number) => {
+    const b = Math.floor((v + HALF) / size);
+    return b < 0 ? 0 : b >= n ? n - 1 : b;
   };
   const sort = () => {
-    heads.fill(-1);
+    heads[0].fill(-1);
+    heads[1].fill(-1);
+    wide[0].fill(-1);
+    wide[1].fill(-1);
     for (let i = live.length - 1; i >= 0; i--) {
       const u = live[i];
-      const k = bucket(u.z) * BN + bucket(u.x);
-      links[u.id] = heads[k];
-      heads[k] = u.id;
+      const k = bucket(u.z, B, BN) * BN + bucket(u.x, B, BN);
+      const h = heads[u.foot ? 0 : 1];
+      links[u.id] = h[k];
+      h[k] = u.id;
+      if (u.kind === 'lorry') continue;
+      const l = bucket(u.z, L, LN) * LN + bucket(u.x, L, LN);
+      chain[u.id] = wide[u.side][l];
+      wide[u.side][l] = u.id;
     }
   };
-  /** Calls for each living unit within a square of the point, in a fixed order. */
-  const around = (x: number, z: number, r: number, call: (u: Unit) => void) => {
-    const i0 = bucket(x - r);
-    const i1 = bucket(x + r);
-    const j0 = bucket(z - r);
-    const j1 = bucket(z + r);
+  const within = (h: Int32Array, x: number, z: number, r: number, call: (u: Unit) => void) => {
+    const i0 = bucket(x - r, B, BN);
+    const i1 = bucket(x + r, B, BN);
+    const j0 = bucket(z - r, B, BN);
+    const j1 = bucket(z + r, B, BN);
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++)
-        for (let k = heads[j * BN + i]; k >= 0; k = links[k]) {
+        for (let k = h[j * BN + i]; k >= 0; k = links[k]) {
           const u = units[k];
           if (!u.dead && !u.gone && u.x - x <= r && x - u.x <= r && u.z - z <= r && z - u.z <= r)
             call(u);
         }
+  };
+  /** Calls for each living soldier, vehicle or both within a square of a point, in a fixed order. */
+  const menBy = (x: number, z: number, r: number, call: (u: Unit) => void) =>
+    within(heads[0], x, z, r, call);
+  const carsBy = (x: number, z: number, r: number, call: (u: Unit) => void) =>
+    within(heads[1], x, z, r, call);
+  const around = (x: number, z: number, r: number, call: (u: Unit) => void) => {
+    menBy(x, z, r, call);
+    carsBy(x, z, r, call);
+  };
+  /** Calls for each of one side's units, ring by ring from a point outward, until `far` says that
+   * nobody at that distance or beyond is wanted. */
+  const outward = (
+    side: Side,
+    x: number,
+    z: number,
+    far: (d: number) => boolean,
+    call: (u: Unit) => void,
+  ) => {
+    const heads_ = wide[side];
+    const ci = bucket(x, L, LN);
+    const cj = bucket(z, L, LN);
+    for (let r = 0; r < LN && !far((r - 1) * L); r++)
+      for (let j = Math.max(0, cj - r); j <= Math.min(LN - 1, cj + r); j++)
+        for (let i = ci - r; i <= ci + r; i += j === cj - r || j === cj + r ? 1 : 2 * r)
+          if (i >= 0 && i < LN)
+            for (let k = heads_[j * LN + i]; k >= 0; k = chain[k])
+              if (!units[k].dead && !units[k].gone) call(units[k]);
   };
   /** Enemies each side can see just now, and enemy buildings it has found. */
   const inView: [Unit[], Unit[]] = [[], []];
@@ -429,6 +476,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       back: NEVER,
       smoked: NEVER,
       held: 0,
+      close: 0,
       load: 0,
       fuel: 0,
       haul: -1,
@@ -442,11 +490,6 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
 
   // ---------------------------------------------------------------- the stores
-  const room = (side: Side) => {
-    let n = ROOM;
-    for (const h of holds) if (h.side === side) n += ROOM_PLACE;
-    return n;
-  };
   const used = (side: Side) => {
     let n = 0;
     for (const u of live) if (u.side === side) n += UNITS[u.kind].room;
@@ -548,6 +591,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       x,
       z,
       n: list.length,
+      all: list.length,
       pace,
     };
     const face_ = (across: number, back: number, cost: Uint8Array) =>
@@ -570,6 +614,31 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       at.x = ex;
       at.z = ez;
     };
+    // No two vehicles get the same spot: they would circle round each other for it.
+    const given: number[] = [];
+    const clash = () => {
+      for (let i = 0; i < given.length; i += 2)
+        if (Math.abs(given[i] - at.x) < 7000 && Math.abs(given[i + 1] - at.z) < 7000) return true;
+      return false;
+    };
+    const spread_ = () => {
+      if (clash()) {
+        const end = q.tracks!;
+        place(end.x, end.z, g.tracks);
+        const [ex, ez] = [at.x, at.z];
+        search: for (let r = 8000; r <= 72000; r += 8000)
+          for (let i = 0; i < 16; i++) {
+            const a = (face + 32768 + (i & 1 ? 1 : -1) * ((i + 1) >> 1) * 4096) & 65535;
+            at.x = ex + idiv(isin(a) * r, TRIG_ONE);
+            at.z = ez + idiv(icos(a) * r, TRIG_ONE);
+            if (Math.abs(at.x) > lim || Math.abs(at.z) > lim || clash()) continue;
+            if (g.clearLine(ex, ez, at.x, at.z, g.tracks)) break search;
+            at.x = ex;
+            at.z = ez;
+          }
+      }
+      given.push(at.x, at.z);
+    };
     // Those on the left stand on the left: nobody crosses anybody.
     const side = (u: Unit) => idiv((u.x - mx) * cs - (u.z - mz) * sn, TRIG_ONE);
     const lay = (l: Unit[], wide: number, gap: number, deep: number, back: number) => {
@@ -587,12 +656,15 @@ export function war(f: Field, seed: number, opt: Options = {}) {
             u.foot ? g.foot : g.tracks,
           );
         else spot(0, 0, u.foot ? g.foot : g.tracks);
+        if (!u.foot && spread) spread_();
         u.slotX = at.x;
         u.slotZ = at.z;
       });
     };
-    lay(cars, 6, 10000, 11000, 0);
-    lay(men, men.length > 24 ? 12 : 8, 3400, 3600, cars.length ? 9000 : 0);
+    // A big army stands wide rather than deep.
+    const deep = (n: number, least: number) => Math.max(least, isqrt(n * 3));
+    lay(cars, deep(cars.length, 6), 10000, 11000, 0);
+    lay(men, deep(men.length, men.length > 24 ? 12 : 8), 3400, 3600, cars.length ? 9000 : 0);
     for (const u of list) {
       // A fresh word gets people off the ground, but not twice in a breath.
       if (tick - u.told > s(6)) u.fear = Math.min(idiv(u.fear * 6, 10), 480);
@@ -604,7 +676,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       u.into = -1;
       u.work = -1;
       u.fix = null;
-      u.held = 0;
+      u.held = u.close = 0;
       u.back = NEVER;
       u.tube = 0;
       u.delay = tick + (u.foot ? u.luck % 7 : (u.id % 4) * 3);
@@ -765,7 +837,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       near[i] = o;
       ds[i] = d;
     };
-    for (const o of live) if (o.side === side && o.kind !== 'lorry') ask(o);
+    outward(side, t.x, t.z, (d) => d > r + idiv(r, 3) || (n === 6 && d >= ds[5]), ask);
     for (const b of buildings) if (b.side === side && standing(b) && b.kind !== 'pontoon') ask(b);
     for (let i = 0; i < n; i++) {
       const o = near[i];
@@ -1235,9 +1307,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const c = g.cover[cellOf(x, z)];
     if (c > 69) return c;
     let best = c;
-    around(x, z, 4600, (o) => {
-      if (!o.foot) best = 70;
-    });
+    carsBy(x, z, 4600, () => (best = 70));
     return best;
   };
   const shelter = (u: Unit, r: number) => {
@@ -1251,8 +1321,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const v = coverAt(x, z) - idiv(d * 3, 1000);
       if (v <= best) continue;
       let taken = false;
-      around(x, z, 1500, (o) => {
-        if (o !== u && o.foot && o.house < 0) taken = true;
+      menBy(x, z, 1500, (o) => {
+        if (o !== u && o.house < 0) taken = true;
       });
       if (taken) continue;
       best = v;
@@ -1267,22 +1337,22 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     // Keep off each other and out of the way of vehicles. Speeds are mm a second.
     ax = idiv(dx * v, 1024);
     az = idiv(dz * v, 1024);
-    around(u.x, u.z, 5000, (o) => {
+    menBy(u.x, u.z, 1499, (o) => {
       if (o === u || o.house >= 0) return;
       const ex = u.x - o.x;
       const ez = u.z - o.z;
-      if (o.foot) {
-        if (ex > 1500 || ex < -1500 || ez > 1500 || ez < -1500) return;
-        const d = dist(ex, ez);
-        if (d >= 1500) return;
-        if (!d) {
-          ax += (u.id & 1 ? 1 : -1) * 900;
-          return;
-        }
-        ax += idiv(ex * (1500 - d) * 3, 2 * d);
-        az += idiv(ez * (1500 - d) * 3, 2 * d);
+      const d = dist(ex, ez);
+      if (d >= 1500) return;
+      if (!d) {
+        ax += (u.id & 1 ? 1 : -1) * 900;
         return;
       }
+      ax += idiv(ex * (1500 - d) * 3, 2 * d);
+      az += idiv(ez * (1500 - d) * 3, 2 * d);
+    });
+    carsBy(u.x, u.z, 5000, (o) => {
+      const ex = u.x - o.x;
+      const ez = u.z - o.z;
       const [sn, cs] = [isin(o.yaw), icos(o.yaw)];
       const along = idiv(ex * sn + ez * cs, TRIG_ONE);
       const off = idiv(ex * cs - ez * sn, TRIG_ONE);
@@ -1341,6 +1411,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       else by.set(u.group, [u]);
     }
     for (const [q, l] of by) {
+      // Most are there: the rest come as fast as they can.
+      if (l.length * 2 < q.all) {
+        for (const u of l) paceOf[u.id] = 1 << 20;
+        continue;
+      }
       const r = q.foot ?? q.tracks!;
       for (const u of l) left[u.id] = g.along(r, u.x, u.z);
       for (const u of l) {
@@ -1357,7 +1432,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
             [sum, n] = [sum + left[o.id], n + 1];
         // Vehicles go a little ahead.
         const off = mine - idiv(sum, n) + (u.foot ? 0 : 8000);
-        const k = Math.max(150, Math.min(1700, 1000 + idiv(off, 22)));
+        const k = Math.max(550, Math.min(1700, 1000 + idiv(off, 22)));
         paceOf[u.id] = idiv(q.pace * k, 1000);
       }
     }
@@ -1726,7 +1801,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
    * one that is moving his way he follows; round anything that stands he goes, on whichever side is
    * open. Held up for long he squeezes by, and in the end nothing holds him: no jam is for ever.
    */
-  const steer = (c: Unit, a: number): [number, number] => {
+  const steer = (c: Unit, a: number, road: Road | null): [number, number] => {
     steered[0] = 0;
     steered[1] = 1 << 20;
     // Keep to the right, so that two columns pass each other.
@@ -1734,8 +1809,16 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (c.held > s(6)) return steered;
     const wide = c.held > s(3) ? 2700 : 3500;
     const by: Unit[] = [];
-    around(c.x, c.z, 15000, (e) => {
-      if (e !== c && !e.foot) by.push(e);
+    // Whoever is further along the way goes first, so that in a crowd there is always one who can.
+    const w = g.known(road);
+    const mine = w ? w.d[cellOf(c.x, c.z)] : 0;
+    carsBy(c.x, c.z, 15000, (e) => {
+      if (e === c) return;
+      if (w && e.side === c.side && !e.there) {
+        const his = w.d[cellOf(e.x, e.z)];
+        if (his > mine || (his === mine && e.id > c.id)) return;
+      }
+      by.push(e);
     });
     for (const e of wrecks)
       if (!e.gone && Math.abs(e.x - c.x) < 15000 && Math.abs(e.z - c.z) < 15000) by.push(e);
@@ -1805,6 +1888,55 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
     return any;
   };
+  /** A vehicle that has stopped in the way of another of its side makes room: to the side if it can,
+   * else further on. */
+  const ASIDE = [
+    [9000, 0],
+    [-9000, 0],
+    [12000, 8000],
+    [-12000, 8000],
+    [16000, 0],
+    [-16000, 0],
+    [0, 16000],
+    [22000, 12000],
+    [-22000, 12000],
+    [0, 30000],
+    [0, 46000],
+  ];
+  const makeWay = (c: Unit) => {
+    const a = angle(dir.x, dir.z);
+    const [sn, cs] = [isin(a), icos(a)];
+    let e: Unit | null = null;
+    let near_ = 13000;
+    carsBy(c.x, c.z, 13000, (o) => {
+      if (o === c || o.side !== c.side || !o.there || o.kind === 'lorry') return;
+      const ahead = idiv((o.x - c.x) * sn + (o.z - c.z) * cs, TRIG_ONE);
+      const side = Math.abs(idiv((o.x - c.x) * cs - (o.z - c.z) * sn, TRIG_ONE));
+      if (ahead > 0 && ahead < near_ && side < 4200) [e, near_] = [o, ahead];
+    });
+    const o = e as Unit | null;
+    if (!o || (alive(o.target) && tick - o.aimed < s(5))) return;
+    const right = (o.x - c.x) * cs - (o.z - c.z) * sn >= 0 ? 1 : -1;
+    for (const [across, on] of ASIDE) {
+      const w = across * right;
+      const x = o.x + idiv(cs * w + sn * on, TRIG_ONE);
+      const z = o.z + idiv(cs * on - sn * w, TRIG_ONE);
+      if (Math.abs(x) > HALF - 8000 || Math.abs(z) > HALF - 8000) continue;
+      if (!g.clearLine(o.x, o.z, x, z, g.tracks)) continue;
+      let taken = false;
+      carsBy(x, z, 6500, (q) => {
+        if (q !== o) taken = true;
+      });
+      if (taken) continue;
+      quit(o);
+      o.slotX = x;
+      o.slotZ = z;
+      o.there = false;
+      o.delay = tick;
+      o.held = o.close = 0;
+      return;
+    }
+  };
   const CAR_LIKE = {
     tank: { foot: 120, cars: 45, built: 110 },
     ifv: { foot: 80, cars: 100, built: 160 },
@@ -1823,8 +1955,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
       if (!g.free(c.x - idiv(sn * 5500, TRIG_ONE), c.z - idiv(cs * 5500, TRIG_ONE), g.tracks))
         c.back = NEVER;
-      around(c.x - idiv(sn * 5000, TRIG_ONE), c.z - idiv(cs * 5000, TRIG_ONE), 5000, (e) => {
-        if (e === c || e.foot) return;
+      carsBy(c.x - idiv(sn * 5000, TRIG_ONE), c.z - idiv(cs * 5000, TRIG_ONE), 5000, (e) => {
+        if (e === c) return;
         const ex = e.x - c.x;
         const ez = e.z - c.z;
         const behind = -idiv(ex * sn + ez * cs, TRIG_ONE);
@@ -1852,7 +1984,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           else if (idiv(tick + c.id * 34, 100) % 2 === 0) want = 0;
         }
         if (want > 0) {
-          const [turn, most] = steer(c, a);
+          const [turn, most] = steer(c, a, road);
           const to = (a + turn) & 65535;
           c.yaw = turnTo(c.yaw, to, tank ? 420 : 520);
           const off = Math.abs(swing(c.yaw, to));
@@ -1860,13 +1992,17 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           else if (off > 28 * DEG) want = idiv(want, 2);
           want = Math.min(want, most);
           const pushing = c.held > s(1.5) && shove(c);
+          if (c.held > s(1) && tick % 10 === c.id % 10) makeWay(c);
           if (pushing) want = Math.max(want, 1300);
           // Counts up while it is held, and down again slowly, so that it gets clear of the place.
           if (c.held > s(6)) c.held = c.held > s(7) ? c.held - 1 : 0;
           else if (pushing) c.held = Math.min(c.held, s(3));
           else if (c.speed >= 700) c.held = Math.max(0, c.held - 2);
           else if (++c.held > s(6)) c.held = s(12);
-          if (!lorry && c.held > s(3) && d < 14000) {
+          // By the end of the way, but it can not get to its spot: this will do.
+          const w = lorry || d < 26000 ? null : g.known(road);
+          if (!lorry && (d < 26000 || (w && w.d[cellOf(c.x, c.z)] < 60))) c.close++;
+          if (!lorry && ((c.held > s(3) && d < 14000) || c.close > s(9))) {
             c.there = true;
             if (c.task === 'go' || c.task === 'rush') rest(c);
           }
@@ -2491,7 +2627,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const o = UNITS[c.kind];
       if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind) || b.queue.length >= 8)
         return false;
-      if (!afford(side, o) || used(side) + o.room * o.n > room(side)) return false;
+      if (!afford(side, o) || used(side) + o.room * o.n > ROOM) return false;
       if (c.kind === 'lorry' && lorryRoom(side) < 1) return false;
       pay(side, o);
       b.queue.push({ kind: c.kind, left: o.time });
@@ -2523,6 +2659,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     for (let i = 0; i < 8; i++)
       raise(side, 'rifle', ...out(3000 + (i % 4) * 1900, 16000 + idiv(i, 4) * 2200), o.yaw, i);
     raise(side, 'ifv', ...out(14000, 20000), o.yaw);
+    // In every twenty: ten riflemen, four gunners, four rocket teams, a carrier and a tank.
+    for (let i = 0; i < (opt.host ?? 0); i++) {
+      const kind = i % 20 < 10 ? 'rifle' : i % 10 < 4 ? 'gunner' : i % 10 < 8 ? 'rocket' : 'ifv';
+      const k = kind === 'ifv' && i % 10 === 9 ? 'tank' : kind;
+      raise(side, k, ...out(((i % 30) - 15) * 5000, 30000 + idiv(i, 30) * 6000), o.yaw, i);
+    }
     tally[side].raised = 0;
   }
   PLACES.forEach((_, i) => roadToPlace(i));
@@ -2558,7 +2700,6 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     found,
     alive,
     standing,
-    room,
     used,
     afford,
     earns,
