@@ -54,6 +54,16 @@ export interface MachineView {
   draw(list: readonly Machine[], camera: THREE.PerspectiveCamera): void;
 }
 
+/** Metres ahead of the model's middle from which the gun is barrel. The rest is the shield round
+ * it, which stays where it is when the barrel runs back. */
+const BARREL: Record<Make, number> = {
+  tank: 2.75,
+  tank_e: 2.64,
+  ifv: 1.78,
+  ifv_e: 1.38,
+  lorry: 99,
+};
+
 const MAKES: Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
 /** metres to where the plain model and the plainest take over, and the most drawn with each */
 const AWAY = [130, 320];
@@ -110,7 +120,7 @@ export async function machineView(): Promise<MachineView> {
           const c = t.y.cos().toVar();
           const w = t.y.sin().negate().toVar();
           const o = vec3(...sh.gun);
-          p.z.subAssign(e.x);
+          p.z.subAssign(p.z.greaterThan(BARREL[make]).select(e.x, 0));
           p.assign(spin(p.sub(o), c, w).add(o));
           n.assign(spin(n, c, w));
         });
