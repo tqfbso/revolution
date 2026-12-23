@@ -232,6 +232,8 @@ const TRICKLE = { supplies: 130, fuel: 18 };
 /** what a place can pile up, and what a lorry takes */
 const PILE = 420;
 const LOAD = 200;
+/** how much farther out than other things a floating bridge may start */
+const BRIDGE = 110000;
 /** buckets of units, by 32 m */
 const B = 32000;
 const BN = idiv(2 * HALF, B);
@@ -1954,11 +1956,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
 
   // ---------------------------------------------------------------- buildings
   /** Is a point on ground where a side may build? */
-  const mayBuild = (side: Side, x: number, z: number): boolean => {
+  const mayBuild = (side: Side, x: number, z: number, more = 0): boolean => {
     for (const b of buildings) {
       if (b.side !== side || !standing(b)) continue;
       const r = BUILDINGS[b.kind].zone;
-      if (r && dist(b.x - x, b.z - z) < r) return true;
+      if (r && dist(b.x - x, b.z - z) < r + more) return true;
     }
     return false;
   };
@@ -1990,7 +1992,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (kind === 'pontoon') {
       const c = g.crossing(x, z);
       if (!c) return 'river';
-      if (!mayBuild(side, c.x0, c.z0) && !mayBuild(side, c.x1, c.z1)) return 'far';
+      if (!mayBuild(side, c.x0, c.z0, BRIDGE) && !mayBuild(side, c.x1, c.z1, BRIDGE)) return 'far';
       if (buildings.some((b) => !b.dead && b.kind === 'pontoon' && dist(b.x - x, b.z - z) < 24000))
         return 'ground';
       return '';
@@ -2050,7 +2052,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     } else if (kind === 'pontoon') {
       // From our own bank.
       const c = g.crossing(x, z)!;
-      const turn = !mayBuild(side, c.x0, c.z0);
+      const turn = !mayBuild(side, c.x0, c.z0, BRIDGE);
       const [x0, z0, x1, z1] = turn ? [c.x1, c.z1, c.x0, c.z0] : [c.x0, c.z0, c.x1, c.z1];
       const mx = idiv(x0 + x1, 2);
       const mz = idiv(z0 + z1, 2);

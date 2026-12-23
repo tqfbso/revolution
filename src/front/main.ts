@@ -1,0 +1,959 @@
+// The Velna on screen: two armies that build bases in Brodna and fight over the river. The rules are
+// in src/sim/front; this draws what they say happened and hands them the player's orders. The town,
+// the soldiers, the light and the sounds are those of src/command.
+import * as THREE from 'three/webgpu';
+import './style.css';
+import { createGovernor } from '../client/governor';
+import { noiseSharpness } from '../client/noisetex';
+import { eye } from '../command/camera';
+import { effects, type Source } from '../command/fx';
+import { greenery } from '../command/greenery';
+import { ground } from '../command/ground';
+import { houses } from '../command/houses';
+import { light } from '../command/light';
+import { menView, type Figure } from '../command/men';
+import { BASE } from '../command/models';
+import { kickHull, type Lean, moveHull, moveMan, type Told } from '../command/motion';
+import { loadField } from '../command/play';
+import { sound } from '../command/sound';
+import { drawStreet, layStreet } from '../command/street';
+import { openTown, type TownFile } from '../command/town';
+import { machineView, type Machine } from '../command/vehicles';
+import { cell, ways } from '../command/ways';
+import { BUILDINGS, UNITS } from '../sim/front/kinds';
+import { isBuilding, type Side } from '../sim/front/war';
+import { baseView, type Heap, type Pad, type Put } from './base';
+import { control } from './control';
+import { hud, type Level } from './hud';
+import { COL, marksView } from './marks';
+import { type Alert, miniMap } from './mini';
+import {
+  type Building,
+  footing,
+  M,
+  mm,
+  type Order,
+  places,
+  play,
+  TICK,
+  TURN,
+  type Unit,
+} from './play';
+import { steps } from './steps';
+import { PLACE, report, type Said } from './words';
+
+declare const __BUILD__: string;
+
+const q = new URLSearchParams(location.search);
+/** the most pixels worth drawing: a laptop driving a 5K screen would drown in more */
+const PIXELS = 4.6e6;
+/** ms a still frame may take before the fight adds smoke and men to it */
+const ROOM = 10;
+/** the least of the full size it may be drawn at: under this, men turn to mush */
+const LEAST = 0.7;
+/** wrecks that smoke at once */
+const BURN = 7;
+type P3 = [number, number, number];
+const samples = Number(q.get('aa') ?? 4);
+noiseSharpness(Number(q.get('sharp') ?? 8));
+
+function fail(e: unknown) {
+  const d = document.createElement('div');
+  d.id = 'sheet';
+  d.className = 'panel';
+  d.textContent = `This did not start: ${e instanceof Error ? e.message : String(e)}`;
+  document.body.append(d);
+  throw e;
+}
+const icons = new Set<string>();
+
+async function start() {
+  const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null));
+  let level = (q.get('level') ?? 'easy') as Level;
+  let chosen = false;
+  const loaded = q.has('go')
+    ? null
+    : ui.start(level, (l) => {
+        level = l;
+        chosen = true;
+        begin?.();
+      });
+  let begin: (() => void) | null = null;
+
+  const [file, field] = await Promise.all([
+    fetch(`${BASE}town.json`).then((r) => r.json()) as Promise<TownFile>,
+    loadField(),
+  ]);
+  const town = openTown(file);
+  const roads = ways(town);
+  const snd = sound();
+  const build = document.createElement('div');
+  build.id = 'build';
+  build.textContent = __BUILD__;
+
+  const renderer = new THREE.WebGPURenderer({
+    forceWebGL: q.get('renderer') === 'webgl2',
+    powerPreference: 'high-performance',
+    // See-through, so a frame Safari fails to show leaves the grey of the page and not black.
+    alpha: true,
+  });
+  document.body.prepend(renderer.domElement);
+  document.body.append(build);
+  const canvas = renderer.domElement;
+  const view = eye(canvas, town.height);
+  const size = () => {
+    const most = Math.sqrt(PIXELS / (innerWidth * innerHeight));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, most));
+    renderer.setSize(innerWidth, innerHeight);
+    view.camera.aspect = innerWidth / innerHeight;
+  };
+  const scene = new THREE.Scene();
+  const lay = layStreet(town, roads);
+  const growing = greenery(town, roads, samples);
+  await renderer.init();
+  size();
+  addEventListener('resize', size);
+  const [people, machines, fx, green] = await Promise.all([
+    menView(),
+    machineView(),
+    effects(town.height),
+    growing,
+  ]);
+  const land = ground(town, renderer);
+  const homes = houses(town, true);
+  const bases = baseView();
+  scene.add(await drawStreet(town, lay));
+
+  // ---------------------------------------------------------------- the war
+  const seed = Number(q.get('seed') ?? Date.now() % 9973);
+  const auto = q.get('auto') as Level | null;
+  const set = () => play(field, town, { seed, computer: [auto, level] });
+  let p = set();
+  const marks = marksView((x, z) => p.height(x, z), view.camera);
+  scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
+  scene.add(fx.group, marks.group);
+  // None of these is ever moved as an object, so nobody need work out each frame where it is.
+  scene.updateMatrixWorld(true);
+  for (const o of scene.children) o.matrixWorldAutoUpdate = false;
+  const sky = light(renderer, scene, view.camera, {
+    shadow: Number(q.get('shadow') ?? 2048),
+    samples,
+  });
+
+  const alerts: Alert[] = [];
+  const mini = miniMap(
+    (x, z) => view.to(x, z),
+    (x, z) => hand?.order(x, z, null),
+  );
+  document.body.append(mini.el);
+
+  // ---------------------------------------------------------------- what is heard on the net
+  const net: Said[] = [];
+  let quiet = 0;
+  let answered = -9;
+  const hear = (side: Side, key: string, x: number, z: number) => {
+    if (side !== p.me) return;
+    const s = report(key);
+    if (!s) return;
+    const bad = /^(gone|convoyhit|lost|base|rocket|hit)/.test(key);
+    if (x || z) {
+      alerts.push({ x: x / M, z: z / M, until: performance.now() + 5000, bad });
+      if (alerts.length > 8) alerts.shift();
+    }
+    // Old news is dropped.
+    if (net.length > 2) net.splice(0, 1);
+    net.push(s);
+  };
+  const talk = (dt: number) => {
+    quiet -= dt;
+    if (quiet > 0 || !net.length) return;
+    const n = net.shift()!;
+    ui.radio(n.text);
+    quiet = snd.radio(n.key, n.text) + 0.6;
+  };
+  const guide = steps((text, card) => ui.hint(text, card));
+  ui.onQuiet = () => guide.quiet();
+
+  // ---------------------------------------------------------------- what the war does to the world
+  type Body = Machine & Lean & { level: THREE.Quaternion; shot: number };
+  const figures = new Map<Unit, Figure>();
+  const bodies = new Map<Unit, Body>();
+  const feet = new Map<Building, number>();
+  const pads: Pad[] = [];
+  const heaps: Heap[] = [];
+  /** houses and buildings on their way down */
+  const coming: { house: number; heap: Heap; t: number; long: number }[] = [];
+  const fires: { x: number; z: number; from: Source[] }[] = [];
+  const dust = (x: number, y: number, z: number, wide: number, n: number) => {
+    for (let i = 0; i < n; i++)
+      fx.puff({
+        x: x + (Math.random() - 0.5) * wide,
+        y: y + Math.random() * 2,
+        z: z + (Math.random() - 0.5) * wide,
+        size: 2 + Math.random() * 2,
+        grow: 1.6,
+        life: 5 + Math.random() * 5,
+        alpha: 0.5,
+        r: 0.5,
+        g: 0.46,
+        b: 0.4,
+      });
+  };
+  const clearFor = (b: Building) => {
+    if (b.house >= 0 || b.kind === 'pontoon' || b.kind === 'sandbags' || b.kind === 'wire') return;
+    const s = BUILDINGS[b.kind];
+    const [x, z, yaw] = [b.x / M, b.z / M, b.yaw * TURN];
+    const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
+    const y = footing(town, { kind: b.kind, x, z, yaw });
+    feet.set(b, y);
+    pads.push({ x, y: y - 0.04, z, yaw, hw: s.hw / M + 0.7, hl: s.hl / M + 0.7 });
+    green.cut(x, z, Math.max(s.hw, s.hl) / M + 5, (px, pz) => {
+      const [dx, dz] = [px - x, pz - z];
+      return (
+        Math.abs(dx * sn + dz * cs) < s.hl / M + 1.4 && Math.abs(dx * cs - dz * sn) < s.hw / M + 1.4
+      );
+    });
+  };
+  const footOf = (b: Building): number => {
+    let y = feet.get(b);
+    if (y === undefined) {
+      y = b.kind === 'pontoon' ? -0.2 : town.height(b.x / M, b.z / M);
+      feet.set(b, y);
+    }
+    return y;
+  };
+  const m3 = (v: readonly number[]): P3 => [v[0] / M, v[1] / M, v[2] / M];
+  const along = ([x, y, z]: P3, [tx, ty, tz]: P3): P3 => {
+    const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
+    return [(tx - x) / l, (ty - y) / l, (tz - z) / l];
+  };
+  const shot = (m: Unit | Building, at: P3, to: P3, trace: boolean, mg: boolean) => {
+    const [x, y, z] = at;
+    const [dx, dy, dz] = along(at, to);
+    const o = m.house >= 0 ? 0.1 : 0.85;
+    fx.muzzle(x + dx * o, y + dy * o, z + dz * o, dx, dy, dz, mg ? 0.5 : 0.36);
+    if (trace) fx.tracer(x + dx, y + dy, z + dz, ...to, 420);
+    snd.play(mg ? 'mg' : 'rifle', x, y, z, mg ? 0.85 : 0.7, m.side ? 0.88 : 1);
+  };
+  const rocket = (at: P3, to: P3) => {
+    const [x, y, z] = at;
+    const [dx, dy, dz] = along(at, to);
+    fx.muzzle(x, y, z, dx, dy, dz, 1.1);
+    fx.tracer(x, y, z, ...to, 140, true);
+    for (let i = 0; i < 16; i++)
+      fx.puff({
+        x: x + dx * i * 1.6,
+        y: y + dy * i * 1.6,
+        z: z + dz * i * 1.6,
+        size: 0.5,
+        grow: 0.8,
+        life: 2.5 + Math.random() * 2,
+        alpha: 0.35,
+        r: 0.62,
+        g: 0.62,
+        b: 0.62,
+      });
+    snd.play('rocket', x, y, z, 1.3);
+  };
+  const hole = (h: number, [x, y, z]: P3, nx: number, nz: number, r: number, soot: number) => {
+    homes.hit(town.houses[h], x, y, z, r, soot);
+    if (nx || nz) fx.burst(x, y, z, nx, nz, r);
+    if (r <= 1) return;
+    fx.blast(x + nx * 0.6, y - r, z + nz * 0.6, r * 0.62, true);
+    snd.boom(x, y, z, r);
+    snd.play('collapse', x, y, z, 0.8);
+    if (soot > 0.6 && Math.random() < 0.55)
+      fx.source({
+        x,
+        y,
+        z,
+        left: 40 + Math.random() * 50,
+        every: 0.55,
+        kind: 'grey',
+        size: r * 0.9,
+      });
+  };
+  const smokes = (x: number, y: number, z: number, big: number) => {
+    const from = [
+      fx.source({ x, y, z, left: 150, every: 0.7, kind: 'fire', size: big }),
+      fx.source({ x, y: y + 1, z, left: 220, every: 0.34, kind: 'black', size: big * 1.4 }),
+    ];
+    fires.push({ x, z, from });
+    // Only so many columns of smoke at once: the oldest burn out.
+    if (fires.length > BURN) for (const s of fires.shift()!.from) s.left = Math.min(s.left, 4);
+  };
+  const fell = (id: number) => {
+    const h = town.houses[id];
+    if (!h) return;
+    const heap: Heap = {
+      x: h.x,
+      y: h.base,
+      z: h.z,
+      c: h.c,
+      s: h.s,
+      hl: h.hl,
+      hw: h.hw,
+      high: Math.min(4.2, 1.1 + h.h * 0.22),
+      up: 0,
+    };
+    heaps.push(heap);
+    coming.push({ house: id, heap, t: 0, long: 2.6 + h.h * 0.12 });
+    snd.play('collapse', h.x, h.base + 3, h.z, 1.7);
+    snd.boom(h.x, h.base + 2, h.z, 2.2);
+    dust(h.x, h.base + 1, h.z, h.hl * 1.6, 14);
+  };
+  const lost = (b: Building) => {
+    const [x, z] = [b.x / M, b.z / M];
+    if (b.house >= 0) return;
+    const y = footOf(b);
+    if (b.kind === 'sandbags' || b.kind === 'wire') return dust(x, y, z, 4, 2);
+    const i = p.decks.indexOf(b);
+    if (i >= 0) p.decks.splice(i, 1);
+    const s = BUILDINGS[b.kind];
+    fx.blast(x, y + 1, z, 2.2);
+    snd.boom(x, y, z, 2.6);
+    snd.play('collapse', x, y, z, 1.5);
+    dust(x, y, z, s.hl / 700, 12);
+    if (b.kind === 'pontoon') return;
+    const a = b.yaw * TURN;
+    const heap: Heap = {
+      x,
+      y,
+      z,
+      c: Math.sin(a),
+      s: Math.cos(a),
+      hl: (s.hl / M) * 0.9,
+      hw: (s.hw / M) * 0.9,
+      high: 1.3,
+      up: 0,
+    };
+    heaps.push(heap);
+    coming.push({ house: -1, heap, t: 0, long: 1.2 });
+    smokes(x, y + 1, z, 1.9);
+  };
+
+  /** One tick of the war, and everything it says happened. */
+  const tock = () => {
+    p.tick();
+    const { events } = p.war;
+    for (const e of events) {
+      if (e.t === 'shot') shot(e.m, m3(e.at), m3(e.to), e.trace, e.mg);
+      else if (e.t === 'strike') {
+        const [x, y, z] = m3(e.at);
+        const big = e.big / 1000;
+        fx.strike(x, y, z, e.wall, big);
+        if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
+      } else if (e.t === 'gun') {
+        const [at, to] = [m3(e.at), m3(e.to)];
+        fx.muzzle(...at, ...along(at, to), e.big ? 3 : 1);
+        fx.tracer(...at, ...to, e.big ? 900 : 700, true);
+        if (e.big) snd.tank(...at);
+        else snd.cannon(...at);
+      } else if (e.t === 'rocket') rocket(m3(e.at), m3(e.to));
+      else if (e.t === 'hole')
+        hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
+      else if (e.t === 'blast') {
+        const [x, y, z] = m3(e.at);
+        const r = e.r / M;
+        fx.blast(x, y, z, r);
+        if (r > 0.7) land.scars.crater(x, z, r * 1.5);
+        snd.boom(x, y, z, r);
+      } else if (e.t === 'smoke') {
+        const [x, z] = [e.x / M, e.z / M];
+        const y = town.height(x, z);
+        fx.source({ x, y, z, left: e.ticks * TICK - 12, every: 0.42, kind: 'screen', size: 5 });
+        snd.play('smoke', x, y, z, 1.1);
+      } else if (e.t === 'shell')
+        snd.whistle(e.x / M, town.height(e.x / M, e.z / M), e.z / M, e.ticks * TICK);
+      else if (e.t === 'knocked') {
+        const [x, z] = [e.c.x / M, e.c.z / M];
+        const y = p.height(x, z) + 1.4;
+        fx.blast(x, y - 0.6, z, 0.9);
+        snd.boom(x, y, z, 2);
+        smokes(x, y, z, e.c.kind === 'tank' ? 1.7 : 1.4);
+      } else if (e.t === 'fell') fell(e.house);
+      else if (e.t === 'lost') lost(e.b);
+      else if (e.t === 'begun') clearFor(e.b);
+      else if (e.t === 'built') {
+        if (e.b.kind === 'pontoon') p.decks.push(e.b);
+      } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
+    }
+    events.length = 0;
+  };
+
+  // ---------------------------------------------------------------- drawing it
+  const told: Told = {
+    x: 0,
+    z: 0,
+    yaw: 0,
+    speed: 0,
+    down: false,
+    onBack: false,
+    tube: false,
+    low: false,
+    reload: false,
+    shot: false,
+    fight: false,
+    target: false,
+    tall: false,
+    easy: false,
+    wave: false,
+  };
+  const spot = { x: 0, z: 0, yaw: 0, turned: 0 };
+  const tell = (u: Unit, a: number): Told => {
+    p.at(u, a, spot);
+    told.x = spot.x;
+    told.z = spot.z;
+    told.yaw = u.yaw * TURN;
+    told.speed = u.speed / M;
+    told.down = u.dead > 0;
+    told.onBack = u.onBack;
+    told.tube = u.tube > 0;
+    told.low = u.low;
+    told.reload = u.reload > 0;
+    told.shot = p.since(u.fired) < 0.35;
+    told.fight = p.since(u.contact) < 12;
+    told.target = !!u.target;
+    told.tall = u.cover > 80 && u.luck > 400;
+    told.easy = u.luck > 500;
+    told.wave = u.luck % 9 === 0 && p.since(u.told) < 1.7;
+    return told;
+  };
+  /** The parts a man carries: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on
+   * the back, 6 radio, 7 goggles, 8 pouches. */
+  const kit = (u: Unit): number => {
+    let k = u.kind === 'gunner' ? 1 << 2 : 1 << 1;
+    if (u.kind === 'engineer') k |= (1 << 4) | (1 << 8);
+    if (u.kind === 'gunner') k |= 1 << 4;
+    if (u.luck % 9 === 0) k |= 1 << 6;
+    if (u.luck % 10 < 4) k |= 1 << 7;
+    if (u.luck % 7 < 4) k |= 1 << 8;
+    if (u.kind !== 'rocket') return k;
+    return u.tube > 0 ? (k & ~2) | (1 << 3) : k | (1 << 5);
+  };
+  const men: Figure[] = [];
+  const things: Machine[] = [];
+  const puts: Put[] = [];
+  const engines: { x: number; z: number; speed: number; dead: number; kind: string }[] = [];
+  const up = new THREE.Vector3();
+  const flat = new THREE.Quaternion();
+  const turn = new THREE.Quaternion();
+  const tilt = new THREE.Euler();
+  const Y = new THREE.Vector3(0, 1, 0);
+
+  const drawMan = (u: Unit, a: number, dt: number) => {
+    let f = figures.get(u);
+    if (!f)
+      figures.set(
+        u,
+        (f = {
+          side: u.side,
+          x: 0,
+          y: 0,
+          z: 0,
+          yaw: u.yaw * TURN,
+          pose: 'idle',
+          at: u.luck * 0.004,
+          from: 0,
+          since: 9,
+          kit: 0,
+          seed: u.luck / 1000,
+          hidden: false,
+          vx: 0,
+          vz: 0,
+          fresh: true,
+          fade: 0.2,
+        }),
+      );
+    moveMan(f, tell(u, a), dt, people.clips, people.frame);
+    f.y = p.height(f.x, f.z);
+    f.kit = kit(u);
+    f.hidden = u.house >= 0 || !p.seen(u);
+    men.push(f);
+  };
+  const drawCar = (u: Unit, a: number, dt: number) => {
+    let o = bodies.get(u);
+    if (!o) {
+      const make =
+        u.kind === 'lorry'
+          ? 'lorry'
+          : u.kind === 'tank'
+            ? u.side
+              ? 'tank_e'
+              : 'tank'
+            : u.side
+              ? 'ifv_e'
+              : 'ifv';
+      bodies.set(
+        u,
+        (o = {
+          make,
+          x: 0,
+          y: 0,
+          z: 0,
+          q: new THREE.Quaternion(),
+          turret: 0,
+          lift: 0,
+          kick: 0,
+          runL: u.id * 3,
+          runR: u.id * 2,
+          burnt: 0,
+          level: new THREE.Quaternion(),
+          pace: u.speed / M,
+          pitch: 0,
+          roll: 0,
+          dp: 0,
+          dr: 0,
+          shot: u.fired,
+        }),
+      );
+    }
+    const tank = u.kind === 'tank';
+    p.at(u, a, spot);
+    o.x = spot.x;
+    o.z = spot.z;
+    const { yaw } = spot;
+    const speed = u.speed / M;
+    const s = Math.sin(yaw);
+    const k = Math.cos(yaw);
+    const hf = p.height(o.x + s * 2.4, o.z + k * 2.4);
+    const hb = p.height(o.x - s * 2.4, o.z - k * 2.4);
+    const hl = p.height(o.x + k * 1.3, o.z - s * 1.3);
+    const hr = p.height(o.x - k * 1.3, o.z + s * 1.3);
+    const pitch = (hf - hb) / 4.8;
+    const roll = (hl - hr) / 2.6;
+    up.set(-pitch * s - roll * k, 1, -pitch * k + roll * s).normalize();
+    flat.setFromUnitVectors(Y, up).multiply(turn.setFromAxisAngle(Y, yaw));
+    if (o.y === 0) o.level.copy(flat);
+    else o.level.slerp(flat, Math.min(1, dt * 7));
+    if (u.fired !== o.shot) {
+      o.shot = u.fired;
+      kickHull(o, o.turret, tank ? 0.34 : 0.05);
+    }
+    moveHull(o, speed, dt, tank ? 0.8 : 1);
+    o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
+    const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
+    o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
+    const spin = (spot.turned / TICK) * dt * 1.4;
+    o.runL += speed * dt - spin;
+    o.runR += speed * dt + spin;
+    const off = u.turret * TURN - o.turret;
+    o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
+    const at = u.dead ? null : u.target;
+    const lift = at
+      ? Math.atan2(
+          town.height(at.x / M, at.z / M) - town.height(o.x, o.z) - 0.8,
+          Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
+        )
+      : 0;
+    o.lift += (lift - o.lift) * Math.min(1, dt * 3);
+    const kick = Math.max(0, 1 - p.since(u.fired) * 3);
+    o.kick = kick * kick * (tank ? 0.42 : 0.07);
+    const see = p.seen(u);
+    if (u.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
+    else if (
+      see &&
+      speed > 1.2 &&
+      Math.random() < dt * 5 &&
+      Math.hypot(o.x - view.look.x, o.z - view.look.z) < 400
+    )
+      fx.wake(o.x - s * 3, o.z - k * 3, speed, roads.road[cell(o.x, o.z)] === 1);
+    if (!see) return;
+    things.push(o);
+    engines.push({ x: o.x, z: o.z, speed, dead: u.dead, kind: u.kind });
+  };
+
+  const put = (b: Building) => {
+    const done = b.need ? b.done / b.need : 1;
+    const hurt = done < 1 ? 0 : Math.max(0, 1 - b.hp / b.full - 0.25);
+    const o = { side: b.side, done, hurt };
+    const [x, z, yaw] = [b.x / M, b.z / M, b.yaw * TURN];
+    if (b.house >= 0) {
+      // A flag at the corner of the house, on the roof edge.
+      const h = town.houses[b.house];
+      const [l, w] = [h.hl * 0.86, h.hw * 0.86];
+      puts.push({
+        kind: 'sign',
+        x: h.x + l * h.c - w * h.s,
+        y: h.base + h.h + 0.4,
+        z: h.z + l * h.s + w * h.c,
+        yaw: 0,
+        ...o,
+        done: 1,
+      });
+      return;
+    }
+    if (b.kind === 'pontoon') {
+      const [ex, ez] = [(b.x1 - b.x) / M, (b.z1 - b.z) / M];
+      const n = Math.ceil(Math.hypot(ex, ez) / 4);
+      for (let i = 0; i < n; i++) {
+        const k = ((i + 0.5) / n) * 2 - 1;
+        const at = { x: x + ex * k, z: z + ez * k };
+        puts.push({ kind: 'pontoon', ...at, y: -0.2, yaw, ...o, done: Math.min(1, done * n - i) });
+      }
+      return;
+    }
+    const y = footOf(b);
+    puts.push({ kind: b.kind, x, y, z, yaw, ...o });
+    if (b.kind === 'gunpit' && done >= 1)
+      puts.push({ kind: 'cannon', x, y: y + 0.06, z, yaw: b.aim * TURN, ...o });
+  };
+
+  const draw = (a: number, dt: number) => {
+    const w = p.war;
+    men.length = things.length = engines.length = puts.length = 0;
+    for (const u of w.live) {
+      if (u.gone) continue;
+      if (u.foot) drawMan(u, a, dt);
+      else drawCar(u, a, dt);
+    }
+    for (let i = coming.length - 1; i >= 0; i--) {
+      const c = coming[i];
+      c.t = Math.min(1, c.t + dt / c.long);
+      if (c.house >= 0) homes.fall(town.houses[c.house], c.t * c.t * (1.6 - 0.6 * c.t));
+      c.heap.up = Math.max(0, (c.t - 0.25) / 0.75);
+      if (Math.random() < dt * 14)
+        dust(c.heap.x, c.heap.y, c.heap.z, (c.heap.hl + c.heap.hw) * 1.3, 1);
+      if (c.t >= 1) coming.splice(i, 1);
+    }
+    for (const b of w.buildings)
+      if (!b.dead && (b.side === p.me || b.known || w.over !== null)) put(b);
+    marks.begin();
+    if (going && !plain) hand?.ghosts(puts);
+    people.draw(men, view.camera);
+    machines.draw(things, view.camera);
+    bases.draw(puts, heaps, pads);
+    green.step(view.camera);
+
+    if (!plain) {
+      places.forEach((o, i) => {
+        const h = w.holds[i].side;
+        if (Math.hypot(o.x - view.look.x, o.z - view.look.z) < 560)
+          marks.round(
+            o.x,
+            o.z,
+            o.r,
+            h < 0 ? COL.none : h === p.me ? COL.ours : COL.theirs,
+            0.7,
+            4.4,
+          );
+      });
+      const wide = Math.max(1.5, view.dist * 0.016);
+      const chosenOnes = hand?.units ?? [];
+      for (const u of chosenOnes) {
+        const o = drawn(u);
+        if (o) marks.ring(o.x, o.z, u.foot ? 0.62 : 4.1, COL.pick);
+      }
+      const picked = new Set(chosenOnes);
+      for (const u of w.live) {
+        if (u.dead || u.gone || !p.seen(u) || u.house >= 0) continue;
+        const k = u.hp / UNITS[u.kind].hp;
+        if (k > 0.98 || !(picked.has(u) || !u.foot)) continue;
+        const o = drawn(u);
+        if (o)
+          marks.bar(
+            o.x,
+            o.y + (u.foot ? 2.3 : 3.6),
+            o.z,
+            wide * (u.foot ? 0.8 : 1.7),
+            k,
+            u.side === p.me ? COL.yes : COL.theirs,
+          );
+      }
+      for (const b of w.buildings) {
+        if (b.dead || !(b.side === p.me || b.known)) continue;
+        const done = b.done / b.need;
+        if (done >= 1 && b.hp >= b.full * 0.98) continue;
+        if ((b.kind === 'sandbags' || b.kind === 'wire') && done >= 1) continue;
+        const y =
+          b.house >= 0 ? town.houses[b.house].base + town.houses[b.house].h + 5 : footOf(b) + 7;
+        marks.bar(
+          b.x / M,
+          y,
+          b.z / M,
+          wide * 2.6,
+          done < 1 ? done : b.hp / b.full,
+          done < 1 ? COL.ours : b.side === p.me ? COL.yes : COL.theirs,
+        );
+      }
+      hand?.step(marks, dt);
+    }
+    marks.end();
+  };
+  const drawn = (u: Unit) => (u.foot ? figures.get(u) : bodies.get(u)) ?? null;
+
+  // ---------------------------------------------------------------- names over the ground
+  const tags = new Map<string, HTMLElement>();
+  const v = new THREE.Vector3();
+  const pin = (id: string, cls: string, text: string, at: P3, on: boolean) => {
+    let t = tags.get(id);
+    if (!t) {
+      if (!on) return;
+      t = document.createElement('div');
+      document.body.insertBefore(t, mini.el);
+      tags.set(id, t);
+    }
+    if (t.className !== cls) t.className = cls;
+    v.set(...at).project(view.camera);
+    const see = on && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+    t.style.display = see ? '' : 'none';
+    if (!see) return;
+    if (t.textContent !== text) t.textContent = text;
+    t.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
+  };
+  const spots = () => {
+    if (plain) return;
+    const w = p.war;
+    places.forEach((o, i) => {
+      const h = w.holds[i].side;
+      const text = PLACE[o.key].replace(/^the /, '');
+      pin(
+        o.key,
+        `tag s${h}`,
+        text[0].toUpperCase() + text.slice(1),
+        [o.x, town.height(o.x, o.z) + 14, o.z],
+        view.dist > 60,
+      );
+    });
+    // How many of ours are in each house.
+    const inside = new Map<number, number>();
+    for (const u of w.live)
+      if (u.side === p.me && u.house >= 0 && !u.dead)
+        inside.set(u.house, (inside.get(u.house) ?? 0) + 1);
+    for (const id of full) if (!inside.has(id)) pin(`h${id}`, 'tag s0', '', [0, 0, 0], false);
+    full.clear();
+    for (const [id, n] of inside) {
+      const h = town.houses[id];
+      full.add(id);
+      pin(`h${id}`, 'tag s0', String(n), [h.x, h.base + h.h + 2, h.z], view.dist < 260);
+    }
+  };
+  const full = new Set<number>();
+
+  // ---------------------------------------------------------------- the start, and every frame
+  let going = false;
+  /** pictures without anything laid over them */
+  const plain = q.has('plain');
+  document.body.classList.toggle('plain', plain);
+  const makeHand = () =>
+    control({
+      play: p,
+      town,
+      canvas,
+      view,
+      ui,
+      drawn,
+      speak(s) {
+        // Not after every click of a busy hand.
+        if (!s || p.now - answered < 2.5) return;
+        answered = p.now;
+        net.unshift(s);
+      },
+      did: guide.did,
+    });
+  /** none before the start: nobody gives orders yet */
+  let hand: ReturnType<typeof makeHand> | null = q.has('go') ? makeHand() : null;
+  const settle = () => {
+    pads.length = 0;
+    feet.clear();
+    for (const b of p.war.buildings) clearFor(b);
+  };
+  settle();
+  view.to(-172, 214, 125, 0.05);
+  view.step(10);
+  const run = () => {
+    if (going) return;
+    snd.wake();
+    going = true;
+  };
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.repeat) return;
+    if (/^(Key[WASDQE]|Arrow)/.test(e.code)) guide.did('moved');
+    if (e.code === 'KeyN') snd.mute();
+    if (e.code === 'Space') {
+      e.preventDefault();
+      const a = alerts.at(-1);
+      if (a) view.to(a.x, a.z, Math.min(view.dist, 160));
+    }
+  });
+  canvas.addEventListener('wheel', () => guide.did('moved'));
+
+  let last = performance.now();
+  let spare = 0;
+  let tick = 1;
+  let ended = false;
+  let since = 0;
+  let counted = 0;
+  let frames = 0;
+  let share = 1;
+  const setShare = (k: number) => {
+    sky.share((share = k));
+    // No finer cut left to make: shadows a frame older are the next least missed.
+    sky.shadowsEvery = k > LEAST ? 2 : 3;
+  };
+  const governor = createGovernor(1, () => share, setShare, { min: LEAST, wait: 8000 });
+  const glass = () => {
+    ui.refresh(p);
+    ui.selected(p, hand?.units ?? [], hand?.building ?? null);
+    mini.draw(p, view.camera, view.look, alerts);
+  };
+  const frame = () => {
+    const t = performance.now();
+    if (sky.behind(t)) return;
+    const real = (t - last) / 1000;
+    last = t;
+    const dt = Math.min(real, 0.1);
+    if (going) {
+      spare += dt;
+      while (spare >= TICK) {
+        spare -= TICK;
+        tock();
+      }
+    }
+    view.step(dt);
+    draw(Math.min(1, spare / TICK), dt);
+    fx.step(dt, view.camera);
+    let hot: { x: number; z: number } | null = null;
+    let away = 1e9;
+    for (const c of fires) {
+      const d = Math.hypot(c.x - view.look.x, c.z - view.look.z);
+      if (d < away) [hot, away] = [c, d];
+    }
+    snd.fire(hot);
+    snd.step(view.camera, view.look, engines, dt);
+    talk(dt);
+    tick += dt;
+    if (tick > 0.2) {
+      if (going) guide.step(p, tick);
+      tick = 0;
+      glass();
+      if (p.war.over !== null && !ended) {
+        ended = true;
+        setTimeout(() => ui.end(p), 6000);
+      }
+    }
+    sky.render();
+    spots();
+    frames++;
+    // Too slow for a while: draw fewer pixels.
+    if (going) governor.frame(t, real * 1000, performance.now() - t);
+    // In the corner: what to quote when it feels slow.
+    since += real;
+    if (since > 1) {
+      const n = Math.round((frames - counted) / since);
+      build.textContent = `${__BUILD__} · ${n} fps · ${Math.round(share * 100)}%`;
+      counted = frames;
+      since = 0;
+    }
+  };
+
+  // Every look that can turn up is drawn once before the button lights, so the first shell does not
+  // stutter: also what is out of sight, or not there yet.
+  const warm = async () => {
+    const undo: (() => void)[] = [];
+    scene.traverse((o) => {
+      const { visible, frustumCulled } = o;
+      undo.push(() => Object.assign(o, { visible, frustumCulled }));
+      Object.assign(o, { visible: true, frustumCulled: false });
+      const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined;
+      if (g?.isInstancedBufferGeometry && !g.instanceCount) {
+        g.instanceCount = 1;
+        undo.push(() => (g.instanceCount = 0));
+      }
+      if (o instanceof THREE.InstancedMesh && !o.count) {
+        o.count = 1;
+        undo.push(() => (o.count = 0));
+      }
+    });
+    await sky.compile();
+    sky.render();
+    for (const f of undo) f();
+  };
+  mini.base(p);
+
+  if (q.has('go')) {
+    // For pictures and tests: play this many seconds unseen, then hold still.
+    going = true;
+    const n = Number(q.get('go'));
+    for (let t = 0; t < n; t += TICK) {
+      tock();
+      draw(1, TICK);
+      fx.step(TICK, view.camera);
+      talk(TICK);
+    }
+    const c = (q.get('cam') ?? '').split(',').map(Number);
+    if (c.length > 3) view.to(c[0], c[1], c[2], c[3]);
+    view.step(10);
+  }
+  // For tests: the running war and its parts.
+  if (q.has('test') || q.has('still'))
+    Object.assign(window, {
+      front: {
+        get p() {
+          return p;
+        },
+        get hand() {
+          return hand;
+        },
+        view,
+        ui,
+        tock,
+        give: (o: Order) => p.give(o),
+        /** plays on for so many seconds and draws the last of it */
+        async run(seconds: number) {
+          for (let t = 0; t < seconds; t += TICK) {
+            tock();
+            view.step(TICK);
+            draw(1, TICK);
+            fx.step(TICK, view.camera);
+            talk(TICK);
+            if (going) guide.step(p, TICK);
+          }
+          await sky.timed();
+          glass();
+          spots();
+        },
+        mm,
+        isBuilding,
+      },
+    });
+  if (q.has('still')) {
+    await warm();
+    for (let i = 0; i < 3; i++) {
+      draw(1, 0.001);
+      await sky.timed();
+    }
+    if (going) guide.step(p, 9);
+    glass();
+    mini.base(p);
+    spots();
+    document.title = 'ready';
+    return;
+  }
+  await warm();
+  // Start at a size this machine can hold, rather than find it out during the first minute.
+  if (!document.hidden && 'device' in renderer.backend) {
+    const ms: number[] = [];
+    const until = performance.now() + 700;
+    while (ms.length < 24 && performance.now() < until) ms.push(await sky.timed());
+    // The second half only: a graphics card at rest takes a moment to get up to speed.
+    const late = ms.slice(ms.length >> 1).sort((a, c) => a - c);
+    const m = late[late.length >> 1];
+    setShare(Math.max(LEAST, Math.min(1, Math.sqrt(ROOM / m))));
+  }
+  begin = () => {
+    // The level is chosen on the first sheet: the war begins afresh with it.
+    p = set();
+    figures.clear();
+    bodies.clear();
+    settle();
+    hand = makeHand();
+    run();
+  };
+  if (chosen) begin();
+  loaded?.();
+  void renderer.setAnimationLoop(frame);
+  document.title = 'The Velna';
+  setInterval(() => mini.base(p), 9000);
+}
+start().catch(fail);

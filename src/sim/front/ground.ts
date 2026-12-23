@@ -352,11 +352,20 @@ export function openGround(f: Field) {
             x + idiv(sn * o, TRIG_ONE),
             z + idiv(cs * o, TRIG_ONE),
           ];
-          const [x0, z0] = p(from - 3000);
-          const [x1, z1] = p(d + 2000);
-          if (foot[cellOf(x0, z0)] && tracks[cellOf(x0, z0)] && tracks[cellOf(x1, z1)]) {
+          // Up each bank to where a vehicle can stand.
+          const up = (o: number, by: number): [number, number] | null => {
+            for (let i = 0; i < 14; i++) {
+              const q = p(o + by * i);
+              const c = cellOf(q[0], q[1]);
+              if (reach[1][c] && reach[0][c]) return q;
+            }
+            return null;
+          };
+          const q0 = up(from - 3000, -1000);
+          const q1 = up(d + 2000, 1000);
+          if (q0 && q1) {
             bl = long;
-            best = { x0, z0, x1, z1, yaw: a };
+            best = { x0: q0[0], z0: q0[1], x1: q1[0], z1: q1[1], yaw: a };
           }
         }
         from = -1;
@@ -368,19 +377,23 @@ export function openGround(f: Field) {
   const lay = (id: number, x: number, z: number, yaw: number, half: number) => {
     const was: number[] = [];
     inBox(x, z, yaw, 3600, half, (k) => {
-      if (foot[k]) return;
-      was.push(k);
+      if (foot[k] && tracks[k]) return;
+      was.push(k, foot[k], tracks[k]);
+      // A landing on the bank keeps the height of the ground.
+      if (water(k)) height[k] = DECK;
       foot[k] = 10;
       tracks[k] = 8;
-      height[k] = DECK;
     });
     decks.set(id, was);
     changed();
   };
   const decks = new Map<number, number[]>();
   const sink = (id: number) => {
-    for (const k of decks.get(id) ?? []) {
-      foot[k] = tracks[k] = 0;
+    const was = decks.get(id) ?? [];
+    for (let i = 0; i < was.length; i += 3) {
+      const k = was[i];
+      foot[k] = was[i + 1];
+      tracks[k] = was[i + 2];
       height[k] = f.height[k];
     }
     decks.delete(id);

@@ -1,0 +1,146 @@
+// The small map in the corner: the town from above, who holds what, and where the eye is.
+import type * as THREE from 'three/webgpu';
+import { CELL, N } from '../sim/company/field';
+import { M, places, type Play } from './play';
+
+/** metres from the middle to the edge */
+const HALF = 640;
+const PX = 480;
+
+export interface Alert {
+  x: number;
+  z: number;
+  until: number;
+  bad: boolean;
+}
+
+export function miniMap(
+  onLook: (x: number, z: number) => void,
+  onOrder: (x: number, z: number) => void,
+) {
+  const el = document.createElement('div');
+  el.id = 'mini';
+  const paper = document.createElement('canvas');
+  const over = document.createElement('canvas');
+  for (const c of [paper, over]) {
+    c.width = c.height = PX;
+    el.append(c);
+  }
+  const k = PX / (2 * HALF);
+  const X = (x: number) => (x + HALF) * k;
+  const base = (p: Play) => {
+    const g = paper.getContext('2d')!;
+    const img = g.createImageData(PX, PX);
+    const { house, tracks, foot, height } = p.war.ground;
+    for (let j = 0; j < PX; j++)
+      for (let i = 0; i < PX; i++) {
+        const x = (i / k - HALF) * M;
+        const z = (j / k - HALF) * M;
+        const c =
+          Math.floor((z + (N * CELL) / 2) / CELL) * N + Math.floor((x + (N * CELL) / 2) / CELL);
+        let [r, gr, b] = [96, 101, 84];
+        const h = house[c];
+        if (h >= 0) [r, gr, b] = [178, 170, 152];
+        else if (!foot[c] && height[c] < -30) [r, gr, b] = [58, 72, 80];
+        else if (tracks[c] === 6) [r, gr, b] = [128, 127, 117];
+        else if (foot[c] === 26) [r, gr, b] = [116, 102, 86];
+        const o = (j * PX + i) * 4;
+        img.data[o] = r;
+        img.data[o + 1] = gr;
+        img.data[o + 2] = b;
+        img.data[o + 3] = 255;
+      }
+    g.putImageData(img, 0, 0);
+  };
+  const at = (e: MouseEvent) => {
+    const r = el.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) / r.width) * 2 * HALF - HALF,
+      z: ((e.clientY - r.top) / r.height) * 2 * HALF - HALF,
+    };
+  };
+  let held = false;
+  el.addEventListener('pointerdown', (e) => {
+    const p = at(e);
+    if (e.button === 2) onOrder(p.x, p.z);
+    else if (e.button === 0) {
+      held = true;
+      el.setPointerCapture(e.pointerId);
+      onLook(p.x, p.z);
+    }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!held) return;
+    const p = at(e);
+    onLook(p.x, p.z);
+  });
+  el.addEventListener('pointerup', () => (held = false));
+  return {
+    el,
+    base,
+    draw(p: Play, camera: THREE.PerspectiveCamera, look: THREE.Vector3, alerts: readonly Alert[]) {
+      const w = p.war;
+      const g = over.getContext('2d')!;
+      g.clearRect(0, 0, PX, PX);
+      const side = (s: number) => (s < 0 ? '#e6e0cd' : s === p.me ? '#4f8fce' : '#d2543c');
+      places.forEach((o, i) => {
+        const h = w.holds[i].side;
+        g.beginPath();
+        g.arc(X(o.x), X(o.z), o.r * k, 0, 7);
+        g.globalAlpha = h < 0 ? 0.1 : 0.32;
+        g.fillStyle = side(h);
+        g.fill();
+        g.globalAlpha = 1;
+        g.lineWidth = 2.5;
+        g.strokeStyle = side(h);
+        g.stroke();
+      });
+      const dot = (x: number, z: number, r: number, c: string) => {
+        g.fillStyle = '#15171499';
+        g.fillRect(X(x / M) - r - 1, X(z / M) - r - 1, r * 2 + 2, r * 2 + 2);
+        g.fillStyle = c;
+        g.fillRect(X(x / M) - r, X(z / M) - r, r * 2, r * 2);
+      };
+      for (const b of w.buildings) {
+        if (b.dead || (b.side !== p.me && !b.known)) continue;
+        const big = b.kind === 'command' ? 9 : b.kind === 'sandbags' || b.kind === 'wire' ? 1.5 : 5;
+        dot(b.x, b.z, big, side(b.side));
+        if (b.kind === 'command') {
+          g.fillStyle = '#f4efe0';
+          g.fillRect(X(b.x / M) - 3, X(b.z / M) - 3, 6, 6);
+        }
+      }
+      for (const u of w.live) {
+        if (u.dead || u.gone || !p.seen(u)) continue;
+        dot(u.x, u.z, u.foot ? 2 : 3.4, side(u.side));
+      }
+      const t = performance.now();
+      for (const a of alerts) {
+        if (a.until < t) continue;
+        const f = ((a.until - t) / 900) % 1;
+        g.beginPath();
+        g.arc(X(a.x), X(a.z), 8 + f * 22, 0, 7);
+        g.lineWidth = 3;
+        g.strokeStyle = a.bad ? '#e4614a' : '#efe9d8';
+        g.stroke();
+      }
+      // What the eye sees: the ground at the four corners of the screen, roughly.
+      const yaw = Math.atan2(camera.position.x - look.x, camera.position.z - look.z);
+      const d = camera.position.distanceTo(look);
+      const wide = d * 0.27 * camera.aspect;
+      const c = (r: number, f: number): [number, number] => [
+        X(look.x + r * Math.cos(yaw) - f * Math.sin(yaw)),
+        X(look.z - r * Math.sin(yaw) - f * Math.cos(yaw)),
+      ];
+      g.beginPath();
+      g.moveTo(...c(-wide * 0.8, -d * 0.3));
+      g.lineTo(...c(wide * 0.8, -d * 0.3));
+      g.lineTo(...c(wide * 1.35, d * 0.5));
+      g.lineTo(...c(-wide * 1.35, d * 0.5));
+      g.closePath();
+      g.lineWidth = 2.5;
+      g.strokeStyle = '#f4efe0';
+      g.stroke();
+    },
+  };
+}
