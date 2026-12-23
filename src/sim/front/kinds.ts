@@ -113,8 +113,8 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     worth: 160,
     room: 8,
     n: 1,
-    supplies: 380,
-    fuel: 120,
+    supplies: 340,
+    fuel: 100,
     time: s(42),
   },
   lorry: {

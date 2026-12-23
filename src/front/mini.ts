@@ -2,6 +2,7 @@
 import type * as THREE from 'three/webgpu';
 import { CELL, N } from '../sim/company/field';
 import { M, places, type Play } from './play';
+import { EYES } from '../sim/front/war';
 
 /** metres from the middle to the edge */
 const HALF = 640;
@@ -109,6 +110,13 @@ export function miniMap(
           g.fillStyle = '#f4efe0';
           g.fillRect(X(b.x / M) - 3, X(b.z / M) - 3, 6, 6);
         }
+      }
+      for (const d of w.eyes) {
+        g.beginPath();
+        g.arc(X(d.x / M), X(d.z / M), d.side === p.me ? (EYES.wide / M) * k : 5, 0, 7);
+        g.lineWidth = 2;
+        g.strokeStyle = side(d.side);
+        g.stroke();
       }
       for (const u of w.live) {
         if (u.dead || u.gone || !p.seen(u)) continue;

@@ -221,9 +221,24 @@ export const FIRE = {
   smoke: { supplies: 0, fuel: 10, wait: s(30), from: 'mortars' as const },
   eyes: { supplies: 0, fuel: 10, wait: s(45), from: 'drones' as const },
 };
-/** how far mortars reach, and for how long and how wide a drone looks */
+/** how far mortars and drones reach; how wide a drone sees, how long it stays, how far it flies in a tick */
 const MORTARS = 800000;
-const EYES = { wide: 130000, ticks: s(28) };
+export const EYES = { wide: 130000, stay: s(28), pace: 2500 };
+
+/** A drone in the air: out from its post, over a spot for a while, and home again. */
+export interface Drone {
+  side: Side;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  from: number;
+  /** ticks it takes to get there */
+  go: number;
+  /** where it is now */
+  x: number;
+  z: number;
+}
 
 /** the size of army a side may have: this, and more for each place it holds */
 const ROOM = 60;
@@ -257,7 +272,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const events: Event[] = [];
   const later: Later[] = [];
   const screens: { x: number; z: number; from: number; until: number }[] = [];
-  const eyes: { side: Side; x: number; z: number; until: number }[] = [];
+  const eyes: Drone[] = [];
   const store = [
     { supplies: opt.supplies?.[0] ?? 500, fuel: opt.fuel?.[0] ?? 60 },
     { supplies: opt.supplies?.[1] ?? 500, fuel: opt.fuel?.[1] ?? 60 },
@@ -2245,7 +2260,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     b.fired = tick;
     b.aim = angle(x - b.x, z - b.z);
     if (what === 'eyes') {
-      eyes.push({ side, x, z, until: tick + s(6) + EYES.ticks });
+      const go = Math.max(20, idiv(dist(x - b.x, z - b.z), EYES.pace));
+      eyes.push({ side, x0: b.x, z0: b.z, x1: x, z1: z, from: tick, go, x: b.x, z: b.z });
       return;
     }
     say(side, what === 'he' ? 'shot' : 'smokeshot', x, z, 0);
@@ -2468,7 +2484,14 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       }
       for (let i = screens.length - 1; i >= 0; i--)
         if (screens[i].until < tick) screens.splice(i, 1);
-      for (let i = eyes.length - 1; i >= 0; i--) if (eyes[i].until < tick) eyes.splice(i, 1);
+      for (let i = eyes.length - 1; i >= 0; i--) {
+        const e = eyes[i];
+        const t = tick - e.from;
+        const k = Math.min(e.go, t, 2 * e.go + EYES.stay - t);
+        if (k < 0) eyes.splice(i, 1);
+        e.x = e.x0 + idiv((e.x1 - e.x0) * Math.max(0, k), e.go);
+        e.z = e.z0 + idiv((e.z1 - e.z0) * Math.max(0, k), e.go);
+      }
       if (tick % 5 === 0) review();
       if (tick % 20 === 3) muster();
       if (tick % 20 === 7) claim();

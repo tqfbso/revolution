@@ -48,7 +48,10 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
 export const FIRES = {
   he: ['Mortars', 'Nine rounds on one spot, six seconds after you ask.'],
   smoke: ['Smoke', 'A wall of smoke nobody can shoot through.'],
-  eyes: ['Drone', 'Shows you everything around a spot for half a minute.'],
+  eyes: [
+    'Drone',
+    'Flies out, circles a spot for half a minute and shows you everything around it.',
+  ],
 } as const;
 
 export interface Said {

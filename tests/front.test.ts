@@ -141,6 +141,22 @@ describe('the Velna', () => {
     expect(w.dist(car.x - b.x1, car.z - b.z1)).toBeLessThan(20 * M);
   });
 
+  it('sends a drone out that finds the enemy and comes home', () => {
+    const { w, run, build } = set();
+    build('barracks', ...HOME);
+    build('drones', ...HOME);
+    const post = w.buildings[1];
+    expect(post.known).toBe(false);
+    w.run({ k: 'fire', side: 0, what: 'eyes', x: post.x, z: post.z });
+    expect(w.eyes).toHaveLength(1);
+    run(5);
+    expect(post.known).toBe(false);
+    run(20);
+    expect(post.known).toBe(true);
+    run(60, () => !w.eyes.length);
+    expect(w.eyes).toHaveLength(0);
+  });
+
   it('is won when the last command post falls', () => {
     const { w, run } = set();
     w.run({ k: 'scrap', side: 1, building: 1 });

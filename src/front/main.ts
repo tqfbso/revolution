@@ -21,7 +21,8 @@ import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
-import type { Side } from '../sim/front/war';
+import { EYES, type Side } from '../sim/front/war';
+import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
@@ -152,7 +153,8 @@ async function start() {
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
   scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
-  scene.add(fx.group, marks.group);
+  const drones = droneView((x, z) => p.height(x, z));
+  scene.add(fx.group, marks.group, drones.mesh);
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
   scene.updateMatrixWorld(true);
   for (const o of scene.children) o.matrixWorldAutoUpdate = false;
@@ -674,6 +676,7 @@ async function start() {
     people.draw(men, view.camera);
     machines.draw(things, view.camera);
     bases.draw(puts, heaps, pads, view.camera);
+    drones.draw(sitting ? [] : w.eyes, w.tick + a, view.camera.position);
     green.step(view.camera);
 
     if (!plain) {
@@ -689,6 +692,9 @@ async function start() {
             4.4,
           );
       });
+      // What our drones see from where they are.
+      for (const d of drones.up)
+        if (d.side === p.me) marks.round(d.x, d.z, EYES.wide / M, COL.pick, 0.5, 6);
       const wide = Math.max(1.5, view.dist * 0.016);
       const chosenOnes = hand?.units ?? [];
       for (const u of chosenOnes) {
@@ -913,6 +919,17 @@ async function start() {
     }
     snd.fire(hot);
     snd.work(sites());
+    snd.drone(
+      drones.up.reduce<{ x: number; z: number } | null>(
+        (b, d) =>
+          !b ||
+          Math.hypot(d.x - view.look.x, d.z - view.look.z) <
+            Math.hypot(b.x - view.look.x, b.z - view.look.z)
+            ? d
+            : b,
+        null,
+      ),
+    );
     snd.step(view.camera, view.look, engines, dt);
     talk(dt);
     tick += dt;
@@ -982,6 +999,8 @@ async function start() {
   if (q.has('test') || q.has('still'))
     Object.assign(window, {
       front: {
+        /** the drones as they are drawn */
+        up: drones.up,
         get p() {
           return p;
         },
