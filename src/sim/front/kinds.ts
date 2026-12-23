@@ -4,7 +4,15 @@ import { BARN_, CHURCH_, CIVIC_, FLATS_, GARAGES_, HALL_, HOUSE_, TOWNHOUSE_ } f
 
 const s = (seconds: number) => seconds * 20;
 
-export type UnitKind = 'rifle' | 'gunner' | 'rocket' | 'engineer' | 'ifv' | 'tank' | 'lorry';
+export type UnitKind =
+  | 'rifle'
+  | 'gunner'
+  | 'rocket'
+  | 'pilot'
+  | 'engineer'
+  | 'ifv'
+  | 'tank'
+  | 'lorry';
 export type BuildingKind =
   | 'command'
   | 'depot'
@@ -16,6 +24,7 @@ export type BuildingKind =
   | 'drones'
   | 'bunker'
   | 'gunpit'
+  | 'jammer'
   | 'sandbags'
   | 'wire'
   | 'pontoon';
@@ -36,6 +45,8 @@ export interface UnitSpec {
   supplies: number;
   fuel: number;
   time: number;
+  /** what has to stand, besides the building it comes out of */
+  needs?: BuildingKind;
 }
 
 export const UNITS: Record<UnitKind, UnitSpec> = {
@@ -77,6 +88,20 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     supplies: 120,
     fuel: 0,
     time: s(16),
+  },
+  pilot: {
+    foot: true,
+    hp: 100,
+    run: 4000,
+    walk: 3200,
+    reach: 420000,
+    worth: 30,
+    room: 1,
+    n: 2,
+    supplies: 180,
+    fuel: 0,
+    time: s(18),
+    needs: 'drones',
   },
   engineer: {
     foot: true,
@@ -192,7 +217,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     fuel: 0,
     time: s(40),
     needs: null,
-    trains: ['rifle', 'gunner', 'rocket', 'engineer'],
+    trains: ['rifle', 'gunner', 'rocket', 'pilot', 'engineer'],
     zone: 40000,
     solid: true,
     inside: [FLATS_, CIVIC_, TOWNHOUSE_],
@@ -293,6 +318,20 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     trains: [],
     zone: 0,
     solid: false,
+    inside: [],
+    space: 0,
+  },
+  jammer: {
+    hw: 3000,
+    hl: 3000,
+    hp: 650,
+    supplies: 140,
+    fuel: 0,
+    time: s(26),
+    needs: 'barracks',
+    trains: [],
+    zone: 0,
+    solid: true,
     inside: [],
     space: 0,
   },
