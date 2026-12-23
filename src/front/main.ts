@@ -6,7 +6,7 @@ import './style.css';
 import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
 import { eye } from '../command/camera';
-import { effects, type Source } from '../command/fx';
+import { effects, WIND, type Source } from '../command/fx';
 import { gunfire } from '../command/gunfire';
 import { greenery } from '../command/greenery';
 import { ground } from '../command/ground';
@@ -79,6 +79,17 @@ function fail(e: unknown) {
   document.body.append(d);
   throw e;
 }
+/** where a building's stoves and engines smoke, in its model: metres across, up, and out in front */
+const STOVES: Partial<Record<Building['kind'], P3[]>> = {
+  barracks: [
+    [-2.44, 8.3, -5.6],
+    [2.44, 8.3, -5.6],
+    [1.1, 3.2, 1.75],
+  ],
+  motors: [[-8.7, 6.2, -7.2]],
+  armour: [[7.85, 7.9, -10.2]],
+  command: [[-5.75, 1.9, 0.5]],
+};
 /** what the war says that leaves something behind */
 const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 /** metres from the middle of the small map to its edge */
@@ -278,6 +289,9 @@ async function start() {
         b: 0.4,
       });
   };
+  /** buildings of the other side not found yet */
+  const unknown = new Set<Building>();
+  const shown = (b: Building) => b.side === p.me || b.known || p.war.over !== null;
   const clearFor = (b: Building) => {
     if (b.house >= 0) return;
     const room = BUILDINGS[b.kind].hw + BUILDINGS[b.kind].hl;
@@ -293,7 +307,13 @@ async function start() {
     const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
     const y = footing(town, { kind: b.kind, x, z, yaw });
     feet.set(b, y);
-    pads.push({ x, y: y - 0.04, z, yaw, hw: s.hw / M + 0.7, hl: s.hl / M + 0.7 });
+    // Bare ground would give away what nobody on this side has seen.
+    if (!shown(b)) return void unknown.add(b);
+    pads.push({ x, y: y - 0.04, z, yaw, hw: s.hw / M + 0.2, hl: s.hl / M + 0.2 });
+    // Tracks where vehicles come and go, a path where people do.
+    const drives = b.kind === 'motors' || b.kind === 'armour' || b.kind === 'depot';
+    const out = drives || b.kind === 'command' ? 17 : b.kind === 'barracks' ? 11 : 6;
+    land.scars.tread(x, z, yaw, s.hw / M + 0.6, s.hl / M + 0.6, out, drives ? 2.5 : 0);
     green.cut(x, z, Math.max(s.hw, s.hl) / M + 5, (px, pz) => {
       const [dx, dz] = [px - x, pz - z];
       return (
@@ -684,7 +704,7 @@ async function start() {
     engines.push({ x: o.x, z: o.z, speed, dead: u.dead, kind: u.kind });
   };
 
-  const put = (b: Building) => {
+  const put = (b: Building, dt: number) => {
     const done = b.need ? b.done / b.need : 1;
     const hurt = done < 1 ? 0 : Math.max(0, 1 - b.hp / b.full - 0.25);
     const o = { side: b.side, done, hurt };
@@ -722,6 +742,23 @@ async function start() {
     const [i, j] = [s.hw / M - 0.5, s.hl / M - 0.4];
     const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
     puts.push({ kind: 'pole', x: x + i * cs + j * sn, y, z: z + j * cs - i * sn, yaw: 0, ...o });
+    for (const [u, h, v] of STOVES[b.kind] ?? [])
+      if (Math.random() < dt * 1.5)
+        fx.wisp({
+          x: x + u * cs + v * sn,
+          y: y + h,
+          z: z + v * cs - u * sn,
+          vx: WIND.x * 0.7,
+          vy: 0.75,
+          vz: WIND.z * 0.7,
+          size: 0.35,
+          grow: 0.55,
+          life: 4 + Math.random() * 2.5,
+          alpha: 0.2,
+          r: 0.36,
+          g: 0.35,
+          b: 0.34,
+        });
   };
 
   const draw = (a: number, dt: number) => {
@@ -742,8 +779,11 @@ async function start() {
         dust(c.heap.x, c.heap.y, c.heap.z, (c.heap.hl + c.heap.hw) * 1.3, 1);
       if (c.t >= 1) coming.splice(i, 1);
     }
-    for (const b of w.buildings)
-      if (!b.dead && (b.side === p.me || b.known || w.over !== null)) put(b);
+    for (const b of w.buildings) {
+      if (b.dead || !shown(b)) continue;
+      if (unknown.delete(b)) clearFor(b);
+      put(b, dt);
+    }
     if (sitting) {
       men.length = things.length = puts.length = 0;
       sitting();
@@ -808,7 +848,9 @@ async function start() {
         if (done >= 1 && b.hp >= b.full * 0.98) continue;
         if ((b.kind === 'sandbags' || b.kind === 'wire') && done >= 1) continue;
         const y =
-          b.house >= 0 ? town.houses[b.house].base + town.houses[b.house].h + 5 : footOf(b) + 7;
+          b.house >= 0
+            ? town.houses[b.house].base + town.houses[b.house].h + 5
+            : footOf(b) + (b.kind === 'command' || b.kind === 'barracks' ? 10 : 7);
         marks.bar(
           b.x / M,
           y,
@@ -963,6 +1005,7 @@ async function start() {
   const settle = () => {
     pads.length = ruins.length = 0;
     feet.clear();
+    unknown.clear();
     for (const b of p.war.buildings) clearFor(b);
   };
   settle();

@@ -155,10 +155,10 @@ the vehicles, and the origin is on the ground in the middle.
 
 | kind       | is                                                                    | across x deep, m | high, m |
 | ---------- | --------------------------------------------------------------------- | ---------------- | ------- |
-| `command`  | Command post: linked containers, earth walls, net, masts              | 16 x 24          | 5       |
-| `depot`    | Depot: crates, fuel bladders behind earth walls, a forklift           | 18 x 16          | 4       |
-| `barracks` | Barracks: two long tents on duckboards, a cook shelter                | 12 x 18          | 4       |
-| `motors`   | Motor pool: open steel shed, ramp, tyres, drums                       | 18 x 20          | 6       |
+| `command`  | Command post: concrete house of two floors, earth walls, mast, dishes | 16 x 24          | 7 (17)  |
+| `depot`    | Depot: stacked containers, crates, fuel bladders, a forklift          | 18 x 16          | 6       |
+| `barracks` | Barracks: living containers on two floors, a mess tent, a cook        | 12 x 18          | 8       |
+| `motors`   | Motor pool: open steel shed with a rusty roof, office, ramp, tyres    | 18 x 20          | 6       |
 | `armour`   | Tank workshop: sheet steel hall with a gantry crane, door in front    | 20 x 26          | 8       |
 | `forward`  | Forward post: tent with a white cross on green, generator, tool racks | 10 x 10          | 3       |
 | `mortars`  | Mortar pit: two tubes in a ring of earth walls, ready ammunition      | 10 x 10          | 2       |
@@ -171,10 +171,16 @@ the vehicles, and the origin is on the ground in the middle.
 | `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                   | 6 x 8            | 1.2     |
 
 Every vertex carries `_part` (as on the vehicles: 1 turret or gun shield, 2 barrel; everything else
-0), `_rm` (as on the vehicles) and **`_step`**, 0 to 1: when in the building of it that piece
+0; the bare ground a building stands on has 9, which the game paints like the ground round it),
+`_rm` (as on the vehicles) and **`_step`**, 0 to 1: when in the building of it that piece
 appears. A piece has one value throughout. Ground sheets and earth walls come first, then frames,
 then skins and roofs, then aerials, nets and stores. The game lowers each piece into place when its
 time comes, so a half-built workshop is a frame without sheets.
 
-Up to 25,000 triangles for the large ones, 8,000 for the small, 1,500 for a length of wall. No glow,
+A building stands on a low bank of earth with a ragged foot, and the ground round it is worn bare:
+`tread` in `src/command/ground.ts` paints a yard and the way out of it, wheel tracks for the motor
+pool, the tank workshop and the depot, a footpath for the rest. What the other side builds leaves
+no mark until it has been seen. Stoves and generators smoke a little (`STOVES` in `main.ts`).
+
+Up to 33,000 triangles for the large ones, 8,000 for the small, 1,500 for a length of wall. No glow,
 no bright colours, nothing that looks like science fiction.
