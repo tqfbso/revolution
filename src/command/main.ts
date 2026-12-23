@@ -16,7 +16,8 @@ import { map } from './map';
 import { menView, type Figure } from './men';
 import { BASE } from './models';
 import { loadField, M, places, play, TICK, TURN, type Car, type Man, type Who } from './play';
-import { kickHull, moveHull, moveMan, type Lean, type Told } from './motion';
+import { gunfire } from './gunfire';
+import { kickBarrel, kickHull, moveHull, moveMan, type Lean, type Told } from './motion';
 import { NAMES, PLACE } from './radio';
 import { sound } from './sound';
 import { drawStreet, layStreet } from './street';
@@ -170,46 +171,27 @@ async function start() {
     const s = 7 * 3600 + 40 * 60 + p.now;
     return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   };
+  const fire = gunfire(fx, machines.shapes, town.height, (x, z) => w.road[cell(x, z)] === 1);
   const seen = {
-    shot(m: Man, [x, y, z]: P3, [tx, ty, tz]: P3, trace: boolean) {
-      const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
-      const [dx, dy, dz] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
-      const o = m.house >= 0 ? 0.1 : 0.85;
-      fx.muzzle(x + dx * o, y + dy * o, z + dz * o, dx, dy, dz, m.mg ? 0.5 : 0.36);
-      if (trace) fx.tracer(x + dx, y + dy, z + dz, tx, ty, tz, 420);
+    shot(m: Man, from: P3, to: P3, trace: boolean) {
+      const [x, y, z] = from;
+      fire.small(m.house < 0 ? (figures.get(m) ?? null) : null, from, to, m.mg, trace);
       snd.play(m.mg ? 'mg' : 'rifle', x, y, z, m.mg ? 0.85 : 0.7, m.side ? 0.88 : 1);
     },
     strike([x, y, z]: P3, wall: boolean, big: number) {
-      fx.strike(x, y, z, wall, big);
+      fire.strike([x, y, z], wall, big);
       if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
     },
-    gun(c: Car, [x, y, z]: P3, [tx, ty, tz]: P3) {
-      const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
-      const d: [number, number, number] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
+    gun(c: Car, from: P3, to: P3) {
+      const [x, y, z] = from;
       const tank = c.kind === 'tank';
-      fx.muzzle(x, y, z, ...d, tank ? 3 : 1);
-      fx.tracer(x, y, z, tx, ty, tz, tank ? 900 : 700, true);
+      fire.gun(bodies.get(c) ?? null, from, to, tank);
       if (tank) snd.tank(x, y, z);
       else snd.cannon(x, y, z);
     },
-    rocket([x, y, z]: P3, [tx, ty, tz]: P3) {
-      const l = Math.hypot(tx - x, ty - y, tz - z) || 1;
-      const [dx, dy, dz] = [(tx - x) / l, (ty - y) / l, (tz - z) / l];
-      fx.muzzle(x, y, z, dx, dy, dz, 1.1);
-      fx.tracer(x, y, z, tx, ty, tz, 140, true);
-      for (let i = 0; i < 16; i++)
-        fx.puff({
-          x: x + dx * i * 1.6,
-          y: y + dy * i * 1.6,
-          z: z + dz * i * 1.6,
-          size: 0.5,
-          grow: 0.8,
-          life: 2.5 + Math.random() * 2,
-          alpha: 0.35,
-          r: 0.62,
-          g: 0.62,
-          b: 0.62,
-        });
+    rocket(m: Man, from: P3, to: P3) {
+      const [x, y, z] = from;
+      fire.rocket(m.house < 0 ? (figures.get(m) ?? null) : null, from, to);
       snd.play('rocket', x, y, z, 1.3);
     },
     hole(h: number, [x, y, z]: P3, nx: number, nz: number, r: number, soot: number) {
@@ -272,7 +254,7 @@ async function start() {
       if (e.t === 'shot') seen.shot(e.m, m3(e.at), m3(e.to), e.trace);
       else if (e.t === 'strike') seen.strike(m3(e.at), e.wall, e.big / 1000);
       else if (e.t === 'gun') seen.gun(e.c, m3(e.at), m3(e.to));
-      else if (e.t === 'rocket') seen.rocket(m3(e.at), m3(e.to));
+      else if (e.t === 'rocket') seen.rocket(e.m, m3(e.at), m3(e.to));
       else if (e.t === 'hole')
         seen.hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
       else if (e.t === 'blast') seen.blast(m3(e.at), e.r / M);
@@ -380,6 +362,8 @@ async function start() {
             fade: 0.2,
           }),
         );
+      if (m.fired !== f.fired && f.pose.startsWith('fire')) f.at = 0;
+      f.fired = m.fired;
       moveMan(f, tell(m, a), dt, people.clips, people.frame);
       f.y = town.height(f.x, f.z);
       f.kit = kit(m);
@@ -416,6 +400,8 @@ async function start() {
             roll: 0,
             dp: 0,
             dr: 0,
+            back: 0,
+            db: 0,
             shot: c.fired,
           }),
         );
@@ -442,6 +428,8 @@ async function start() {
         kickHull(o, o.turret, c.kind === 'tank' ? 0.34 : 0.05);
       }
       moveHull(o, speed, dt, c.kind === 'tank' ? 0.8 : 1);
+      o.x -= Math.sin(yaw + o.turret) * o.back;
+      o.z -= Math.cos(yaw + o.turret) * o.back;
       o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
       const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
       o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
@@ -458,8 +446,8 @@ async function start() {
           )
         : 0;
       o.lift += (lift - o.lift) * Math.min(1, dt * 3);
-      const kick = Math.max(0, 1 - p.since(c.fired) * 3);
-      o.kick = kick * kick * (c.kind === 'tank' ? 0.42 : 0.07);
+      const tank = c.kind === 'tank';
+      o.kick = kickBarrel(p.since(c.fired) + a * TICK, tank) * (tank ? 0.45 : 0.09);
       if (c.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
       else if (
         speed > 1.2 &&

@@ -4,7 +4,7 @@ Each frame is stored as how much light the cloud sends to the camera when lit fr
 right, top, bottom, front and back, and how much it hides. The game mixes those six by where
 the sun and sky are, so one set of pictures is right at any hour and from any side.
 <name>_a.webp: right, left, top, cover. <name>_b.webp: bottom, front, back (heat in place of
-back for fire). Each is 8 x 8 frames.
+back for fire and muzzle). Each is 8 x 8 frames.
 """
 
 import os
@@ -67,7 +67,7 @@ class Gas:
         lo, hi = np.minimum(a, f.min()), np.maximum(a, f.max())
         return np.clip(b, lo, hi)
 
-    def step(self, dt, lift, curl, cool, fade, drag=0.0, swell=None):
+    def step(self, dt, lift, curl, cool, fade, drag=0.0, swell=None, top=260):
         v = self.v
         v[1] = v[1] + dt * lift * self.t
         if curl:
@@ -82,7 +82,7 @@ class Gas:
             v[0] = v[0] + dt * curl * (ny * wz - nz * wy)
             v[1] = v[1] + dt * curl * (nz * wx - nx * wz)
             v[2] = v[2] + dt * curl * (nx * wy - ny * wx)
-        nv = [self.advect(np.clip(a, -260, 260).astype(np.float32), dt, False) for a in v]
+        nv = [self.advect(np.clip(a, -top, top).astype(np.float32), dt, False) for a in v]
         self.d = np.maximum(self.advect(self.d, dt), 0) * np.exp(-fade * dt)
         self.t = np.maximum(self.advect(self.t, dt), 0) * np.exp(-cool * dt)
         k = np.exp(-drag * dt)
@@ -248,22 +248,111 @@ def fire(n=56, h=84, seed=5):
     return out
 
 
+def muzzle(n=104, h=80, seed=11):
+    """A tank gun going off, the barrel pointing right from the left edge: a ball of burning
+    powder gas driven out in a jet, which cools to smoke, stalls in the air and rolls up."""
+    g = Gas(n, h, seed)
+    x, y, z = g.g
+    c, m, w = n / 2, n * 0.13, h / 2
+    rr = np.sqrt((y - w) ** 2 + (z - c) ** 2)
+    rough = np.clip(1 + 0.55 * g.noise(9) + 0.65 * g.noise(22), 0.0, 2.6)
+    # The gas leaves in a cone, ragged at the rim, and spreads as fast sideways as the air lets it.
+    ax = np.clip((x - m) / 12, 0, 1)
+    cone = np.exp(-((rr / (3 + 7 * ax)) ** 2)) * np.clip((x - m) / 3, 0, 1) * np.clip((m + 15 - x) / 6, 0, 1)
+    ball = np.exp(-(((x - m - 7) ** 2 + rr * rr) / 8.0**2))
+    # Eddies of two sizes that tear the jet apart, so its head is not one clean mushroom.
+    eddy = [[(0.8 * g.noise(9) + g.noise(19)).astype(np.float32) for _ in range(3)] for _ in range(3)]
+    out, t = [], 0.0
+    for f in range(64):
+        a, b = (3.6 * (q / 64) ** 2.0 for q in (f, f + 1))
+        k = max(1, int(np.ceil((b - a) / (0.005 if a < 0.12 else 0.04))))
+        for _ in range(k):
+            dt = (b - a) / k
+            t += dt
+            on = np.exp(-t / 0.035)
+            puffed = None
+            if on > 0.02:
+                e = min(1, dt * 60) * on
+                g.v[0] += ((cone * rough * 620 - g.v[0]) * cone * e).astype(np.float32)
+                g.v[1] += ((y - w) / 9 * 130 * cone * ax * rough * e).astype(np.float32)
+                g.v[2] += ((z - c) / 9 * 130 * cone * ax * rough * e).astype(np.float32)
+                g.d += (dt * on * 95 * (cone + ball * 0.5) * rough).astype(np.float32)
+                g.t += (dt * on * 130 * (cone + ball * 0.6) * rough).astype(np.float32)
+                puffed = (ball * rough * 125 * on).astype(np.float32)
+            if 0.008 < t < 0.7:
+                q = eddy[int(t * 14) % 3]
+                k_ = dt * 5200 * np.exp(-t / 0.11) * np.minimum(g.d * 1.2, 1)
+                for i in range(3):
+                    g.v[i] += (k_ * q[i]).astype(np.float32)
+            g.step(dt, 5.0, 6.0 if t > 0.03 else 2.0, 9.0 if t < 0.5 else 2.0, 0.12, 1.5, puffed, 900)
+        fade = 1 - max(0, (f - 38) / 26) ** 1.3
+        pad = ((0, 0), ((n - h) // 2,) * 2, (0, 0))
+        out.append(photo(np.pad(g.d * fade, pad), np.pad(g.t, pad), 0.17, 128, 0))
+    return out
+
+
+def skirt(n=112, h=26, seed=4):
+    """What the same shot does to the ground: the blast slaps down ahead of the hull and drives a
+    low sheet of dust outward. Seen from straight above, the barrel pointing right."""
+    from scipy.ndimage import gaussian_filter
+
+    g = Gas(n, h, seed)
+    x, y, z = g.g
+    c, m = n / 2, n * 0.42
+    dx, dz = x - m, z - c
+    r = np.sqrt(dx * dx + dz * dz) + 1e-3
+    ang = np.arctan2(dz, dx)
+    lobes = np.ones_like(ang)
+    for i in range(5, 40):  # many fine rays, not a few fat ones
+        lobes += np.sin(ang * i + g.rng.uniform(0, 6.3)) * g.rng.uniform(0.03, 0.15)
+    lobes = np.clip(lobes * (1 + 0.3 * np.cos(ang)), 0.2, 2.2)
+    push = np.exp(-((r / 17) ** 2)) * np.exp(-y / 6) * lobes * np.clip(1 + 0.5 * g.noise(30), 0.1, 2.2)
+    g.v = [(360 * push * q / r).astype(np.float32) for q in (dx, dx * 0, dz)]
+    loose = np.clip(0.7 + 0.5 * g.noise(9) + 0.6 * g.noise(34), 0.03, 2.2) * np.exp(-y / 2.4)
+    eddy = [[(0.7 * g.noise(11) + g.noise(24)).astype(np.float32) for _ in range(3)] for _ in range(3)]
+    out, t = [], 0.0
+    for f in range(64):
+        a, b = (4.2 * (q / 64) ** 1.7 for q in (f, f + 1))
+        k = max(1, int(np.ceil((b - a) / (0.006 if a < 0.25 else 0.04))))
+        for _ in range(k):
+            dt = (b - a) / k
+            t += dt
+            wind = np.sqrt(g.v[0] ** 2 + g.v[2] ** 2)
+            g.d += (dt * 0.55 * np.clip(wind - 5, 0, 60) * loose * np.exp(-t * 2.5)).astype(np.float32)
+            g.t = np.maximum(g.t, g.d * 0.6)
+            q = eddy[int(t * 9) % 3]
+            k_ = dt * 620 * np.exp(-t / 0.4) * np.minimum(g.d, 1)
+            for i in range(3):
+                g.v[i] += (k_ * q[i]).astype(np.float32)
+            g.step(dt, 9.0, 7.0, 0.6, 0.16, 1.5, None, 420)
+        fade = 1 - max(0, (f - 26) / 38) ** 1.2
+        soft = gaussian_filter(g.d, 0.5 + f / 64 * 1.6)
+        out.append(photo((soft * fade).transpose(0, 2, 1), g.t.transpose(0, 2, 1), 0.13, 128, 0))
+    return out
+
+
+ALL = dict(blast=blast, puff=puff, fire=fire, muzzle=muzzle, skirt=skirt)
+HOT = ("fire", "muzzle")
+
+
 def main(names):
     os.makedirs(OUT, exist_ok=True)
-    for q in names or ("blast", "puff", "fire"):
-        A, B = sheet(q, dict(blast=blast, puff=puff, fire=fire)[q](), q == "fire")
+    for q in names or ALL:
+        A, B = sheet(q, ALL[q](), q in HOT)
         print("smoke", q, round(os.path.getsize(f"{OUT}/{q}_a.webp") / 1024), round(os.path.getsize(f"{OUT}/{q}_b.webp") / 1024), "KB")
         if os.environ.get("PROOF"):
             from PIL import Image
 
             sun = np.array([1.0, 0.93, 0.82])
             sky = np.array([0.45, 0.52, 0.62])
-            tint = dict(blast=[0.36, 0.30, 0.24], puff=[0.75, 0.75, 0.76], fire=[0.2, 0.2, 0.2])[q]
+            tint = dict(blast=[0.36, 0.30, 0.24], puff=[0.75, 0.75, 0.76], fire=[0.2, 0.2, 0.2], muzzle=[0.6, 0.6, 0.6], skirt=[0.42, 0.37, 0.3])[q]
             lit = A[..., 0:1] * sun * 1.3 + A[..., 2:3] * sky * 0.9 + B[..., 1:2] * sky * 0.35 + 0.1
             c = lit * np.array(tint)
-            if q == "fire":
+            if q in HOT:
                 h = B[..., 2:3]
-                c = np.concatenate([h * 3.2, h**2 * 2.2, h**4 * 1.2], -1) + 0.05
+                hot = np.concatenate([h * 3.2, h**2 * 2.2, h**4 * 1.2], -1) + 0.05
+                k = np.clip((h - 0.04) / 0.36, 0, 1)
+                c = c * (1 - k) + hot * k
             bg = np.array([0.55, 0.58, 0.60])
             im = c * A[..., 3:4] + bg * (1 - A[..., 3:4])
             Image.fromarray((np.clip(im, 0, 1) ** (1 / 1.3) * 255).astype(np.uint8)).save(f"/tmp/{q}.png")
