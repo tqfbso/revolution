@@ -136,3 +136,16 @@ On 23 December 2026 Fabio put skirmish before a campaign. Three choices are made
 - Computer against computer the attacker wins more often, so an attacking enemy has one reserve
   company and a third of his spare men less. A defender who gives no order at all held out in all
   three easy battles tried, four of six normal ones and one of three hard ones.
+
+## 011 The base-building game is a page and a simulation of its own, and the town is its building kit
+
+On 23 December 2026 Fabio said that companies and squads do not work well and that base building has
+to be part of the game. `/front/` is that game ([FRONT.md](FRONT.md)); `/command/` stays as it is.
+
+- `src/sim/front/` commands single men and vehicles, not companies. It keeps the ground (`field.bin`),
+  the ways and the rules for the simulation of decision 009, and has its own fighting, building and
+  supply. The ground can change here: houses fall, walls and bridges go up.
+- The page draws with Brodna's own code (`src/command/`), so a repair there reaches both.
+- Heartland had put version 1's base on a real map and Fabio called it "version 1.2". So the base is
+  new in kind: most of it can be set up in the houses of the town, the river can be bridged anywhere,
+  and supplies come on lorries that can be ambushed.
