@@ -101,7 +101,7 @@ button {
 .card {
   position: relative;
   width: 74px;
-  height: 78px;
+  height: 90px;
   padding: 0;
   border: 1px solid #4a4d41;
   border-radius: 2px;
@@ -121,7 +121,7 @@ button {
   position: absolute;
   left: 4px;
   right: 2px;
-  bottom: 14px;
+  top: 49px;
   font-size: 10.5px;
   line-height: 1.05;
   font-weight: 600;
@@ -393,7 +393,7 @@ button {
 }
 @media (max-width: 1500px) {
   #pick {
-    bottom: 204px;
+    bottom: 228px;
   }
 }
 body.plain > :not(canvas) {

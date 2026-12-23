@@ -65,21 +65,21 @@ worn paint), and shipped in `public/models/front/`. For each kind, `<kind>.glb` 
 `<kind>_ruin.glb`, which uses the same pictures. In Blender's axes the front is toward -y, as with
 the vehicles, and the origin is on the ground in the middle.
 
-| kind       | is                                                                 | across x deep, m | high, m |
-| ---------- | ------------------------------------------------------------------ | ---------------- | ------- |
-| `command`  | Command post: linked containers, earth walls, net, masts           | 16 x 24          | 5       |
-| `depot`    | Depot: crates, fuel bladders behind earth walls, a forklift        | 18 x 16          | 4       |
-| `barracks` | Barracks: two long tents on duckboards, a cook shelter             | 12 x 18          | 4       |
-| `motors`   | Motor pool: open steel shed, ramp, tyres, drums                    | 18 x 20          | 6       |
-| `armour`   | Tank workshop: sheet steel hall with a gantry crane, door in front | 20 x 26          | 8       |
-| `forward`  | Forward post: tent with a red cross panel, generator, tool racks   | 10 x 10          | 3       |
-| `mortars`  | Mortar pit: two tubes in a ring of earth walls, ready ammunition   | 10 x 10          | 2       |
-| `drones`   | Drone post: container with aerials, launch pads, a net             | 8 x 8            | 5       |
-| `bunker`   | Bunker: logs, earth and sandbags, a slot to the front              | 6 x 6            | 2.4     |
-| `gunpit`   | Gun pit: a towed anti-tank gun in a sandbag ring                   | 8 x 8            | 2       |
-| `sandbags` | A length of sandbag wall                                           | 2 x 0.8          | 1       |
-| `wire`     | A length of coiled wire on stakes                                  | 2 x 1            | 1       |
-| `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                | 6 x 8            | 1.2     |
+| kind       | is                                                                    | across x deep, m | high, m |
+| ---------- | --------------------------------------------------------------------- | ---------------- | ------- |
+| `command`  | Command post: linked containers, earth walls, net, masts              | 16 x 24          | 5       |
+| `depot`    | Depot: crates, fuel bladders behind earth walls, a forklift           | 18 x 16          | 4       |
+| `barracks` | Barracks: two long tents on duckboards, a cook shelter                | 12 x 18          | 4       |
+| `motors`   | Motor pool: open steel shed, ramp, tyres, drums                       | 18 x 20          | 6       |
+| `armour`   | Tank workshop: sheet steel hall with a gantry crane, door in front    | 20 x 26          | 8       |
+| `forward`  | Forward post: tent with a white cross on green, generator, tool racks | 10 x 10          | 3       |
+| `mortars`  | Mortar pit: two tubes in a ring of earth walls, ready ammunition      | 10 x 10          | 2       |
+| `drones`   | Drone post: container with aerials, launch pads, a net                | 8 x 8            | 5       |
+| `bunker`   | Bunker: logs, earth and sandbags, a slot to the front                 | 6 x 6            | 2.4     |
+| `gunpit`   | Gun pit: a towed anti-tank gun in a sandbag ring                      | 8 x 8            | 2       |
+| `sandbags` | A length of sandbag wall                                              | 2 x 0.8          | 1       |
+| `wire`     | A length of coiled wire on stakes                                     | 2 x 1            | 1       |
+| `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                   | 6 x 8            | 1.2     |
 
 Every vertex carries `_part` (as on the vehicles: 1 turret or gun shield, 2 barrel; everything else
 0), `_rm` (as on the vehicles) and **`_step`**, 0 to 1: when in the building of it that piece

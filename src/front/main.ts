@@ -821,7 +821,7 @@ async function start() {
     for (const b of p.war.buildings) clearFor(b);
   };
   settle();
-  view.to(-172, 214, 125, 0.05);
+  view.to(-186, 226, 125, 0.05);
   view.step(10);
   const run = () => {
     if (going) return;
