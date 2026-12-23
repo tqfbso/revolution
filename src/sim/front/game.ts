@@ -2,19 +2,26 @@
 // out at the start of the tick they are meant for.
 import type { Field } from '../company/field';
 import { commander, EARNS, type Level } from './commander';
-import { type Command, type Side, war } from './war';
+import { type Command, type Side, START, war } from './war';
 
 export interface Setup {
   seed: number;
   /** which sides the computer plays, and how well */
   computer: [Level | null, Level | null];
+  /** for trying things out: what each side earns, in % of a person's */
+  income?: [number, number];
 }
 
 export type Game = ReturnType<typeof game>;
 
-export function game(f: Field, { seed, computer }: Setup) {
+export function game(f: Field, { seed, computer, income }: Setup) {
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
-  const w = war(f, seed, { income: [earns(computer[0]), earns(computer[1])] });
+  const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
+  const w = war(f, seed, {
+    income: income ?? [earns(computer[0]), earns(computer[1])],
+    // What it starts with, the computer has less of too.
+    supplies: [begins(computer[0], income?.[0]), begins(computer[1], income?.[1])],
+  });
   const minds = computer.flatMap((l, side) =>
     l ? [commander(w, side as Side, l, seed * 7 + side + 1)] : [],
   );

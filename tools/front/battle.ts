@@ -1,5 +1,5 @@
 // Plays the Velna without a screen, computer against computer:
-//   npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet]
+//   npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet] [income, as 100,45]
 /* global console, process */
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
@@ -11,9 +11,14 @@ import { PLACES } from '../../src/sim/front/places';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const f = openField(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
-const [seed = '1', minutes = '10', a = 'normal', b = 'normal', quiet = ''] = process.argv.slice(2);
+const [seed = '1', minutes = '10', a = 'normal', b = 'normal', quiet = '', earn = ''] =
+  process.argv.slice(2);
 let t0 = performance.now();
-const g = game(f, { seed: Number(seed), computer: [a as Level, b as Level] });
+const g = game(f, {
+  seed: Number(seed),
+  computer: [a as Level, b as Level],
+  ...(earn && { income: earn.split(',').map(Number) as [number, number] }),
+});
 const w = g.war;
 console.log('raised in', Math.round(performance.now() - t0), 'ms');
 t0 = performance.now();

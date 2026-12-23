@@ -15,6 +15,9 @@ under direct control, on the graphics, movement and voices of Brodna. That game 
 that is fun, then co-op for two to four on one side, then more maps. Brodna's skirmish below stays
 playable as it is.
 
+For a later version, asked for by Fabio after his first match: better 3D models of the base
+buildings.
+
 ## Before (22 December 2026): companies on a real town
 
 Fabio asked for a true version 2 and chose to command companies on Heartland's map. The first

@@ -21,15 +21,15 @@ const place = (key: string, x: number, z: number, supplies: number, fuel: number
   fuel,
 });
 export const PLACES: Place[] = [
-  place('south', -62, 150, 90, 0),
-  place('west', -320, -20, 90, 0),
-  place('works', 92, 520, 50, 50),
-  place('estate', -470, 300, 90, 0),
-  place('old', -268, -246, 90, 0),
-  place('square', 20, -215, 130, 0),
-  place('cross', 96, -92, 90, 0),
-  place('junction', 165, -222, 70, 30),
-  place('station', -28, -500, 50, 50),
+  place('south', -62, 150, 120, 0),
+  place('west', -320, -20, 120, 0),
+  place('works', 92, 520, 60, 60),
+  place('estate', -470, 300, 120, 0),
+  place('old', -268, -246, 120, 0),
+  place('square', 20, -215, 160, 0),
+  place('cross', 96, -92, 120, 0),
+  place('junction', 165, -222, 80, 40),
+  place('station', -28, -500, 60, 60),
 ];
 
 /** Where each side's command post stands, and the way it faces. */

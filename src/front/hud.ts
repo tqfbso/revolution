@@ -1,9 +1,10 @@
 // Everything on the glass: stores, the cards to build and raise with, what is picked, the radio, and
 // the first steps for somebody new.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
-import { type Building, FIRE, type Unit } from '../sim/front/war';
+import { PLACES } from '../sim/front/places';
+import { type Building, FIRE, TRICKLE, type Unit } from '../sim/front/war';
 import { TICK, type Play } from './play';
-import { BUILDING, counted, FIRES, requires, UNIT } from './words';
+import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
 
 export type FireKind = keyof typeof FIRES;
 export type Card =
@@ -11,6 +12,16 @@ export type Card =
   | { t: 'train'; kind: UnitKind }
   | { t: 'fire'; kind: FireKind };
 export type Level = 'easy' | 'normal' | 'hard';
+
+/** where fuel is found, by the names on the map */
+const names = PLACES.filter((o) => o.fuel).map((o) => PLACE[o.key]);
+const FUEL = `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
+
+const LEVELS: Record<Level, [string, string]> = {
+  easy: ['Easy', 'Weaker enemy, later attacks'],
+  normal: ['Normal', 'An even fight'],
+  hard: ['Hard', 'Stronger enemy, earlier attacks'],
+};
 
 export const RAISE: UnitKind[] = ['rifle', 'gunner', 'rocket', 'engineer', 'ifv', 'tank'];
 const BUILD = KINDS.filter((k) => k !== 'command');
@@ -47,6 +58,7 @@ export function hud(icon: (kind: string) => string | null) {
     .join('');
   const nums = [...top.querySelectorAll('b')];
   const cells = [...top.querySelectorAll('div')];
+  const small = [...top.querySelectorAll('span')];
   const cards = div('cards');
   const tip = div('tip');
   const pick = div('pick');
@@ -58,6 +70,24 @@ export function hud(icon: (kind: string) => string | null) {
   for (const e of [top, cards, tip, pick, hint, net, say, box]) document.body.append(e);
 
   const self = {
+    level: 'easy' as Level,
+    /** Why a card can not be used now, or ''. */
+    blocked: (c: Card) => {
+      const { off, short } = why(c);
+      return off ? 'off' : short ? 'poor' : '';
+    },
+    /** Says why not, on the card itself and on what there is too little of. */
+    refuse(c: Card) {
+      const o = list.find((q) => same(q.card, c));
+      if (!o || !play) return;
+      over(c, o.el);
+      shake(o.el);
+      const st = play.war.store[play.me];
+      const cost = priceOf(c);
+      if (why(c).off) return;
+      if (st.supplies < cost.supplies) shake(cells[0]);
+      if (st.fuel < cost.fuel) shake(cells[1]);
+    },
     /** what a click on the ground will do, when it is not an order */
     armed: null as Card | null,
     onCard: (() => {}) as (c: Card, back: boolean) => void,
@@ -94,6 +124,11 @@ export function hud(icon: (kind: string) => string | null) {
     start,
     end,
   };
+  const shake = (e: HTMLElement) =>
+    e.animate(
+      [0, -4, 4, -3, 2, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+      { duration: 260 },
+    );
   let said = '';
   let play: Play | null = null;
 
@@ -110,7 +145,7 @@ export function hud(icon: (kind: string) => string | null) {
       const name_ = nameOf(card)[0];
       el.innerHTML =
         (src ? `<img src="${src}" alt="" draggable="false">` : '') +
-        `<span class="n">${name_}</span><span class="p">${o.supplies || ''}${o.fuel ? ` <i>${o.fuel} fuel</i>` : ''}</span><span class="k">${keyOf(card)}</span>`;
+        `<span class="n">${name_}</span><span class="p"><u>${o.supplies || ''}</u>${o.fuel ? ` <i>${o.fuel} fuel</i>` : ''}</span><span class="k">${keyOf(card)}</span>`;
       const q = div('', 'q');
       const g = div('', 'g');
       q.style.display = g.style.display = 'none';
@@ -148,49 +183,100 @@ export function hud(icon: (kind: string) => string | null) {
   );
   cards.append(one, two);
 
-  /** Why a card can not be used now: what is missing, or that there is too little in store. */
-  const why = (c: Card): { off: string; poor: boolean } => {
-    if (!play) return { off: '', poor: false };
+  /** What there is too little of, and how long until there is enough. */
+  const lacking = (c: Card): string => {
+    const { war: w, me } = play!;
+    const [cost, st, n] = [priceOf(c), w.store[me], w.earns(me)];
+    const l: string[] = [];
+    let wait = 0;
+    for (const k of ['supplies', 'fuel'] as const) {
+      const less = cost[k] - st[k];
+      if (less <= 0) continue;
+      l.push(`${less} more ${k}`);
+      wait = Math.max(wait, n[k] ? (less / n[k]) * 60 : 1e9);
+    }
+    if (!l.length) return '';
+    const s = Math.max(5, Math.ceil(wait / 5) * 5);
+    const time = s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} min`;
+    const from = cost.fuel > st.fuel ? ` ${FUEL}` : '';
+    return `You need ${l.join(' and ')}.${wait < 1e8 ? ` About ${time} at this rate.` : ''}${from}`;
+  };
+  /**
+   * Why a card can not be used now: what is missing first, or that there is too little in store.
+   * One rule for all of them: whoever can not pay the price on the card can not pick it.
+   */
+  const why = (c: Card): { off: string; short: string } => {
+    if (!play) return { off: '', short: '' };
     const { war: w, me } = play;
-    const poor = !w.afford(me, priceOf(c));
+    const short = lacking(c);
     const need = (k: BuildingKind) => `${requires(k)}.`;
     if (c.t === 'build') {
       const n = BUILDINGS[c.kind].needs;
-      const half = { ...w.price(c.kind, true) };
-      const cheap = BUILDINGS[c.kind].inside.length > 0 && w.afford(me, half);
-      return { off: n && !w.has(me, n) ? need(n) : '', poor: poor && !cheap };
+      return { off: n && !w.has(me, n) ? need(n) : '', short };
     }
     if (c.t === 'fire') {
       const from = FIRE[c.kind].from;
-      if (!w.has(me, from)) return { off: need(from), poor };
+      if (!w.has(me, from)) return { off: need(from), short };
       const wait = Math.min(
         ...w.buildings
           .filter((b) => b.side === me && b.kind === from && w.standing(b))
           .map((b) => b.wait - w.tick),
       );
-      return { off: wait > 0 ? `Ready in ${Math.ceil(wait * TICK)} s.` : '', poor };
+      return { off: wait > 0 ? `Ready in ${Math.ceil(wait * TICK)} s.` : '', short };
     }
     const by = KINDS.filter((k) => BUILDINGS[k].trains.includes(c.kind));
-    if (!by.some((k) => w.has(me, k))) return { off: need(by[by.length - 1]), poor };
+    if (!by.some((k) => w.has(me, k))) return { off: need(by[by.length - 1]), short };
     const o = UNITS[c.kind];
     if (w.used(me) + o.room * o.n > w.room(me))
-      return { off: 'Army limit reached. Capture more places to raise it.', poor };
-    return { off: '', poor };
+      return { off: 'Army limit reached. Capture more places to raise it.', short };
+    return { off: '', short };
   };
   let shown: { card: Card; el: HTMLElement } | null = null;
   function over(card: Card, el: HTMLElement) {
     shown = { card, el };
     const [name, what] = nameOf(card);
-    const { off, poor } = why(card);
+    const { off, short } = why(card);
     const inside = card.t === 'build' && BUILDINGS[card.kind].inside.length > 0;
     tip.innerHTML = `<b>${name}</b><p>${what}</p>${
       inside ? '<p>In a highlighted house: half the price, half the time.</p>' : ''
-    }${off ? `<p class="why">${off}</p>` : poor ? "<p class='why'>You can't afford this yet.</p>" : ''}`;
+    }${off ? `<p class="why">${off}</p>` : short ? `<p class="why">${short}</p>` : ''}`;
     tip.style.display = 'block';
     const r = el.getBoundingClientRect();
     tip.style.left = `${Math.min(r.left, innerWidth - 280)}px`;
     tip.style.top = `${cards.getBoundingClientRect().top - tip.offsetHeight - 8}px`;
   }
+
+  /** Where the supplies come from, by the numbers at the top. */
+  const income = () => {
+    if (!play) return;
+    const { war: w, me } = play;
+    const of = (o: { supplies: number; fuel: number }) =>
+      `${o.supplies}${o.fuel ? ` <i>+${o.fuel} fuel</i>` : ''}`;
+    const rows = [['Command post', of(TRICKLE)]];
+    PLACES.forEach((o, i) => {
+      if (w.holds[i].side !== me) return;
+      const n = PLACE[o.key].replace(/^the /, '');
+      rows.push([n[0].toUpperCase() + n.slice(1), of(o)]);
+    });
+    tip.innerHTML = `<b>Income per minute</b><table>${rows
+      .map(([a, b]) => `<tr><td>${a}</td><td>+${b}</td></tr>`)
+      .join(
+        '',
+      )}</table><p>Each place you hold gets its own lorry, free. It collects by itself, and a lost one is replaced. Capture more places for more lorries, and build a supply depot near them for shorter trips.</p><p>${FUEL}</p>`;
+    tip.style.display = 'block';
+    tip.style.left = '12px';
+    tip.style.top = `${top.getBoundingClientRect().bottom + 6}px`;
+  };
+  let looking = false;
+  top.addEventListener('pointerenter', () => {
+    looking = true;
+    shown = null;
+    income();
+  });
+  top.addEventListener('pointerleave', () => {
+    looking = false;
+    tip.style.display = 'none';
+  });
 
   function refresh(p: Play) {
     play = p;
@@ -203,13 +289,24 @@ export function hud(icon: (kind: string) => string | null) {
       `${w.used(me)} / ${w.room(me)}`,
       clock(now),
     ];
+    const n = w.earns(me);
+    const under = [
+      `Supplies +${n.supplies}/min`,
+      `Fuel +${n.fuel}/min`,
+      'Army',
+      LEVELS[self.level][0],
+    ];
+    small.forEach((e, i) => e.textContent !== under[i] && (e.textContent = under[i]));
     nums.forEach((n, i) => n.textContent !== text[i] && (n.textContent = text[i]));
     cells[0].classList.toggle('low', st.supplies < 60);
     cells[2].classList.toggle('low', w.used(me) >= w.room(me));
     for (const o of list) {
-      const { off, poor } = why(o.card);
-      const cls = `card${off ? ' off' : poor ? ' poor' : ''}${same(self.armed, o.card) ? ' on' : ''}${o.el.classList.contains('next') ? ' next' : ''}`;
+      const { off, short } = why(o.card);
+      const cls = `card${off ? ' off' : short ? ' off poor' : ''}${same(self.armed, o.card) ? ' on' : ''}${o.el.classList.contains('next') ? ' next' : ''}`;
       if (o.el.className !== cls) o.el.className = cls;
+      const cost = priceOf(o.card);
+      o.el.querySelector('.p u')!.classList.toggle('lack', st.supplies < cost.supplies);
+      o.el.querySelector('.p i')?.classList.toggle('lack', st.fuel < cost.fuel);
       let [n, k] = [0, 0];
       if (o.card.t === 'train') {
         for (const b of w.buildings)
@@ -231,7 +328,8 @@ export function hud(icon: (kind: string) => string | null) {
       o.g.style.display = k ? '' : 'none';
       o.g.style.width = `${k * 100}%`;
     }
-    if (shown && tip.style.display === 'block') over(shown.card, shown.el);
+    if (looking) income();
+    else if (shown && tip.style.display === 'block') over(shown.card, shown.el);
   }
 
   let was = '';
@@ -291,11 +389,7 @@ export function hud(icon: (kind: string) => string | null) {
 
   function start(level: Level, go: (level: Level) => void): () => void {
     const s = div('sheet');
-    const levels: [Level, string, string][] = [
-      ['easy', 'Easy', 'Weaker enemy, later attacks'],
-      ['normal', 'Normal', 'An even fight'],
-      ['hard', 'Hard', 'Stronger enemy, earlier attacks'],
-    ];
+    const levels = Object.entries(LEVELS).map(([k, l]) => [k, ...l]);
     s.innerHTML = `<h1>The Velna</h1><p>One river, one town, two armies. You hold the south bank.</p><p>Build your base. Capture places to bring in supplies. Then cross the river and destroy the enemy command post before yours falls.</p><div class="levels">${levels
       .map(([k, n, t]) => `<button data-l="${k}"><b>${n}</b><span>${t}</span></button>`)
       .join('')}</div><button class="go" disabled>Loading the battlefield</button>`;
@@ -336,7 +430,7 @@ export function hud(icon: (kind: string) => string | null) {
       w.over === me
         ? 'You destroyed the enemy command post. The town is yours.'
         : 'They destroyed your command post. The town is theirs.'
-    }</p><p>Battle time: ${clock(p.now)}</p><table><tr><td></td><td>You</td><td>Enemy</td></tr>${rows
+    }</p><p>Battle time: ${clock(p.now)}. Difficulty: ${LEVELS[self.level][0]}.</p><table><tr><td></td><td>You</td><td>Enemy</td></tr>${rows
       .map(([n, x, y]) => `<tr><td>${n}</td><td>${x}</td><td>${y}</td></tr>`)
       .join('')}</table><button class="go">Play again</button>`;
     document.body.append(s);

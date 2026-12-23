@@ -155,7 +155,7 @@ export type Event =
   | { t: 'begun'; b: Building }
   | { t: 'built'; b: Building }
   | { t: 'raised'; u: Unit; from: Building | null }
-  | { t: 'unloaded'; u: Unit }
+  | { t: 'unloaded'; u: Unit; supplies: number; fuel: number }
   | { t: 'say'; side: Side; key: string; x: number; z: number };
 
 /** An order, as a player or the computer gives it. Units and buildings go by their numbers. */
@@ -244,10 +244,14 @@ export interface Drone {
 const ROOM = 60;
 const ROOM_PLACE = 10;
 /** what comes to a command post by itself, in a minute */
-const TRICKLE = { supplies: 130, fuel: 18 };
+export const TRICKLE = { supplies: 200, fuel: 30 };
+/** what a person starts with */
+export const START = { supplies: 700, fuel: 100 };
+/** what lies in a place that nobody has held yet, in halves of a minute of what it yields */
+const READY = 3;
 /** what a place can pile up, and what a lorry takes */
-const PILE = 420;
-const LOAD = 200;
+const PILE = 600;
+export const LOAD = 300;
 /** how much farther out than other things a floating bridge may start */
 const BRIDGE = 110000;
 /** buckets of units, by 32 m */
@@ -274,17 +278,17 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const screens: { x: number; z: number; from: number; until: number }[] = [];
   const eyes: Drone[] = [];
   const store = [
-    { supplies: opt.supplies?.[0] ?? 500, fuel: opt.fuel?.[0] ?? 60 },
-    { supplies: opt.supplies?.[1] ?? 500, fuel: opt.fuel?.[1] ?? 60 },
+    { supplies: opt.supplies?.[0] ?? START.supplies, fuel: opt.fuel?.[0] ?? START.fuel },
+    { supplies: opt.supplies?.[1] ?? START.supplies, fuel: opt.fuel?.[1] ?? START.fuel },
   ];
   const income = opt.income ?? [100, 100];
   /** for the end of the battle */
   const tally = [0, 1].map(() => ({ raised: 0, lost: 0, built: 0, ruined: 0, hauled: 0 }));
-  const holds: Hold[] = PLACES.map(() => ({
+  const holds: Hold[] = PLACES.map((p) => ({
     side: -1,
     since: 0,
-    supplies: 0,
-    fuel: 0,
+    supplies: idiv(p.supplies * READY, 2),
+    fuel: idiv(p.fuel * READY, 2),
     lorry: -1,
     next: 0,
   }));
@@ -438,6 +442,16 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
   const afford = (side: Side, o: { supplies: number; fuel: number }) =>
     store[side].supplies >= o.supplies && store[side].fuel >= o.fuel;
+  /** What a side earns in a minute while its lorries get through. */
+  const earns = (side: Side) => {
+    const n = has(side, 'command') ? { ...TRICKLE } : { supplies: 0, fuel: 0 };
+    PLACES.forEach((p, i) => {
+      if (holds[i].side !== side) return;
+      n.supplies += p.supplies;
+      n.fuel += p.fuel;
+    });
+    return n;
+  };
   const pay = (side: Side, o: { supplies: number; fuel: number }, sign = -1) => {
     store[side].supplies += sign * o.supplies;
     store[side].fuel += sign * o.fuel;
@@ -1969,7 +1983,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       u.fuel = Math.min(LOAD - u.load, h.fuel);
       // Where there is fuel, it comes first.
       if (p.fuel && h.fuel > u.fuel) {
-        u.fuel = Math.min(120, h.fuel);
+        u.fuel = Math.min(180, h.fuel);
         u.load = Math.min(LOAD - u.fuel, h.supplies);
       }
       h.supplies -= u.load;
@@ -1992,7 +2006,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     st.supplies += u.load;
     st.fuel += u.fuel;
     tally[u.side].hauled += u.load + u.fuel;
-    events.push({ t: 'unloaded', u });
+    events.push({ t: 'unloaded', u, supplies: u.load, fuel: u.fuel });
     if (u.load + u.fuel) events.push({ t: 'say', side: u.side, key: 'brought', x: u.x, z: u.z });
     u.load = u.fuel = 0;
   };
@@ -2008,9 +2022,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       for (const side of [0, 1] as Side[])
         if (h.side !== side && n[side] >= 2 && !n[other(side)]) {
           if (h.side >= 0) say(other(side), `gone:${p.key}`, p.x, p.z, s(15));
+          if (h.side >= 0) h.supplies = idiv(h.supplies, 2);
           h.side = side;
           h.since = tick;
-          h.supplies = idiv(h.supplies, 2);
           say(side, `took:${p.key}`, p.x, p.z, s(15));
         }
     });
@@ -2461,6 +2475,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     room,
     used,
     afford,
+    earns,
     price,
     has,
     suits,

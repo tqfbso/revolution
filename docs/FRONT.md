@@ -41,8 +41,19 @@ enemy's command post before he does it to you. Twenty-five to forty minutes.
 ## What things cost
 
 Two stores. **Supplies** pay for everything; every place yields them. **Fuel** is for vehicles and
-fire missions; only the station and the crossroads yield it. Every place held also raises the size
-of army you may have. Men are cheap and many, tanks are few: a tank takes eight places in the army,
+fire missions; only the works, the station and the crossroads yield it. Every place held also
+raises the size of army you may have.
+
+A person starts with 700 supplies and 100 fuel, and the command post alone brings 200 and 30 a
+minute. A place yields 120 supplies a minute, the main square 160, the works and the station 60 of
+each, the crossroads 80 and 40. What a place yields lies there until a lorry fetches it, up to 300 a
+trip; a place nobody has held yet has a minute and a half's worth waiting. The computer earns 45% of
+that on Easy, 75% on Normal and 100% on Hard. It sends no tank before 15, 11 and 8 minutes, and
+on Easy and Normal waits up to 5 and 3 minutes longer for somebody who has nothing against one yet.
+
+One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
+missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
+Men are cheap and many, tanks are few: a tank takes eight places in the army,
 a soldier one.
 
 The numbers are in `src/sim/front/kinds.ts`.

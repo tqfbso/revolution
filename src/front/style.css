@@ -44,7 +44,8 @@ button {
   font-variant-numeric: tabular-nums;
 }
 #top div {
-  min-width: 70px;
+  min-width: 64px;
+  white-space: nowrap;
 }
 #top b {
   display: block;
@@ -135,6 +136,9 @@ button {
   color: var(--soft);
   font-variant-numeric: tabular-nums;
 }
+.card .p u {
+  text-decoration: none;
+}
 .card .p i {
   font-style: normal;
   color: var(--gold);
@@ -175,7 +179,10 @@ button {
 .card.off {
   opacity: 0.42;
 }
-.card.poor .p {
+.card.poor {
+  opacity: 0.55;
+}
+.card .p .lack {
   color: var(--red);
 }
 .card.next {
@@ -302,6 +309,26 @@ button {
 }
 .tag.s0 {
   border-color: var(--blue);
+}
+#top i,
+#tip i {
+  font-style: normal;
+  color: var(--gold);
+}
+#tip table {
+  width: 100%;
+  margin: 5px 0;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+#tip td + td {
+  text-align: right;
+}
+.tag.gain {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  background: #2f5a86d9;
 }
 .tag.s1 {
   border-color: var(--red);

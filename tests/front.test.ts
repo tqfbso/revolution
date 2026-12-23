@@ -157,6 +157,26 @@ describe('the Velna', () => {
     expect(w.eyes).toHaveLength(0);
   });
 
+  it('gives a new player time before the first tank', () => {
+    for (const [level, least] of [
+      ['easy', 900],
+      ['normal', 660],
+    ] as const) {
+      const g = game(field, { seed: 3, computer: [null, level] });
+      expect(g.war.store[0]).toMatchObject({ supplies: 700, fuel: 100 });
+      expect(g.war.earns(0)).toEqual({ supplies: 200, fuel: 30 });
+      // As if it had saved for one from the start.
+      g.war.store[1].supplies = g.war.store[1].fuel = 9000;
+      let first = 0;
+      for (let i = 0; i < (least + 30) * 20 && !first; i++) {
+        g.step();
+        g.war.events.length = 0;
+        if (g.war.live.some((u) => u.side === 1 && u.kind === 'tank')) first = i / 20;
+      }
+      if (first) expect(first).toBeGreaterThanOrEqual(least);
+    }
+  });
+
   it('is won when the last command post falls', () => {
     const { w, run } = set();
     w.run({ k: 'scrap', side: 1, building: 1 });
