@@ -1,7 +1,7 @@
 // The mouse and the keys: who is picked, what a click means, and where a building would go.
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
-import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
+import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
@@ -363,13 +363,18 @@ export function control(o: {
       building && l.includes(building)
         ? building
         : l.sort((a, q) => a.queue.length - q.queue.length || a.id - q.id)[0];
-    if (b && !w.afford(me, UNITS[c.kind])) o.speak(report('short'), true);
-    else if (b) {
+    if (b) {
       p.give({ k: 'train', building: b.id, kind: c.kind });
       o.did(`train:${c.kind}`);
     }
   };
   ui.onCard = (c, back) => {
+    const no = back ? '' : ui.blocked(c);
+    if (no) {
+      ui.refuse(c);
+      if (no === 'poor') o.speak(report('short'), true);
+      return;
+    }
     if (c.t === 'train') return train(c, back);
     from = null;
     ui.armed = back || (ui.armed?.t === c.t && ui.armed.kind === c.kind) ? null : c;

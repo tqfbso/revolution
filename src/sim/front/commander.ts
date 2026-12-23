@@ -26,6 +26,9 @@ interface Nerve {
   most: number;
   /** no attack on the player's own ground before this, in seconds */
   peace: number;
+  /** no tank before this, in seconds, and how much longer it waits for a foe with no answer to one */
+  tanks: number;
+  mercy: number;
   /** buildings going up at once, how many places it goes for at once */
   sites: number;
   reach: number;
@@ -41,7 +44,9 @@ export const LEVELS: Record<Level, Nerve> = {
     first: 170,
     more: 60,
     most: 700,
-    peace: 420,
+    peace: 480,
+    tanks: 900,
+    mercy: 300,
     sites: 1,
     reach: 1,
     guns: false,
@@ -53,7 +58,9 @@ export const LEVELS: Record<Level, Nerve> = {
     first: 260,
     more: 110,
     most: 1200,
-    peace: 270,
+    peace: 300,
+    tanks: 660,
+    mercy: 180,
     sites: 1,
     reach: 2,
     guns: true,
@@ -66,6 +73,8 @@ export const LEVELS: Record<Level, Nerve> = {
     more: 150,
     most: 1800,
     peace: 180,
+    tanks: 480,
+    mercy: 0,
     sites: 2,
     reach: 3,
     guns: true,
@@ -74,7 +83,7 @@ export const LEVELS: Record<Level, Nerve> = {
   },
 };
 /** What it earns against a person's 100. */
-export const EARNS: Record<Level, number> = { easy: 65, normal: 100, hard: 125 };
+export const EARNS: Record<Level, number> = { easy: 45, normal: 75, hard: 100 };
 
 /** What it puts up, in this order, and how many of each in the end. */
 const PLAN: BuildingKind[] = [
@@ -261,6 +270,16 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   const spotOf = (i: number) => ({ x: PLACES[i].x, z: PLACES[i].z });
 
+  /** Whether the other side has something that stops a tank. */
+  const answered = () =>
+    w.buildings.some(
+      (b) => b.side === foe && w.standing(b) && (b.kind === 'gunpit' || b.kind === 'armour'),
+    ) || w.live.filter((u) => u.side === foe && u.kind === 'rocket' && !u.dead).length > 1;
+  /** Tanks wait until a person has had the time to be ready for them. */
+  const mayTank = () => {
+    const t = idiv(w.tick, TPS);
+    return t >= nerve.tanks + (answered() ? 0 : nerve.mercy);
+  };
   /** What it is putting by for the next building. */
   let put_by = { supplies: 0, fuel: 0 };
   const raise = () => {
@@ -276,7 +295,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       sum(mine.filter(fighter)) > 500;
     // Fuel in store and no tank for it: the next money is for that.
     const able = sum(mine.filter(fighter)) >= 170 + 14 * idiv(w.tick, 60 * TPS);
-    const tank = able && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && n('tank') < 4;
+    const tank =
+      able && mayTank() && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && n('tank') < 4;
     if (tank) put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
     const saving = stage < 3 && !w.has(side, 'barracks');
     for (const b of w.buildings) {
@@ -301,7 +321,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         else if (foot < 16 || st.supplies > 260) make('rifle');
       } else if (b.kind === 'motors') {
         if (n('ifv') < 3 + n('tank')) make('ifv');
-      } else if (b.kind === 'armour') make('tank');
+      } else if (b.kind === 'armour' && mayTank()) make('tank');
     }
   };
 

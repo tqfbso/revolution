@@ -21,6 +21,7 @@ import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
+import { PLACES } from '../sim/front/places';
 import { EYES, type Side } from '../sim/front/war';
 import { droneView } from './drones';
 import { LINES } from './lines';
@@ -84,11 +85,12 @@ const icons = new Set<string>([
 async function start() {
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null));
   let level = (q.get('level') ?? 'easy') as Level;
+  ui.level = level;
   let chosen = false;
   const loaded = q.has('go')
     ? null
     : ui.start(level, (l) => {
-        level = l;
+        ui.level = level = l;
         chosen = true;
         begin?.();
       });
@@ -420,6 +422,15 @@ async function start() {
       } else if (e.t === 'unloaded') {
         const [x, z] = [e.u.x / M, e.u.z / M];
         snd.play('unload', x, town.height(x, z), z, 0.8);
+        if (e.u.side === p.me && e.supplies + e.fuel)
+          gains.push({
+            id: `g${++gained}`,
+            text: [e.supplies && `+${e.supplies}`, e.fuel && `+${e.fuel} fuel`]
+              .filter(Boolean)
+              .join('  '),
+            at: [x, town.height(x, z) + 4, z],
+            t: p.now,
+          });
       } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
     }
     events.length = 0;
@@ -798,20 +809,33 @@ async function start() {
     if (t.textContent !== text) t.textContent = text;
     t.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
   };
+  const gains: { id: string; text: string; at: P3; t: number }[] = [];
+  let gained = 0;
   const spots = () => {
     if (plain) return;
     const w = p.war;
     places.forEach((o, i) => {
       const h = w.holds[i].side;
       const text = PLACE[o.key].replace(/^the /, '');
+      const gives = `+${PLACES[i].supplies}${PLACES[i].fuel ? ` +${PLACES[i].fuel} fuel` : ''}/min`;
       pin(
         o.key,
         `tag s${h}`,
-        text[0].toUpperCase() + text.slice(1),
+        `${text[0].toUpperCase()}${text.slice(1)}  ${gives}`,
         [o.x, town.height(o.x, o.z) + 14, o.z],
         view.dist > 60,
       );
     });
+    // What a lorry has just brought in, rising from where it stands.
+    for (let i = gains.length - 1; i >= 0; i--) {
+      const { id, text, at, t } = gains[i];
+      const age = p.now - t;
+      pin(id, 'tag gain', text, [at[0], at[1] + age * 2.4, at[2]], age < 3);
+      if (age < 3) continue;
+      tags.get(id)?.remove();
+      tags.delete(id);
+      gains.splice(i, 1);
+    }
     // How many of ours are in each house.
     const inside = new Map<number, number>();
     for (const u of w.live)

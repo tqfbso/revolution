@@ -31,9 +31,9 @@ const STEPS: Step[] = [
     done: (p) => ours(p) > 0,
   },
   {
-    text: 'Raise more riflemen, and a rocket team against vehicles.',
+    text: 'Raise more riflemen.',
     card: { t: 'train', kind: 'rifle' },
-    done: (_, did) => did.has('train:rifle') || did.has('train:rocket'),
+    done: (_, did) => did.has('train:rifle'),
   },
   {
     text: 'Soldiers in houses are hard to hit. Pick some and right-click on a house to send them in.',
@@ -42,6 +42,11 @@ const STEPS: Step[] = [
   {
     text: 'Take a second place. Each one earns supplies and lets you lead a bigger army.',
     done: (p) => ours(p) > 1,
+  },
+  {
+    text: 'Their tanks will come. Raise a rocket team, or build an anti-tank gun by the bridge.',
+    card: { t: 'train', kind: 'rocket' },
+    done: (p, did) => did.has('train:rocket') || up(p, 'gunpit', true) || up(p, 'armour', true),
   },
   {
     text: 'Build a motor pool, then a carrier. Send vehicles and soldiers with one click and they arrive together.',
@@ -53,6 +58,11 @@ const STEPS: Step[] = [
     done: (p) => p.war.buildings.some((b) => b.side !== p.me && b.kind === 'command' && b.known),
   },
 ];
+
+const danger = (p: Play) =>
+  p.war.live.some((u) => u.side !== p.me && u.kind === 'tank' && !u.dead && p.seen(u)) &&
+  !up(p, 'gunpit') &&
+  !p.war.live.some((u) => u.side === p.me && !u.dead && (u.kind === 'rocket' || u.kind === 'tank'));
 
 export function steps(show: (text: string, card?: Card) => void) {
   const did = new Set<string>();
@@ -66,8 +76,17 @@ export function steps(show: (text: string, card?: Card) => void) {
       show('');
     },
     step(p: Play, dt: number) {
-      if (quiet || i >= STEPS.length) return;
+      if (quiet) return;
       if (p.war.over !== null) return show('');
+      // A tank in sight and nothing against it comes before everything else.
+      if (danger(p)) {
+        show(
+          'Enemy tank! Rifles do nothing to it. Rocket teams in houses, an anti-tank gun or a tank of your own will stop it.',
+          { t: 'train', kind: 'rocket' },
+        );
+        return;
+      }
+      if (i >= STEPS.length) return show('');
       if (STEPS[i].done(p, did)) {
         i++;
         wait = 1.2;
