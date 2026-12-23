@@ -23,7 +23,7 @@ const LEVELS: Record<Level, [string, string]> = {
   hard: ['Hard', 'Equal enemy, early attacks'],
 };
 
-export const RAISE: UnitKind[] = ['rifle', 'gunner', 'rocket', 'engineer', 'ifv', 'tank'];
+export const RAISE: UnitKind[] = ['rifle', 'gunner', 'rocket', 'engineer', 'ifv', 'tank', 'lorry'];
 const BUILD = KINDS.filter((k) => k !== 'command');
 const SHOOT: FireKind[] = ['he', 'smoke', 'eyes'];
 export const KEYS: Record<string, Card> = {
@@ -33,6 +33,7 @@ export const KEYS: Record<string, Card> = {
   KeyV: { t: 'train', kind: 'engineer' },
   KeyF: { t: 'train', kind: 'ifv' },
   KeyG: { t: 'train', kind: 'tank' },
+  KeyL: { t: 'train', kind: 'lorry' },
   KeyH: { t: 'fire', kind: 'he' },
   KeyJ: { t: 'fire', kind: 'smoke' },
   KeyK: { t: 'fire', kind: 'eyes' },
@@ -226,6 +227,11 @@ export function hud(icon: (kind: string) => string | null) {
     }
     const by = KINDS.filter((k) => BUILDINGS[k].trains.includes(c.kind));
     if (!by.some((k) => w.has(me, k))) return { off: need(by[by.length - 1]), short };
+    if (c.kind === 'lorry' && w.lorryRoom(me) < 1)
+      return {
+        off: 'Every place you hold has all the lorries it can use. Capture another place first.',
+        short,
+      };
     const o = UNITS[c.kind];
     if (w.used(me) + o.room * o.n > w.room(me))
       return { off: 'Army limit reached. Capture more places to raise it.', short };
@@ -256,13 +262,18 @@ export function hud(icon: (kind: string) => string | null) {
     PLACES.forEach((o, i) => {
       if (w.holds[i].side !== me) return;
       const n = PLACE[o.key].replace(/^the /, '');
-      rows.push([n[0].toUpperCase() + n.slice(1), of(o)]);
+      const k = w.rate(i) / 100;
+      const l = w.holds[i].want;
+      rows.push([
+        `${n[0].toUpperCase()}${n.slice(1)}${l > 1 ? `, ${l} lorries` : ''}`,
+        of({ supplies: Math.floor(o.supplies * k), fuel: Math.floor(o.fuel * k) }),
+      ]);
     });
     tip.innerHTML = `<b>Income per minute</b><table>${rows
       .map(([a, b]) => `<tr><td>${a}</td><td>+${b}</td></tr>`)
       .join(
         '',
-      )}</table><p>Every place you hold gets a free lorry, which brings its supplies in by itself. If a lorry is lost, another replaces it. To earn more, capture more places. To shorten the trips, build a supply depot near them.</p><p>${FUEL}</p>`;
+      )}</table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${FUEL}</p>`;
     tip.style.display = 'block';
     tip.style.left = '12px';
     tip.style.top = `${top.getBoundingClientRect().bottom + 6}px`;

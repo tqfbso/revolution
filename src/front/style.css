@@ -333,6 +333,10 @@ button {
 .tag.s1 {
   border-color: var(--red);
 }
+.tag.taking {
+  color: #ffd9a0;
+  font-weight: 600;
+}
 #sheet {
   position: fixed;
   left: 50%;
