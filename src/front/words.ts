@@ -2,7 +2,7 @@
 // of the Brodna battle that fit.
 import { SPOKEN } from '../command/radio';
 import { type BuildingKind, type UnitKind, UNITS } from '../sim/front/kinds';
-import { DART } from '../sim/front/war';
+import { DART, HOWL } from '../sim/front/war';
 import { LINES } from './lines';
 
 export const PLACE: Record<string, string> = {
@@ -33,7 +33,7 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'Motor pool',
     'Builds carriers and anti-air guns, and repairs vehicles parked beside it.',
   ],
-  armour: ['Tank shed', 'Builds tanks and repairs vehicles parked beside it.'],
+  armour: ['Tank shed', 'Builds tanks and howitzers, and repairs vehicles parked beside it.'],
   forward: [
     'Forward post',
     'Your base at the front. You can build around it, and it heals soldiers and repairs vehicles nearby.',
@@ -94,6 +94,10 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
     'Anti-air gun',
     `Shoots down enemy drones within ${DART.guns / 1000} m, recon drones too, and tears up infantry in the open. Can't stop tanks, so keep it behind yours.`,
   ],
+  howitzer: [
+    'Howitzer',
+    `Shells anything your side can see up to ${UNITS.howitzer.reach / 1000} m away, over houses too. Helpless closer than ${HOWL.near / 1000} m. Each salvo shows the enemy where it stands, so keep moving it.`,
+  ],
   tank: [
     'Tank',
     'Your heaviest gun, against armour, buildings and infantry. Send riflemen with it to deal with rocket teams.',
@@ -113,6 +117,7 @@ const COUNTED: Record<UnitKind, [one: string, many: string]> = {
   ifv: ['carrier', 'carriers'],
   flak: ['anti-air gun', 'anti-air guns'],
   tank: ['tank', 'tanks'],
+  howitzer: ['howitzer', 'howitzers'],
   lorry: ['lorry', 'lorries'],
 };
 export const counted = (n: number, kind: UnitKind) => `${n} ${COUNTED[kind][n === 1 ? 0 : 1]}`;
@@ -181,6 +186,7 @@ export function report(key: string): Said | null {
     case 'smokeshot':
       return one([`M:${what}`]);
     case 'flak':
+    case 'howitzer':
       return one(both(key));
     case 'hit':
     case 'kill':

@@ -1,5 +1,5 @@
 """The vehicles that support the others, at true size, with the parts vehicles.py describes: the
-anti-aircraft guns, ours on eight wheels and theirs on tracks.
+anti-aircraft guns and the howitzers, ours on eight wheels and theirs on tracks.
 """
 
 import math
@@ -8,7 +8,9 @@ from vehicles import (
     antenna,
     carrier_theirs,
     hatch,
+    hull_theirs,
     lights,
+    machinegun,
     paints,
     rack,
     scopes,
@@ -222,7 +224,123 @@ def flak_theirs():
     return b
 
 
-ALL = dict(flak=flak_ours, flak_e=flak_theirs)
+# ---- ours: a long 155 mm gun in a tower with nobody in it, on eight wheels ---------------------
+
+
+def brake(b, y, g, r, p):
+    """The slotted block at the end of a howitzer's barrel."""
+    b.tube([(0, y, g), (0, y - 0.06, g), (0, y - 0.62, g), (0, y - 0.70, g)], [r, r * 1.62, r * 1.62, r * 1.15], p["a"], 14)
+    for s in (1, -1):
+        for j in range(3):
+            b.box((s * r * 1.50, y - 0.18 - 0.17 * j, g), (r * 0.5, 0.09, r * 1.5), p["b"], 0.008)
+    b.disc((0, y - 0.705, g), r * 0.8, 0.02, p["b"], "y", 14)
+
+
+def howitzer_ours():
+    b = start()
+    p = paints("4d5540", "2c2c27", "5f4a35")
+    a = p["a"]
+    eight(b, p)
+    b.box((0, 1.35, 2.27), (2.2, 3.6, 0.08), a, 0.02)
+    # the fork on the nose that holds the barrel on a march
+    for s in (1, -1):
+        b.tube([(s * 0.42, -2.45, 2.02), (s * 0.17, -2.62, 2.98)], 0.035, p["s"], 6)
+    b.part = 1
+    z0, y = 2.31, 1.15
+    b.disc((0, y, z0 + 0.04), 1.08, 0.12, a, "z", 30)
+    # Two tall cheeks with the gun in the slot between them, joined behind.
+    for s in (1, -1):
+        plan = [(0.36, -1.45), (0.88, -1.45), (1.40, -0.95), (1.46, 1.90), (1.22, 2.30), (0.36, 2.30)]
+        rows = [(0.97, 0.10, 0), (1.0, 0.55, 0), (0.80, 1.28, 0.14)]
+        b.loft([[(s * (0.36 + (X - 0.36) * k), Y + (d if Y < 0 else -d) + y, z0 + z) for X, Y in plan] for k, z, d in rows], a, True, False)
+        # panels, their bolts, and grips along the side
+        for j in range(3):
+            b.box((s * 1.445, -0.35 + 0.92 * j + y, z0 + 0.36), (0.05, 0.86, 0.40), a, 0.012)
+            for q in (-0.36, 0.36):
+                b.disc((s * 1.475, -0.35 + 0.92 * j + q + y, z0 + 0.48), 0.022, 0.02, p["s"], "x", 6)
+        b.tube([(s * 1.33, -0.2 + y, z0 + 0.86), (s * 1.33, 1.6 + y, z0 + 0.86)], 0.02, p["s"], 5)
+        for j in range(4):
+            b.tube([(s * 1.20, -1.02 + 0.13 * j + y, z0 + 0.66), (s * 1.36, -1.14 + 0.13 * j + y, z0 + 0.80)], 0.04, p["s"], 8)
+        b.box((s * 0.72, 0.85 + y, z0 + 1.30), (0.52, 1.30, 0.06), a, 0.015)
+        b.box((s * 0.72, -0.35 + y, z0 + 1.29), (0.46, 0.62, 0.05), a, 0.012)
+        antenna(b, s * 1.02, 2.0 + y, z0 + 1.26, 1.7, p)
+    b.box((0, 1.75 + y, z0 + 0.58), (0.80, 1.05, 1.00), a, 0.03)
+    b.box((0, 2.33 + y, z0 + 0.55), (1.70, 0.06, 0.72), a, 0.02)
+    for s in (1, -1):
+        b.box((s * 0.42, 2.37 + y, z0 + 0.55), (0.70, 0.03, 0.60), p["b"], 0.008)
+    b.disc((-0.72, -0.95 + y, z0 + 1.28), 0.15, 0.14, a, "z", 14, bevel=0.02)
+    b.box((-0.72, -0.95 + y, z0 + 1.47), (0.36, 0.32, 0.26), a, 0.04)
+    b.box((-0.72, -1.12 + y, z0 + 1.48), (0.24, 0.02, 0.15), p["g"], 0.006)
+    b.box((0.80, -1.02 + y, z0 + 1.32), (0.30, 0.26, 0.20), p["b"], 0.03)  # measures each shell's speed
+    b.part = 2
+    g = z0 + 0.80
+    b.box((0, -0.35 + y, g), (0.56, 2.30, 0.56), a, 0.05)
+    b.box((0, -1.62 + y, g + 0.02), (0.48, 0.50, 0.50), a, 0.06)
+    for s in (1, -1):  # what takes up the kick
+        b.tube([(s * 0.17, -0.6 + y, g + 0.32), (s * 0.17, -2.30 + y, g + 0.30)], 0.075, p["s"], 10)
+    b.tube([(0, -1.80 + y, g), (0, -2.60 + y, g), (0, -2.62 + y, g), (0, -4.10 + y, g), (0, -4.12 + y, g), (0, -4.95 + y, g), (0, -4.97 + y, g), (0, -7.05 + y, g)], [0.185, 0.175, 0.145, 0.135, 0.185, 0.185, 0.125, 0.105], a, 16)
+    brake(b, -7.02 + y, g, 0.115, p)
+    b.part = 0
+    b.pivot = (0, y, z0), (0, 0.45 + y, g), (0, -7.74 + y, g)
+    return b
+
+
+# ---- theirs: a great box of a turret on the hull of their tank --------------------------------
+
+
+def howitzer_theirs():
+    b = start()
+    p = paints("474c36", None, None)
+    a = p["a"]
+    hull_theirs(b, p)
+    b.part = 1
+    z0, y = 1.46, 0.35
+    b.disc((0, y, z0 + 0.02), 1.30, 0.14, a, "z", 30)
+    plan = [(-0.62, -1.95), (0.62, -1.95), (1.42, -1.20), (1.50, 1.95), (1.30, 2.25), (-1.30, 2.25), (-1.50, 1.95), (-1.42, -1.20)]
+    b.loft(
+        [
+            [(X * 0.96, Y * 0.98 + y, z0 + 0.10) for X, Y in plan],
+            [(X, Y + y, z0 + 0.55) for X, Y in plan],
+            [(X * 0.86, Y * 0.92 + 0.10 + y, z0 + 1.36) for X, Y in plan],
+        ],
+        a,
+        True,
+        False,
+    )
+    for s in (1, -1):
+        for j in range(3):  # lockers along the side
+            b.box((s * 1.52, -0.55 + 0.92 * j + y, z0 + 0.42), (0.14, 0.86, 0.46), a, 0.02)
+            b.box((s * 1.60, -0.55 + 0.92 * j + y, z0 + 0.52), (0.02, 0.16, 0.05), p["s"], 0.005)
+        for j in range(3):
+            b.tube([(s * 1.18, -1.40 + 0.15 * j + y, z0 + 0.72), (s * 1.34, -1.54 + 0.15 * j + y, z0 + 0.86)], 0.045, p["s"], 8)
+        b.box((s * 0.72, 2.28 + y, z0 + 0.62), (0.72, 0.08, 0.80), a, 0.02)
+    # the pipe it breathes through under water, along the left, and a roll of canvas behind
+    b.tube([(-1.36, -0.75 + y, z0 + 1.10), (-1.36, 1.85 + y, z0 + 1.10)], 0.10, p["o"], 10)
+    b.tube([(-0.95, 2.50 + y, z0 + 0.98), (0.95, 2.50 + y, z0 + 0.98)], 0.13, p["c"], 10)
+    rack(b, (-1.0, 2.32 + y, z0 + 0.14), (1.0, 2.66 + y, z0 + 0.46), p)
+    stow(b, ((-0.95, 2.34 + y, z0 + 0.16), (0.95, 2.62 + y, z0 + 0.42)), p, 11)
+    b.disc((0.62, 0.35 + y, z0 + 1.38), 0.42, 0.18, a, "z", 20, bevel=0.03)
+    hatch(b, 0.62, 0.36 + y, z0 + 1.49, 0.32, p)
+    scopes(b, 0.62, 0.36 + y, z0 + 1.48, 0.42, 7, p)
+    machinegun(b, 0.62, -0.10 + y, z0 + 1.68, p)
+    hatch(b, -0.62, 0.55 + y, z0 + 1.38, 0.33, p)
+    b.box((-0.62, -0.55 + y, z0 + 1.46), (0.40, 0.46, 0.28), a, 0.03)
+    b.box((-0.62, -0.79 + y, z0 + 1.47), (0.28, 0.02, 0.16), p["g"])
+    b.box((0, 1.45 + y, z0 + 1.38), (1.30, 0.70, 0.08), a, 0.02)
+    antenna(b, -0.98, 1.75 + y, z0 + 1.30, 2.0, p)
+    b.part = 2
+    g = z0 + 0.70
+    # A canvas sleeve in folds where the barrel leaves the turret.
+    b.tube([(0, -1.55 + y - 0.07 * j, g) for j in range(12)], [0.40 - 0.013 * j + (0.03 if j % 2 else 0) for j in range(12)], p["c"], 16)
+    b.tube([(0.0, -1.6 + y, g + 0.34), (0.0, -2.75 + y, g + 0.30)], 0.085, p["s"], 10)
+    b.tube([(0, -2.2 + y, g), (0, -3.00 + y, g), (0, -3.02 + y, g), (0, -4.60 + y, g), (0, -4.62 + y, g), (0, -5.40 + y, g), (0, -5.42 + y, g), (0, -7.10 + y, g)], [0.190, 0.175, 0.140, 0.132, 0.190, 0.190, 0.122, 0.105], a, 16)
+    brake(b, -7.08 + y, g, 0.115, p)
+    b.part = 0
+    b.pivot = (0, y, z0), (0, -1.45 + y, g), (0, -7.80 + y, g)
+    return b
+
+
+ALL = dict(flak=flak_ours, flak_e=flak_theirs, howitzer=howitzer_ours, howitzer_e=howitzer_theirs)
 
 
 if __name__ == "__main__":

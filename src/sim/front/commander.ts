@@ -46,6 +46,9 @@ interface Nerve {
   grows: number;
   /** no drone pilots before this, in minutes; 0 for never */
   pilots: number;
+  /** no howitzer before this, in minutes, 0 for never, and how many it keeps */
+  howitzers: number;
+  howitzersMost: number;
   /** the greatest army it raises, in `room` */
   room: number;
 }
@@ -68,6 +71,8 @@ export const LEVELS: Record<Level, Nerve> = {
     deep: 1,
     grows: 60,
     pilots: 0,
+    howitzers: 0,
+    howitzersMost: 0,
     room: 42,
   },
   normal: {
@@ -88,6 +93,8 @@ export const LEVELS: Record<Level, Nerve> = {
     deep: 2,
     grows: 5,
     pilots: 12,
+    howitzers: 16,
+    howitzersMost: 2,
     room: 170,
   },
   hard: {
@@ -108,6 +115,8 @@ export const LEVELS: Record<Level, Nerve> = {
     deep: 2,
     grows: 3,
     pilots: 8,
+    howitzers: 11,
+    howitzersMost: 3,
     room: 420,
   },
 };
@@ -172,7 +181,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   const worth = (u: Unit) => idiv(UNITS[u.kind].worth * u.hp, UNITS[u.kind].hp);
   const sum = (l: Unit[]) => l.reduce((n, u) => n + worth(u), 0);
-  const fighter = (u: Unit) => u.kind !== 'lorry' && u.kind !== 'engineer';
+  const fighter = (u: Unit) => u.kind !== 'lorry' && u.kind !== 'engineer' && u.kind !== 'howitzer';
   const living = (ids: number[]) =>
     ids.map((i) => w.units[i]).filter((u) => !u.dead && !u.gone && u.side === side);
   const middle = (l: Unit[]) => ({
@@ -378,7 +387,11 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         if (nerve.guns && n('ifv') && n('flak') < guns) make('flak');
         else if (n('ifv') + n('flak') < 3 + n('tank') + Math.min(3, idiv(w.struck[side], 4)))
           make('ifv');
-      } else if (b.kind === 'armour' && mayTank() && armour() < most()) make('tank');
+      } else if (b.kind === 'armour') {
+        const late = nerve.howitzers && minutes >= nerve.howitzers;
+        if (late && strong && n('tank') && n('howitzer') < nerve.howitzersMost) make('howitzer');
+        else if (mayTank() && armour() < most()) make('tank');
+      }
     }
   };
 
@@ -641,6 +654,26 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       out.push({ k: 'fire', side, what: 'eyes', x: aimAt.x, z: aimAt.z });
   };
 
+  /** Its howitzers stay well behind the attack, or ahead of the base when there is none. They pick
+   * what to shell by themselves. */
+  const battery = () => {
+    const l = w.live.filter((u) => u.side === side && u.kind === 'howitzer' && !u.dead);
+    if (!l.length) return;
+    let p = post();
+    if (aimAt) {
+      const d = dist(home.x - aimAt.x, home.z - aimAt.z) || 1;
+      const k = Math.min(d, 400000);
+      const x = aimAt.x + idiv((home.x - aimAt.x) * k, d);
+      const z = aimAt.z + idiv((home.z - aimAt.z) * k, d);
+      if (threat(x, z, 180000) < 40) p = { x, z };
+    }
+    go(
+      l.filter((u) => dist(u.x - p.x, u.z - p.z) > 90000 && w.tick - u.told > TPS * 40),
+      p.x,
+      p.z,
+    );
+  };
+
   return {
     /** What it orders this tick. */
     think(): Command[] {
@@ -672,6 +705,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (!busy || stage % 4 === 0) expand();
       attack(busy);
       if (stage % 2 === 0) guns();
+      if (stage % 5 === 0) battery();
       // New ones gather ahead of the base.
       if (stage % 4 === 1 && !busy) {
         const p = post();

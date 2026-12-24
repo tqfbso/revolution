@@ -110,6 +110,15 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
   and do less than half as much to vehicles: tanks and rocket teams are its end. The computer has
   one or two on Normal from 12 minutes and on Hard from 8, up to three once drones have struck it,
   none on Easy.
+- **Howitzer** (380 supplies and 120 fuel, from the tank shed). Ours is after the RCH 155, a gun in a
+  tower with nobody in it on eight wheels; theirs after the 2S19. It picks what to shell by itself:
+  whatever its side sees or has found between 130 and 550 m away that keeps still and has none of its
+  own side near, guns that shoot back first. Houses in between do not matter. A command post it shells
+  only when told to. Three rounds go up two seconds apart and come down almost together, every 20 to
+  26 seconds. Each round shows the enemy where the gun stands for 13 seconds, and other howitzers and
+  drones go for it before anything else: shoot and move. Told to go, it stops for a salvo on the way.
+  Sent with others, it stays 150 m behind them. The computer keeps up to two on Normal from 16 minutes
+  and three on Hard from 11, none on Easy. The numbers are in `HOWL` in `src/sim/front/war.ts`.
 
 ## Great armies
 
