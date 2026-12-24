@@ -38,6 +38,7 @@ import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
+import { gives } from './glyphs';
 import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
 import { type Alert, miniMap } from './mini';
@@ -90,6 +91,8 @@ const STOVES: Partial<Record<Building['kind'], P3[]>> = {
   armour: [[7.85, 7.9, -10.2]],
   command: [[-5.75, 1.9, 0.5]],
 };
+/** no groups yet */
+const NONE: ReadonlyMap<number, readonly Unit[]> = new Map();
 /** what the war says that leaves something behind */
 const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 /** metres from the middle of the small map to its edge */
@@ -241,7 +244,10 @@ async function start() {
   document.body.append(mini.el);
 
   // ---------------------------------------------------------------- what is heard on the net
-  const net: Said[] = [];
+  type News = Said & { bad?: boolean; at?: { x: number; z: number } };
+  const net: News[] = [];
+  /** the place the last thing said was about */
+  let latest: { x: number; z: number } | null = null;
   let quiet = 0;
   let answered = -9;
   /** Catching up with friends: what happens is only put where it belongs, not shown or heard. */
@@ -251,23 +257,27 @@ async function start() {
     const s = report(key);
     if (!s) return;
     const bad = /^(gone|losing|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
-    if (x || z) {
-      alerts.push({ x: x / M, z: z / M, until: performance.now() + 5000, bad });
+    const at = x || z ? { x: x / M, z: z / M } : undefined;
+    if (at) {
+      alerts.push({ ...at, until: performance.now() + 5000, bad });
       if (alerts.length > 8) alerts.shift();
     }
     // Old news is dropped.
     if (net.length > 2) net.splice(0, 1);
-    net.push(s);
+    net.push({ ...s, bad, at });
   };
   const talk = (dt: number) => {
     quiet -= dt;
     if (quiet > 0 || !net.length) return;
     const n = net.shift()!;
-    ui.radio(n.text);
+    ui.radio(n.text, n);
+    latest = n.at ?? latest;
     quiet = snd.radio(n.key, n.text, n.rate) + 0.5;
   };
   const guide = steps((text, card) => ui.hint(text, card));
-  ui.onQuiet = () => guide.quiet();
+  ui.onTips = (on) => guide.quiet(!on);
+  ui.onLook = (x, z) => view.to(x, z, Math.min(view.dist, 160));
+  ui.onSound = () => snd.mute();
 
   // ---------------------------------------------------------------- what the war does to the world
   type Body = Machine & Lean & { level: THREE.Quaternion; shot: number };
@@ -520,9 +530,7 @@ async function start() {
         if (e.u.side === p.me && e.supplies + e.fuel)
           gains.push({
             id: `g${++gained}`,
-            text: [e.supplies && `+${e.supplies}`, e.fuel && `+${e.fuel} fuel`]
-              .filter(Boolean)
-              .join('  '),
+            text: gives(e),
             at: [x, town.height(x, z) + 4, z],
             t: p.now,
           });
@@ -949,7 +957,8 @@ async function start() {
   // ---------------------------------------------------------------- names over the ground
   const tags = new Map<string, HTMLElement>();
   const v = new THREE.Vector3();
-  const pin = (id: string, cls: string, text: string, at: P3, on: boolean) => {
+  /** `html`: text made here, with signs in it; names of players never are */
+  const pin = (id: string, cls: string, text: string, at: P3, on: boolean, html = false) => {
     let t = tags.get(id);
     if (!t) {
       if (!on) return;
@@ -962,7 +971,10 @@ async function start() {
     const see = on && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
     t.style.display = see ? '' : 'none';
     if (!see) return;
-    if (t.textContent !== text) t.textContent = text;
+    if (t.dataset.was !== text) {
+      t.dataset.was = text;
+      t[html ? 'innerHTML' : 'textContent'] = text;
+    }
     t.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
   };
   const gains: { id: string; text: string; at: P3; t: number }[] = [];
@@ -974,23 +986,24 @@ async function start() {
       const { side: h, taking } = w.holds[i];
       const text = PLACE[o.key].replace(/^the /, '');
       const k = (h === p.me ? w.rate(i) : 100) / 100;
-      const [s, f] = [PLACES[i].supplies, PLACES[i].fuel].map((v) => Math.floor(v * k));
-      const gives = taking
+      const [supplies, fuel] = [PLACES[i].supplies, PLACES[i].fuel].map((v) => Math.floor(v * k));
+      const what = taking
         ? `${h === p.me ? 'lost' : 'yours'} in ${TAKE - taking + 1} s`
-        : `+${s}${f ? ` +${f} fuel` : ''}/min`;
+        : gives({ supplies, fuel });
       pin(
         o.key,
         `tag s${h}${taking ? ' taking' : ''}`,
-        `${text[0].toUpperCase()}${text.slice(1)}  ${gives}`,
+        `${text[0].toUpperCase()}${text.slice(1)} ${what}`,
         [o.x, town.height(o.x, o.z) + 14, o.z],
         view.dist > 60,
+        true,
       );
     });
     // What a lorry has just brought in, rising from where it stands.
     for (let i = gains.length - 1; i >= 0; i--) {
       const { id, text, at, t } = gains[i];
       const age = p.now - t;
-      pin(id, 'tag gain', text, [at[0], at[1] + age * 2.4, at[2]], age < 3);
+      pin(id, 'tag gain', text, [at[0], at[1] + age * 2.4, at[2]], age < 3, true);
       if (age < 3) continue;
       tags.get(id)?.remove();
       tags.delete(id);
@@ -1016,6 +1029,7 @@ async function start() {
   /** pictures without anything laid over them */
   const plain = q.has('plain');
   document.body.classList.toggle('plain', plain);
+  document.body.classList.toggle('before', !q.has('go'));
   const makeHand = () =>
     control({
       play: p,
@@ -1046,20 +1060,23 @@ async function start() {
   view.step(10);
   const run = () => {
     if (going) return;
+    ui.begin();
     snd.wake();
     going = true;
   };
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.repeat) return;
     if (/^(Key[WASDQE]|Arrow)/.test(e.code)) guide.did('moved');
-    if (e.code === 'KeyN') snd.mute();
+    if (e.code === 'KeyN') ui.muted(snd.mute());
     if (e.code === 'Space') {
       e.preventDefault();
-      const a = alerts.at(-1);
-      if (a) view.to(a.x, a.z, Math.min(view.dist, 160));
+      const a = latest ?? alerts.at(-1);
+      if (a) ui.onLook(a.x, a.z);
     }
   });
   canvas.addEventListener('wheel', () => guide.did('moved'));
+  // What is picked shows at once, not at the next round.
+  for (const e of ['pointerup', 'keyup']) addEventListener(e, () => (tick = 1));
 
   let last = performance.now();
   let spare = 0;
@@ -1077,7 +1094,7 @@ async function start() {
   const governor = createGovernor(1, () => share, setShare, { min: LEAST, wait: 8000 });
   const glass = () => {
     ui.refresh(p);
-    ui.selected(p, hand?.units ?? [], hand?.building ?? null);
+    ui.selected(p, hand?.units ?? [], hand?.building ?? null, hand?.groups ?? NONE);
     mini.draw(p, view.camera, view.look, alerts);
   };
   // ---------------------------------------------------------------- friends
@@ -1088,9 +1105,10 @@ async function start() {
     const until = performance.now() + 7000;
     spotted.push({ x: x / M, z: z / M, seat, until, id: `spot${++spotsMade}` });
     alerts.push({ x: x / M, z: z / M, until, bad: false });
+    latest = { x: x / M, z: z / M };
     if (alerts.length > 8) alerts.shift();
     if (seat !== team!.you)
-      ui.radio(`${called(team!.seats, seat)}: over here. Space takes you there.`);
+      ui.radio(`${called(team!.seats, seat)}: over here.`, { at: { x: x / M, z: z / M } });
   };
   /** Every order goes by way of the team, which says on which tick it is carried out. */
   const band = (t: Team) => {
