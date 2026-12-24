@@ -1143,9 +1143,16 @@ def mines():
     behind it. Lengths join end to end along x."""
     b = Site(23)
     r = b.r
+
+    def low(p, r):
+        """Blown flat, with its edge still in the ground."""
+        q = p.copy()
+        q[:, 2] = np.where(p[:, 2] > 0, p[:, 2] * 0.45, p[:, 2])
+        return q
+
     for j, (x, y) in enumerate(((-0.62, -1.55), (0.42, -0.62), (-0.40, 0.42), (0.66, 1.42))):
         x, y = x + r.uniform(-0.1, 0.1), y + r.uniform(-0.12, 0.12)
-        with b.set(step=0.15 + 0.12 * j, fate=some(0.5, sink(0.4, 0.2), gone), char=0.5):
+        with b.set(step=0.15 + 0.12 * j, fate=some(0.5, low), char=0.5):
             b.mound(x, y, 0.46, 0.42, 0.09, "earth", 11, 3)
         with b.set(step=0.2 + 0.12 * j, fate=gone, char=0.5):
             z = 0.085
@@ -1160,7 +1167,7 @@ def mines():
                 (x0, _, z0), (x1, _, z1) = pts[i], pts[i + 1]
                 b.sheet((x0, y, z0), (x1, y, z1), (x1, y, z1 + 0.05), (x0, y, z0 + 0.05), "red" if i % 2 else "white", 1, 1, True, 0.006)
     # a sign that hangs on the tape on our own side
-    with b.piece(step=0.95, fate=scatter(1.5), char=0.5):
+    with b.piece(step=0.95, fate=topple(floor=0.02, push=0.6), char=0.5):
         b.prism([(-0.15, 0.60), (0.15, 0.60), (0.0, 0.33)], "y", 2.235, 2.265, "red", 0.004)
     return b
 
