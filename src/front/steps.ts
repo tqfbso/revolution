@@ -89,8 +89,8 @@ export function steps(show: (text: string, card?: Card) => void) {
   let told = 0;
   return {
     did: (what: string) => void did.add(what),
-    quiet() {
-      quiet = true;
+    quiet(on: boolean) {
+      quiet = on;
       show('');
     },
     step(p: Play, dt: number) {

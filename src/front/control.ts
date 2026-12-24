@@ -401,22 +401,40 @@ export function control(o: {
     if (building) p.give({ k: 'scrap', building: building.id });
     building = null;
   };
+  ui.onCancel = () => {
+    if (building) p.give({ k: 'cancel', building: building.id });
+  };
+  ui.onKind = (kind, drop) => pick(units.filter((u) => (u.kind === kind) !== drop));
   ui.onStop = () => {
     p.give({ k: 'stop', units: ids() });
+  };
+  ui.onGroup = (n, how) => {
+    if (how === 'save') {
+      if (units.length) groups.set(n, units.slice());
+      return;
+    }
+    const l = groups.get(n)?.filter((u) => !u.dead && !u.gone);
+    if (!l?.length) return;
+    pick(l);
+    if (how === 'go') go(l);
+  };
+  ui.onIdle = () => {
+    const idle = w.live.filter(
+      (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
+    );
+    if (!idle.length) return;
+    pick(idle);
+    go(idle);
   };
   let called = { t: -1e9, n: -1 };
   addEventListener('keydown', (e) => {
     const n = /^Digit[1-9]$/.test(e.code) ? Number(e.code[5]) : 0;
     if (n) {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey || e.altKey) groups.set(n, units.slice());
-      else {
-        const l = (groups.get(n) ?? []).filter((u) => !u.dead && !u.gone);
-        const t = performance.now();
-        if (l.length) pick(l);
-        if (l.length && called.n === n && t - called.t < 400) go(l);
-        called = { t, n };
-      }
+      const t = performance.now();
+      if (e.ctrlKey || e.metaKey || e.altKey) ui.onGroup(n, 'save');
+      else ui.onGroup(n, called.n === n && t - called.t < 400 ? 'go' : 'call');
+      called = { t, n };
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -432,15 +450,7 @@ export function control(o: {
     } else if (e.code === 'KeyT')
       // Everyone who fights.
       pick(w.live.filter((u) => u.side === me && !u.dead && u.kind !== 'engineer' && fights(u)));
-    else if (e.code === 'KeyB') {
-      const idle = w.live.filter(
-        (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
-      );
-      if (idle.length) {
-        pick(idle);
-        go(idle);
-      }
-    }
+    else if (e.code === 'KeyB') ui.onIdle();
   });
   const go = (l: Unit[]) => {
     const x = l.reduce((a, u) => a + u.x, 0) / l.length / M;
@@ -494,6 +504,7 @@ export function control(o: {
     get building() {
       return building;
     },
+    groups: groups as ReadonlyMap<number, readonly Unit[]>,
     pick,
     order,
     under,
@@ -533,6 +544,10 @@ export function control(o: {
       const t = performance.now();
       if (building?.dead) building = null;
       if (units.some((u) => u.dead || u.gone)) units = units.filter((u) => !u.dead && !u.gone);
+      // The same list, shorter: a new one would mean the group was saved again.
+      for (const l of groups.values())
+        if (l.some((u) => u.dead || u.gone))
+          l.splice(0, l.length, ...l.filter((u) => !u.dead && !u.gone));
       for (let i = flashes.length - 1; i >= 0; i--) {
         const f = flashes[i];
         if (f.until < t) flashes.splice(i, 1);
