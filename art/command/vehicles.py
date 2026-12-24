@@ -214,9 +214,8 @@ def rack(b, lo, hi, p, bars=3):
 # ---- ours: a heavy western tank with wedge armour on a long turret ----------------------------
 
 
-def tank_ours():
-    b = start()
-    p = paints("4d5540", "2c2c27", "5f4a35")
+def hull_ours(b, p):
+    """The hull and running gear of our tank."""
     x, w = 1.42, 0.62
     # hull: tub, sponsons, glacis
     b.prism([(-3.55, 1.02), (-3.05, 0.50), (3.35, 0.50), (3.62, 1.00), (3.62, 1.18), (-3.55, 1.18)], "x", -1.08, 1.08, p["a"], 0.02)
@@ -254,6 +253,12 @@ def tank_ours():
     for s in (1, -1):
         track(b, s * x, w, [(-3.22, 0.72, 0.33), (-1.0, 0.83, 0.25), (1.2, 0.83, 0.25), (3.22, 0.74, 0.34), (2.35, 0.42, 0.36), (-2.50, 0.42, 0.36)], p["t"])
     # turret
+
+
+def tank_ours():
+    b = start()
+    p = paints("4d5540", "2c2c27", "5f4a35")
+    hull_ours(b, p)
     b.part = 1
     z0 = 1.74
     b.disc((0, 0.0, 1.70), 1.12, 0.14, p["a"], "z", 28)
@@ -297,10 +302,8 @@ def tank_ours():
 # ---- theirs: a low eastern tank, round turret under reactive armour ---------------------------
 
 
-def tank_theirs():
-    b = start()
-    p = paints("474c36", None, None)
-    p["k"] = Surface("mark", "8f8d85", 0.85)
+def hull_theirs(b, p):
+    """The hull and running gear of theirs."""
     x, w = 1.40, 0.56
     b.prism([(-3.20, 0.92), (-2.85, 0.45), (3.00, 0.45), (3.25, 0.85), (3.25, 1.05), (-3.20, 1.05)], "x", -1.06, 1.06, p["a"], 0.02)
     b.prism([(-3.30, 1.00), (-1.55, 1.38), (3.32, 1.42), (3.32, 0.98)], "x", -1.72, 1.72, p["a"], 0.02)
@@ -330,6 +333,13 @@ def tank_theirs():
     sprocket(b, 7, x, 2.92, 0.68, 0.30, w, p)
     for s in (1, -1):
         track(b, s * x, w, [(-2.98, 0.68, 0.30), (-1.0, 0.84, 0.17), (1.0, 0.84, 0.17), (2.92, 0.68, 0.31), (2.08, 0.42, 0.385), (-2.22, 0.42, 0.385)], p["t"], 0.145)
+
+
+def tank_theirs():
+    b = start()
+    p = paints("474c36", None, None)
+    p["k"] = Surface("mark", "8f8d85", 0.85)
+    hull_theirs(b, p)
     b.part = 1
     z0 = 1.42
     ring_ = lambda r, z, q=1.0, fy=0.0: [(math.cos(a) * r * 1.02, math.sin(a) * r * q + fy, z) for a in (2 * math.pi * i / 28 for i in range(28))]
@@ -435,9 +445,8 @@ def ifv_ours():
 # ---- theirs: a low carrier with a sharp bow and a small turret --------------------------------
 
 
-def ifv_theirs():
-    b = start()
-    p = paints("474c36", None, None)
+def carrier_theirs(b, p):
+    """The hull and running gear of their carrier."""
     x, w = 1.30, 0.34
     b.prism([(-2.75, 0.95), (-2.35, 0.42), (2.85, 0.42), (3.0, 0.95), (3.0, 1.1), (-2.75, 1.1)], "x", -1.10, 1.10, p["a"], 0.02)
     b.prism([(-3.35, 1.02), (-1.30, 1.48), (3.12, 1.56), (3.18, 0.98), (-3.0, 0.86)], "x", -1.30, 1.30, p["a"], 0.025)
@@ -464,6 +473,12 @@ def ifv_theirs():
     sprocket(b, 7, x, -2.62, 0.70, 0.27, w, p)
     for s in (1, -1):
         track(b, s * x, w, [(-2.62, 0.70, 0.28), (-0.9, 0.72, 0.13), (0.9, 0.72, 0.13), (2.68, 0.66, 0.27), (1.98, 0.38, 0.325), (-2.02, 0.38, 0.325)], p["t"], 0.13, 0.045)
+
+
+def ifv_theirs():
+    b = start()
+    p = paints("474c36", None, None)
+    carrier_theirs(b, p)
     b.part = 1
     z0, y = 1.55, 0.25
     R = lambda r, z, q=1.0: [(math.cos(a) * r, y + math.sin(a) * r * q, z) for a in (2 * math.pi * i / 24 for i in range(24))]
@@ -550,7 +565,9 @@ def finish(b, ob):
 def meta(b):
     """In the game's axes: y up, z ahead."""
     f = lambda v: [round(v[0], 3), round(v[2], 3), round(-v[1], 3)]
+    more = dict(wide=b.wide) if hasattr(b, "wide") else {}
     return dict(
+        **more,
         pitch=round(b.pitch, 4),
         axles=[[k, round(z, 3), round(-y, 3), round(r, 3)] for k, y, z, r in b.axles],
         turret=f(b.pivot[0]),
@@ -559,21 +576,24 @@ def meta(b):
     )
 
 
-if __name__ == "__main__":
-    import sys
-
-
-
+def look(path, names, turn=0.7):
+    """A quick picture of some of them side by side."""
     import lib
 
     lib.reset()
-    for i, n in enumerate(sys.argv[2:]):
+    for i, n in enumerate(names):
         b = ALL[n]()
         ob = b.mesh(n)
         print(n, len(ob.data.vertices), sum(len(q.vertices) - 2 for q in ob.data.polygons))
         ob.location = (i * 5.2, 0, 0)
-        ob.rotation_euler = (0, 0, 0.7)
+        ob.rotation_euler = (0, 0, turn)
     bpy.ops.mesh.primitive_plane_add(size=200)
-    n = len(sys.argv[2:])
+    n = len(names)
     m = (n - 1) * 2.6
-    lib.picture(sys.argv[1], (m, -13 * max(1, n * 0.62) , 5.5), (m, -0.3, 1.2), (900 * min(n, 2), 700), 42 if n > 1 else 50, 20)
+    lib.picture(path, (m, -13 * max(1, n * 0.62), 5.5), (m, -0.3, 1.2), (900 * min(n, 2), 700), 42 if n > 1 else 50, 20)
+
+
+if __name__ == "__main__":
+    import sys
+
+    look(sys.argv[1], sys.argv[2:])

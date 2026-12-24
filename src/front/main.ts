@@ -103,6 +103,7 @@ const icons = new Set<string>([
   'pilot',
   'engineer',
   'ifv',
+  'flak',
   'tank',
   'lorry',
   'fire_he',
@@ -200,7 +201,7 @@ async function start() {
   addEventListener('resize', size);
   const [people, machines, bases, fx, green] = await Promise.all([
     menView(),
-    machineView(),
+    machineView(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e', 'lorry']),
     baseView(),
     effects(town.height),
     growing,
@@ -346,7 +347,7 @@ async function start() {
       fire.gun(null, c.house < 0 ? at : from, to, big);
     }
     if (big) snd.tank(...from);
-    else snd.cannon(...from);
+    else snd.cannon(...from, isMan(c) && c.kind === 'flak');
   };
   const rocket = (m: Unit, from: P3, to: P3) => {
     fire.rocket(manOf(m), from, to);
@@ -465,8 +466,14 @@ async function start() {
       else if (e.t === 'launch') {
         const [x, z] = [e.d.x / M, e.d.z / M];
         fx.skirt(x, z, 0, 1, 1.2, 0.25, 2);
-      } else if (e.t === 'flak') gun(e.c, m3(e.at), m3(e.to), false);
-      else if (e.t === 'downed') {
+      } else if (e.t === 'flak') {
+        // About the drone rather than into it: the rounds of an anti-air gun burst ahead of it.
+        const quick = e.c.kind === 'flak';
+        const [x, y, z] = m3(e.to).map((v) => v + (quick ? Math.random() - 0.5 : 0) * 5) as P3;
+        gun(e.c, m3(e.at), [x, y, z], false);
+        if (quick)
+          fx.puff({ x, y, z, size: 0.5, grow: 1.4, life: 1.3, alpha: 0.5, r: 0.2, g: 0.2, b: 0.2 });
+      } else if (e.t === 'downed') {
         const [x, y, z] = m3(e.at);
         drones.drop(e.d, x, y, z);
         fire.strike([x, y, z], false, 1.6);
@@ -612,16 +619,8 @@ async function start() {
   const drawCar = (u: Unit, a: number, dt: number) => {
     let o = bodies.get(u);
     if (!o) {
-      const make =
-        u.kind === 'lorry'
-          ? 'lorry'
-          : u.kind === 'tank'
-            ? u.side
-              ? 'tank_e'
-              : 'tank'
-            : u.side
-              ? 'ifv_e'
-              : 'ifv';
+      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'lorry';
+      const make = kind === 'lorry' || !u.side ? kind : (`${kind}_e` as const);
       bodies.set(
         u,
         (o = {
@@ -681,14 +680,15 @@ async function start() {
     o.runR += speed * dt + spin;
     const off = u.turret * TURN - o.turret;
     o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
-    const at = u.dead ? null : u.target;
+    const sky = u.sky && !u.sky.done ? u.sky : null;
+    const at = u.dead ? null : (sky ?? u.target);
     const lift = at
       ? Math.atan2(
-          town.height(at.x / M, at.z / M) - town.height(o.x, o.z) - 0.8,
+          town.height(at.x / M, at.z / M) + (sky ? sky.y / M : 0) - town.height(o.x, o.z) - 0.8,
           Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
         )
       : 0;
-    o.lift += (lift - o.lift) * Math.min(1, dt * 3);
+    o.lift += (lift - o.lift) * Math.min(1, dt * (sky ? 8 : 3));
     o.kick = kickBarrel(p.since(u.fired) + a * TICK, tank) * (tank ? 0.45 : 0.09);
     const see = p.seen(u);
     if (u.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
@@ -878,7 +878,7 @@ async function start() {
     sitting = () => {
       if (kind in BUILDINGS)
         puts.push({ kind: kind as Put['kind'], x, y, z, yaw, done: 1, hurt: 0, side: 0 });
-      else if (kind === 'tank' || kind === 'ifv' || kind === 'lorry') {
+      else if (kind === 'tank' || kind === 'ifv' || kind === 'flak' || kind === 'lorry') {
         const o = bodies.get(of('ifv')!)!;
         const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
         things.push({

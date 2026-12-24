@@ -343,6 +343,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const tank =
       able && mayTank() && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && armour() < most();
     if (tank) put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
+    const minutes = idiv(w.tick, 60 * TPS);
     const saving = stage < 3 && !w.has(side, 'barracks');
     for (const b of w.buildings) {
       if (b.side !== side || !w.standing(b) || b.queue.length >= nerve.deep) continue;
@@ -365,14 +366,18 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       } else if (saving) continue;
       else if (b.kind === 'barracks') {
         const foot = n('rifle') + n('gunner') + n('rocket') + n('pilot') + 1;
-        const pilots = nerve.pilots && idiv(w.tick, 60 * TPS) >= nerve.pilots;
+        const pilots = nerve.pilots && minutes >= nerve.pilots;
         if (pilots && tanks && w.has(side, 'drones') && n('pilot') * 100 < foot * 8) make('pilot');
         else if (n('rocket') * 100 < foot * (tanks ? 26 : 12)) make('rocket');
         else if (n('gunner') * 100 < foot * 20) make('gunner');
         // With armour to be had, do not spend it all on foot.
         else if (foot < 16 || st.supplies > 260) make('rifle');
       } else if (b.kind === 'motors') {
-        if (n('ifv') < 3 + n('tank') + Math.min(3, idiv(w.struck[side], 4))) make('ifv');
+        // Guns against drones once some have struck, and one with every later army.
+        const guns = Math.min(3, idiv(w.struck[side] + 2, 4) + (minutes >= nerve.pilots ? 1 : 0));
+        if (nerve.guns && n('ifv') && n('flak') < guns) make('flak');
+        else if (n('ifv') + n('flak') < 3 + n('tank') + Math.min(3, idiv(w.struck[side], 4)))
+          make('ifv');
       } else if (b.kind === 'armour' && mayTank() && armour() < most()) make('tank');
     }
   };

@@ -79,10 +79,11 @@ def soldiers():
 
 
 def vehicle(n):
+    import support
     import vehicles
 
     lib.reset()
-    b = vehicles.ALL[n]()
+    b = {**vehicles.ALL, **support.ALL}[n]()
     ob = b.mesh(n)
     vehicles.finish(b, ob)
     lib.unwrap(ob, 0.002)
@@ -115,7 +116,7 @@ def trees():
 def main(names):
     os.makedirs(lib.OUT, exist_ok=True)
     os.makedirs(lib.PUBLIC, exist_ok=True)
-    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "lorry", "smoke"]
+    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "flak", "flak_e", "lorry", "smoke"]
     for n in names or every:
         if n == "moves":
             moves.build(lib.PUBLIC)
@@ -129,12 +130,13 @@ def main(names):
             smoke.main([])
         else:
             vehicle(n)
-    have = {}
+    path = os.path.join(lib.PUBLIC, "vehicles.json")
+    have = json.load(open(path)) if os.path.exists(path) else {}
     for f in sorted(os.listdir(lib.OUT)):
         if f.endswith(".json"):
             have[f[:-5]] = json.load(open(os.path.join(lib.OUT, f)))
-    with open(os.path.join(lib.PUBLIC, "vehicles.json"), "w") as f:
-        json.dump(have, f)
+    with open(path, "w") as f:
+        json.dump(dict(sorted(have.items())), f)
 
 
 if __name__ == "__main__":

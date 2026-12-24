@@ -30,6 +30,7 @@ export const RAISE: UnitKind[] = [
   'pilot',
   'engineer',
   'ifv',
+  'flak',
   'tank',
   'lorry',
 ];

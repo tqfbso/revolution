@@ -88,13 +88,28 @@ What stops them, each worth having for something else as well except the first:
 
 - A **jammer** (140 supplies): every enemy drone within 75 m drops, recon drones too. The ring shows
   while one is placed or selected.
+- An **anti-air gun** (see below): 320 m, and three bursts in four.
 - **Carriers** shoot at drones within 170 m before anything else, and hit every other burst. Two
   carriers with a tank column stop nearly all.
 - **Soldiers** within 60 m of its path shoot at it: a dozen riflemen bring down about one in three.
 - Killing the pilot drops his drone.
 
 The computer sends pilots from 12 minutes on Normal and 8 on Hard, never on Easy, and answers being
-struck with jammers and more carriers. The numbers are in `DART` in `src/sim/front/war.ts`.
+struck with jammers, more carriers and anti-air guns. The numbers are in `DART` in
+`src/sim/front/war.ts`.
+
+## More vehicles
+
+Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
+`art/command/support.py`.
+
+- **Anti-air gun** (220 supplies and 40 fuel, from the motor pool). Ours is after the Skyranger 30, a
+  30 mm gun and flat radars on eight wheels; theirs after the Tunguska, twin guns and a dish on
+  tracks. It is the only thing that shoots down recon drones, and hits attack drones twice as far
+  out as a carrier does. Its rounds are about twice as deadly to people in the open as a carrier's,
+  and do less than half as much to vehicles: tanks and rocket teams are its end. The computer has
+  one or two on Normal from 12 minutes and on Hard from 8, up to three once drones have struck it,
+  none on Easy.
 
 ## Great armies
 

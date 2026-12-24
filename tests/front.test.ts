@@ -302,6 +302,46 @@ describe('the Velna', () => {
     expect(shut.struck).toBe(0);
   });
 
+  it('shoots drones down with an anti-air gun, those that only look too', () => {
+    const hunt = (guard: 'flak' | 'lorry') => {
+      const w = game(field, { seed: 2, computer: [null, null], host: 60 }).war;
+      const pick = (side: number, kind: string, n: number) =>
+        w.live.filter((u) => u.side === side && u.kind === kind).slice(0, n);
+      const pilots = pick(0, 'rocket', 4);
+      const [tank] = pick(1, 'tank', 1);
+      const [gun] = pick(1, 'ifv', 1);
+      for (const u of w.live) if (![...pilots, tank, gun].includes(u)) [u.dead, u.gone] = [1, true];
+      pilots.forEach((u, i) => {
+        u.kind = 'pilot';
+        [u.x, u.z] = [u.slotX, u.slotZ] = [-150 * M + i * 3 * M, 300 * M];
+      });
+      gun.kind = guard;
+      [tank.x, tank.z] = [tank.slotX, tank.slotZ] = [-60 * M, 150 * M];
+      [gun.x, gun.z] = [gun.slotX, gun.slotZ] = [-50 * M, 145 * M];
+      w.eyes.push({
+        side: 0,
+        ...{ x0: -60 * M, z0: 420 * M, x1: -60 * M, z1: 150 * M, x: -60 * M, z: 420 * M },
+        ...{ y: 25 * M, from: w.tick, go: 108, done: false },
+      });
+      let looked = 0;
+      let sent = 0;
+      for (let i = 0; i < 90 * 20; i++) {
+        tank.seen = w.tick;
+        w.step();
+        if (w.eyes.length) looked++;
+        sent += w.events.filter((e) => e.t === 'launch').length;
+        w.events.length = 0;
+      }
+      return { sent, struck: w.struck[1], looked };
+    };
+    const open = hunt('lorry');
+    expect(open.struck).toBeGreaterThan(3);
+    const kept = hunt('flak');
+    expect(kept.sent).toBeGreaterThan(4);
+    expect(kept.struck).toBeLessThan(open.struck / 3);
+    expect(kept.looked).toBeLessThan(open.looked / 3);
+  });
+
   it('trains drone pilots only with a drone post', () => {
     const { w, build } = set();
     const b = build('barracks', ...HOME);

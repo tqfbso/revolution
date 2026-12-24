@@ -177,5 +177,29 @@
       "pilot:go": "Packing up. Moving."
     },
     "starts": [0, 2.16, 6.8, 10.4, 13.28, 16.72, 19.12, 21.76]
+  },
+  "voice-flak": {
+    "starts": [0, 3.2, 6.0, 8.56, 10.72, 13.84, 16.24, 18.8, 20.96],
+    "lines": {
+      "flak:pick:1": "Radar is up.",
+      "flak:pick:2": "Watching the sky.",
+      "flak:go:1": "Moving the gun.",
+      "flak:go:2": "On the road.",
+      "flak:fight": "Guns low. Firing.",
+      "flak:down:1": "Drone down.",
+      "flak:down:2": "Got it. Next one.",
+      "flak:hit": "We are hit!",
+      "flak:lost": "We have lost an anti-air gun."
+    }
+  },
+  "voice-brigade-guns": {
+    "starts": [0, 3.76, 6.48, 9.36, 12.16],
+    "lines": {
+      "hq:up:flak": "Anti-air gun coming out.",
+      "hq:up:howitzer": "Howitzer coming out.",
+      "hq:up:plough": "Mine-clearing tank coming out.",
+      "hq:mines": "Mines! Hold there.",
+      "hq:shelled": "Their howitzers are firing on us."
+    }
   }
 }

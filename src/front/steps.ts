@@ -78,7 +78,7 @@ const danger = (p: Play) =>
 const hunted = (p: Play) =>
   p.war.struck[p.me] > 0 &&
   !up(p, 'jammer', true) &&
-  !p.war.live.some((u) => u.side === p.me && !u.dead && u.kind === 'ifv');
+  !p.war.live.some((u) => u.side === p.me && !u.dead && (u.kind === 'ifv' || u.kind === 'flak'));
 
 export function steps(show: (text: string, card?: Card) => void) {
   const did = new Set<string>();
@@ -107,7 +107,7 @@ export function steps(show: (text: string, card?: Card) => void) {
       if (told < 40 && hunted(p)) {
         told += dt;
         show(
-          'Enemy drones are hunting your vehicles and guns. A jammer drops every drone that comes near it, and carriers shoot them down.',
+          'Enemy drones are hunting your vehicles and guns. A jammer drops every drone that comes near it. Anti-air guns shoot them down from far away.',
           { t: 'build', kind: 'jammer' },
         );
         return;
