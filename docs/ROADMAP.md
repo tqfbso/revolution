@@ -1,22 +1,57 @@
 # Revolution II: roadmap
 
-Status: approved by Fabio, 14 December 2026 (Melbourne), then reset the next day (below). The vision is in
-[VISION.md](VISION.md), the engine call in [ENGINE.md](ENGINE.md). Revolution I's roadmap
-stays on `main` (`docs/ROADMAP.md` there); the earlier Revolution II plans built on the
-RTS are kept under [archive/](archive/). Which Three.js rendering features land in which
-milestone is in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md); the rules for rendering code are in
-[.claude/rules/rendering.md](../.claude/rules/rendering.md).
+The current game is the Velna, at `/v2/front/` ([FRONT.md](FRONT.md), decision 012). Fabio reads the
+same list as a page: https://claude.ai/artifact/Dhq34o8as2uNgYoSvy2Eu4. When an idea is added, built or
+dropped, change both.
 
-## Now (23 December 2026): build a base, take the river
+## Now (24 December 2026)
 
-After his fourth play of Brodna Fabio asked for base building back, with single soldiers and tanks
-under direct control, on the graphics, movement and voices of Brodna. That game is the Velna, at
-`/v2/front/` ([FRONT.md](FRONT.md), decision 012). The order: one full match against the computer
-that is fun, then co-op for two to four on one side, then more maps. Brodna's skirmish below stays
-playable as it is.
+Nothing is being built; the next step is Fabio's match. Finished and not yet judged by him: the new
+UI on version 1's layout, attack drones, the anti-air gun, the howitzer, mines and the mine clearer,
+armies of 500 a side, co-op, and new models for the large base buildings.
 
-For a later version, asked for by Fabio after his first match: better 3D models of the base
-buildings.
+## Next
+
+Proposed by Claude on 24 December 2026, not confirmed by Fabio.
+
+1. **Fabio's full match** with all of the above. What is not fun is fixed first. To watch: the black
+   flash on zoom, sharpness after ten minutes, heat on his Mac.
+2. **Co-op with one family member.** Two real homes have never been connected.
+3. **Varied town buildings.** Asked for by Fabio on 24 December 2026: the town looks like one building
+   repeated, and realism needs diversity. New shapes, heights, materials and ages, shops, workplaces
+   and landmarks. Before the second map, so that both get them.
+4. **A second map** with another landscape, its own building types and another kind of fight. Waits until
+   a match on the Velna is fun.
+5. **A campaign** of linked battles. Parked by Fabio on 23 December 2026 in favour of single matches.
+
+## Later (no order, no promise)
+
+- **The world:** street and garden details (Fabio, 14 December); time of day and light weather, never
+  heavy rain; better models for the small base posts (forward post, mortar pit, drone post, jammer,
+  gun pit, bunker).
+- **Units:** supply and rescue robot, heavy bomber drone, cable-guided drones that no jammer stops (all
+  three offered to Fabio and not picked); air strikes on call and perhaps helicopters, with a new model;
+  smoother movement of soldiers and tanks.
+- **Command:** commanders as in version 1 (Fabio, 23 December: leave out for now); playable sides
+  (Russia, China, NATO, Rebels).
+- **Playing together:** units of one's own in co-op, a tougher enemy for more players (both Claude's
+  ideas); player against player.
+- **Sound and saving:** radio that rarely repeats (Fabio, 23 December; costs ElevenLabs credits, so a
+  price first); save and continue.
+
+## Decided against
+
+Commanding squads or companies instead of single units; a pause during a battle; low unit limits;
+units tinted in team colours when zoomed out; room-by-room building fights; heavy rain.
+
+# Earlier directions
+
+Everything below is the record of games that came before the Velna. It is not a plan: nothing in it
+is to be built unless it is also listed above. The first plan was approved by Fabio on 14 December
+2026 and reset the next day. The vision is in [VISION.md](VISION.md), the engine call in
+[ENGINE.md](ENGINE.md), Three.js features in [THREEJS-AMBITIONS.md](THREEJS-AMBITIONS.md), the rules for
+rendering code in [.claude/rules/rendering.md](../.claude/rules/rendering.md), and still older plans
+under [archive/](archive/). Revolution I's roadmap is on `main`.
 
 ## Before (22 December 2026): companies on a real town
 
