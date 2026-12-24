@@ -32,6 +32,10 @@ const FLAGS = [
 const CLOTH = Array.from({ length: 8 }, (_, i) =>
   [0, 1, 2, 2, 1, 3].map((k) => 4 + i * 2 + k),
 ).flat();
+/** Milliseconds between two pictures that are too many, and how long that may go on. A computer that
+ *  slow needs its strength to load the battlefield: the miniature then stands still. It tries again
+ *  after REST, and waits twice as long each time that fails. */
+const [SLOW, PATIENCE, REST] = [120, 1500, 6000];
 /** the most pixels worth drawing */
 const MOST = 8e6;
 
@@ -137,6 +141,8 @@ let stage: Stage = { w: 1, h: 1, ratio: 1, box: [0, 0, 1, 1] };
 let lean = 0;
 let want = 0;
 let dive = -1;
+/** draws one more picture, once it stands still */
+let again = () => {};
 
 const program = (v: string, f: string) => {
   const p = gl.createProgram();
@@ -221,9 +227,13 @@ async function begin(m: Extract<Say, { k: 'begin' }>) {
   }
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  const t0 = performance.now();
-  let last = t0;
+  let last = performance.now();
+  /** seconds it has been turning */
+  let clock = 0;
   let told = false;
+  let held = m.still;
+  /** pictures in a row that came late, and since when */
+  let [late, since, rest] = [0, 0, REST];
   const share = (p: ReturnType<typeof program>, turn: number, eye: V) => {
     gl.useProgram(p.p);
     gl.uniform1f(p.u('turn'), turn);
@@ -233,12 +243,26 @@ async function begin(m: Extract<Say, { k: 'begin' }>) {
   };
   const frame = (t: number) => {
     const dt = Math.min(0.1, (t - last) / 1000);
+    if (t - last < SLOW) late = 0;
+    else if (!late++) since = t;
+    // One long gap is only a page that was out of sight.
+    if (late > 2 && t - since > PATIENCE && !held) {
+      held = true;
+      setTimeout(() => {
+        held = false;
+        late = 0;
+        last = performance.now();
+        requestAnimationFrame(frame);
+      }, rest);
+      rest *= 2;
+    }
+    clock += dt;
     last = t;
     lean += (want - lean) * (1 - Math.exp(-dt * 2.5));
     if (dive >= 0) dive = Math.min(1, dive + dt / DIVE);
     const k = dive > 0 ? dive * dive * (3 - 2 * dive) * 0.8 : 0;
     const eye = EYE.map((v, i) => v + (MID[i] - v) * k) as V;
-    const turn = m.still ? 0 : SWAY * Math.sin(((t - t0) / 1000 / TURN) * 2 * Math.PI) + lean;
+    const turn = m.still ? 0 : SWAY * Math.sin((clock / TURN) * 2 * Math.PI) + lean;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -255,7 +279,7 @@ async function begin(m: Extract<Say, { k: 'begin' }>) {
     gl.drawElements(gl.TRIANGLES, tri.length, gl.UNSIGNED_INT, 0);
     if (flag) {
       share(flag, turn, eye);
-      gl.uniform1f(flag.u('now'), m.still ? 1 : (t - t0) / 1000);
+      gl.uniform1f(flag.u('now'), m.still ? 1 : clock);
       // In points of a picture as wide as on a large screen.
       const s = stage.box[2] / 2048;
       gl.uniform2f(flag.u('px'), (2 * s) / stage.w, (2 * s) / stage.h);
@@ -265,8 +289,9 @@ async function begin(m: Extract<Say, { k: 'begin' }>) {
     }
     if (!told) postMessage('drawn');
     told = true;
-    if (!m.still || dive >= 0) requestAnimationFrame(frame);
+    if (!held) requestAnimationFrame(frame);
   };
+  again = () => held && requestAnimationFrame(frame);
   requestAnimationFrame(frame);
 }
 
@@ -276,6 +301,7 @@ onmessage = (e: MessageEvent<Say>) => {
   else if (m.k === 'size') {
     ({ stage } = m);
     if (gl) size();
+    again();
   } else if (m.k === 'lean') want = m.x * LEAN;
   else dive = 0;
 };

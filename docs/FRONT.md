@@ -178,6 +178,7 @@ battle and not a larger interface. Code: `src/front/hud.ts`, `glyphs.ts`, `mini.
   with the height of every point, put back in relief by a small WebGL thread of its own, so it turns a
   little and follows the pointer while the page loads. Starting flies into it and comes out over the
   base. It turns at most 7 degrees: the picture has no backs. Made by `tools/front/model`.
+  Where pictures come slowly it stands still, so that the battlefield gets the computer to itself.
 - Card pictures are cut out of the running game by `tools/front/icons.mjs`, which photographs the same
   ground with the model and without it. Run it when a model changes, and look at the result.
 
