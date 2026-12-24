@@ -1,0 +1,57 @@
+--- a/src/command/light.ts
++++ b/src/command/light.ts
+@@ -22,6 +22,8 @@
+   smoothstep,
+   time,
+   uniform,
++  getViewPosition,
++  select,
+   varying,
+   vec2,
+   vec3,
+@@ -201,17 +203,29 @@
+   const veil = uniform(0);
+   const scenePass = pass(scene, camera, { samples: o.samples });
+   const pipeline = new THREE.RenderPipeline(renderer);
++  const DQ = new URLSearchParams(location.search).get('dio')!.split(',').map(Number);
++  scene.fogNode = null as never; dome.visible = false;
++  (window as any).S = scene;
++  const pInv = uniform(new THREE.Matrix4()); const wM = uniform(new THREE.Matrix4());
++  (window as any).upd = () => { pInv.value.copy(camera.projectionMatrixInverse); wM.value.copy(camera.matrixWorld); };
+   pipeline.outputColorTransform = false;
+   pipeline.outputNode = Fn(() => {
++    const dep = scenePass.getTextureNode('depth').r;
++    const vp = getViewPosition(screenUV, dep, pInv as never);
++    const wp = (wM as any).mul(vec4(vp, 1)).xyz;
++    const inside = wp.x.sub(DQ[0]).abs().lessThan(DQ[2]).and(wp.z.sub(DQ[1]).abs().lessThan(DQ[2]));
+     const c = renderOutput(vec4(scenePass.getTextureNode().rgb, 1)).rgb.toVar();
+     const l = luminance(c);
+     // A cold morning on slow film: colour held back, shade a little blue, light a little warm.
+     c.assign(mix(vec3(l), c, 0.86));
+     c.mulAssign(mix(vec3(0.93, 0.99, 1.09), vec3(1.02, 1.0, 0.965), smoothstep(0.12, 0.75, l)));
+     c.assign(mix(c, smoothstep(0.02, 0.97, c), 0.42));
+-    const r = screenUV.sub(0.5).length().mul(1.3);
+-    c.mulAssign(float(1).sub(r.pow(3).mul(0.16)));
+-    return vec4(mix(c, vec3(0.87, 0.865, 0.83), veil), 1);
++        c.assign(mix(c, vec3(0.47, 0.56, 0.6), float(1).sub(smoothstep(-0.76, -0.66, wp.y)).mul(0.72)));
++    if (new URLSearchParams(location.search).has('ht')) {
++      const t = clamp(wp.y.add(4).div(64), 0, 0.9999).mul(255);
++      return vec4(select(inside, vec3(t.floor().div(255), t.fract(), 1), vec3(0, 0, 0)), 1);
++    }
++    return vec4(select(inside, c, vec3(1, 0, 1)), 1);
+   })();
+ 
+   // The shadows are drawn on every other frame: a man walks two centimetres between them.
+@@ -235,10 +249,10 @@
+       camera.getWorldDirection(fwd);
+       const high = Math.max(camera.position.y, 2);
+       const reach = fwd.y < -0.04 ? high / -fwd.y : 500;
+-      sun.shadow.camera.far = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1100);
++      sun.shadow.camera.far = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1600);
+       dome.position.copy(camera.position);
+       if (self.shadowsEvery && turn++ % self.shadowsEvery === 0) sun.shadow.needsUpdate = true;
+-      pipeline.render();
++      (window as any).upd(); pipeline.render();
+       if (!queue) return;
+       unfinished++;
+       sent = performance.now();
