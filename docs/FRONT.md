@@ -157,22 +157,27 @@ Whoever has no command post left has lost.
 
 ## What is on the screen
 
-Laid out as in the first Revolution, so somebody who knows that game finds everything where it was;
-commanders are left out for now. Code: `src/front/hud.ts`, `glyphs.ts` and `style.css`.
+Direction "The model", which Fabio picked on 24 December 2026 over two others: minimal, light, and small.
+Everything has one fixed size in points whatever the screen (14 px text), so a larger screen shows more
+battle and not a larger interface. Code: `src/front/hud.ts`, `glyphs.ts`, `mini.ts` and `style.css`.
 
-- **Top left**: supplies and fuel with what comes in per minute, the army, the lorries at work out of
-  those the places have work for, and a button that buys one. Below it one flag per place (a jerrycan
-  where there is fuel), which fills up while the place changes hands. A click looks there.
-- **Top right**: the clock, idle engineers, all keys (?), the menu, and the friends in co-op.
-- **Bottom left** the radio (Space goes to its latest report), **bottom right** the small map.
-- **Bottom middle**, from the top: groups 1 to 9, what is selected, and the cards.
-- The cards fold away when nobody needs them, and only their tabs stay. They open under the pointer,
-  with Tab, for a tip about a card, and when engineers or a building that trains is selected. The tabs
-  are at the very bottom so that they do not move when the cards open.
-- Groups are saved with Alt and a number, with a click on an empty one, or with a right-click. Ctrl and
+- **Top middle**: supplies and fuel with what comes in per minute, the army, idle engineers when there
+  are any, the clock and the menu (sound, tips, controls, new battle). The tip of the moment is below it,
+  with the card it is about. **Top right** the friends in co-op.
+- **Bottom left** the radio (Space goes to its latest report), **bottom right** the round map; the
+  pointer on a place there says who holds it and what it yields.
+- **At a building that is selected**: its name, what it is making, a cross that cancels the last one, a
+  bin that asks once more, and round it what it can train or fire. The fan follows the building and
+  stays inside the window. Seven choices fit; more need another form.
+- **Bottom middle**: who is selected, with stop and save as a group; above it the groups that exist.
+  With nobody selected, "Build" and "Train" open all cards, as does Tab. Engineers open the buildings.
+  The cards go away while a spot is being picked.
+- Groups are saved with Alt and a number, with the plus, or with a right-click on an old one. Ctrl and
   Command with a number belong to the browser, or to the Mac.
-- Everything is sized in `rem`, which grows with the window: the same layout on a laptop of 1280
-  points and on a 5K screen.
+- **First and last sheet** (`src/front/model/`): a block of the town as a miniature. It is one picture
+  with the height of every point, put back in relief by a small WebGL thread of its own, so it turns a
+  little and follows the pointer while the page loads. Starting flies into it and comes out over the
+  base. It turns at most 7 degrees: the picture has no backs. Made by `tools/front/model`.
 - Card pictures are cut out of the running game by `tools/front/icons.mjs`, which photographs the same
   ground with the model and without it. Run it when a model changes, and look at the result.
 

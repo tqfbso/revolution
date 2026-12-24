@@ -20,6 +20,6 @@ Its radio voices and some of its sounds were generated with ElevenLabs
 
 ## Lettering
 
-The interface of The Velna is set in Archivo, by the Archivo project authors
-(https://github.com/Omnibus-Type/Archivo), under the SIL Open Font Licence
-(`src/front/archivo-LICENSE.txt`).
+The interface of The Velna is set in Figtree, by the Figtree project authors
+(https://github.com/erikdkennedy/figtree), under the SIL Open Font Licence
+(`src/front/figtree-LICENSE.txt`).

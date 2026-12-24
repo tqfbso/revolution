@@ -1,11 +1,12 @@
-// Everything on the glass, laid out as in the first Revolution: stores and places top left, the clock
-// and the menu top right, the radio bottom left, the small map bottom right, and between them the
-// groups, what is selected and the cards.
+// Everything on the glass. Small pale capsules of one fixed size whatever the screen: the stores, the
+// clock and the menu at the top, the round map bottom right, who is selected at the bottom, and what
+// a building can do in a fan round the building itself. Nothing else shows until it is of use.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
 import { type Building, FIRE, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
 import { gives, GLYPH } from './glyphs';
-import { M, TICK, type Play } from './play';
+import { model } from './model/model';
+import { TICK, type Play } from './play';
 import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
 
 export type FireKind = keyof typeof FIRES;
@@ -77,10 +78,10 @@ const put = (e: Element, text: string) => {
 };
 const wide = (e: HTMLElement, share: number) => {
   const w = `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`;
-  if (e.style.width !== w) e.style.width = w;
+  if (e.style.width === w) return;
+  e.style.width = w;
+  e.classList.toggle('low', share < 0.5);
 };
-/** how many a building can have waiting */
-const SLOTS = 8;
 const MAC = /Mac/.test(navigator.platform);
 const ALT = MAC ? 'Option' : 'Alt';
 const HELP: [string, string][] = [
@@ -95,84 +96,68 @@ const HELP: [string, string][] = [
   ['T', 'Select everyone who fights'],
   ['B', 'Go to idle engineers'],
   ['Space', 'Go to the latest report'],
-  ['Tab', 'Open the cards, or switch between units and buildings'],
-  ['Shift-click a card', 'Train five at once, or place several'],
-  ['Right-click a card', 'Cancel one'],
+  ['Click a building', 'See what it can train or fire'],
+  ['Tab', 'Open all units, then all buildings'],
+  ['Shift-click', 'Train five at once, or place several'],
+  ['Right-click', 'Cancel the last one'],
   ['R', 'Rotate a building before you place it'],
+  [`${ALT}-click`, 'With friends: point out a spot'],
   ['N', 'Sound on or off'],
   ['Esc', 'Cancel or deselect'],
 ];
-const whose = (side: number, me: number) => (side < 0 ? '' : side === me ? 'ours' : 'theirs');
+/** Where the choices of a building stand round it: on a flat arc below, a twelfth of a turn apart. */
+const arc = (i: number, n: number) => {
+  const a = ((i - (n - 1) / 2) * Math.PI) / 6;
+  return { x: 226 * Math.sin(a), y: 192 * Math.cos(a) };
+};
 
 export function hud(icon: (kind: string) => string | null) {
-  // ---------------------------------------------------------------- top left: stores and places
-  const left = div('left', '');
-  const top = div('top', 'panel bar');
-  const cell = (id: string, sign: string, under: string) =>
-    `<div data-c="${id}">${sign}<p><b></b><span>${under}</span></p></div>`;
-  top.innerHTML =
-    cell('supplies', `<span class="sup">${GLYPH.supplies}</span>`, 'Supplies <em></em>') +
-    cell('fuel', `<span class="fuel">${GLYPH.fuel}</span>`, 'Fuel <em></em>') +
-    cell('army', GLYPH.army, 'Army') +
-    cell('lorry', GLYPH.lorry, 'Lorries') +
-    `<button class="buy">Buy <span class="sup">${GLYPH.supplies}${UNITS.lorry.supplies}</span></button>`;
-  const at = (id: string) => top.querySelector<HTMLElement>(`[data-c=${id}]`)!;
-  const cells = {
-    supplies: at('supplies'),
-    fuel: at('fuel'),
-    army: at('army'),
-    lorry: at('lorry'),
-  };
-  const buy = top.querySelector<HTMLButtonElement>('.buy')!;
-  const spots = div('places', 'panel');
-  spots.innerHTML = `<span>Places <b></b></span><div>${PLACES.map(
-    (o, i) => `<button data-i="${i}">${o.fuel ? GLYPH.fuel : ''}</button>`,
-  ).join('')}</div><span class="now"></span>`;
-  const pips = [...spots.querySelectorAll('button')];
-  left.append(top, spots);
-
-  // ---------------------------------------------------------------- top right: clock and menu
-  const right = div('right', '');
-  const act = div('act', 'panel bar');
-  act.innerHTML = `<b></b><span></span><button class="idle"><i></i> <kbd>B</kbd></button><button class="help" aria-label="Controls">?</button><button class="menu" aria-label="Menu">${GLYPH.menu}</button>`;
-  const [time, hard] = [act.querySelector('b')!, act.querySelector('span')!];
-  const idle = act.querySelector<HTMLButtonElement>('.idle')!;
-  right.append(act);
+  // ---------------------------------------------------------------- the top: stores, clock, menu
+  const bar = div('bar', 'cap');
+  const cell = (id: string, sign: string) =>
+    `<div data-c="${id}">${sign}<b></b><span></span></div>`;
+  bar.innerHTML = `${cell('supplies', GLYPH.supplies)}${cell('fuel', GLYPH.fuel)}${cell('army', GLYPH.army)}<button class="idle"></button><time></time><button class="menu" aria-label="Menu">${GLYPH.menu}</button>`;
+  const at = (id: string) => bar.querySelector<HTMLElement>(`[data-c=${id}]`)!;
+  const cells = { supplies: at('supplies'), fuel: at('fuel'), army: at('army') };
+  const time = bar.querySelector('time')!;
+  const idle = bar.querySelector<HTMLButtonElement>('.idle')!;
+  idle.innerHTML = `<img src="${icon('engineer') ?? ''}" alt=""><b></b> idle`;
   const help = div('help');
   help.innerHTML = `<h2>Controls</h2><table>${HELP.map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join('')}</table>`;
   const menu = div('menu');
   menu.innerHTML =
-    '<button data-m="sound">Sound: on <kbd>N</kbd></button><button data-m="tips">Tips: on</button><button data-m="new">New battle</button>';
+    '<button data-m="sound">Sound: on</button><button data-m="tips">Tips: on</button><button data-m="help">Controls</button><button data-m="new">New battle</button>';
   help.hidden = menu.hidden = true;
 
-  // ---------------------------------------------------------------- bottom: groups, selection, cards
-  const bottom = div('bottom', '');
+  // ---------------------------------------------------------------- the bottom: cards, groups, who
+  const foot = div('foot', '');
+  const cards = div('cards');
+  cards.innerHTML = '<div class="row"></div><div class="row"></div>';
+  const rows = [...cards.querySelectorAll<HTMLElement>('.row')];
   const groups = div('groups', '');
   groups.innerHTML = Array.from(
     { length: 9 },
     (_, i) =>
-      `<button class="panel" data-n="${i + 1}"><b>${i + 1}</b><i></i><span></span><s></s></button>`,
+      `<button class="cap" data-n="${i + 1}" hidden><b>${i + 1}</b><i></i><span></span><s></s></button>`,
   ).join('');
-  const pick = div('pick');
-  pick.hidden = true;
-  const dock = div('dock', 'panel bar');
-  dock.innerHTML =
-    '<div class="fold"><div class="row"></div><div class="row"></div></div><div class="tabs"><button data-t="0">Units</button><button data-t="1">Buildings</button><kbd>Tab</kbd><p></p></div>';
-  const rows = [...dock.querySelectorAll<HTMLElement>('.row')];
-  const tabs = [...dock.querySelectorAll<HTMLElement>('[data-t]')];
-  const work = dock.querySelector('.tabs p')!;
-  bottom.append(groups, pick, dock);
+  const pick = div('pick', 'cap');
+  const ways = div('ways', 'cap');
+  ways.innerHTML = '<button data-t="1">Build</button><button data-t="0">Train</button>';
+  pick.hidden = cards.hidden = true;
+  foot.append(cards, groups, pick, ways);
 
+  /** the building that is selected: its name, and round it what it can do */
+  const fan = div('fan', '');
+  fan.hidden = true;
   const tip = div('tip');
   const hint = div('hint');
   hint.style.display = 'none';
   const net = div('net', '');
-  const say = div('say');
+  const say = div('say', '');
   const box = div('box', '');
-  for (const e of [left, right, help, menu, bottom, tip, hint, net, say, box])
-    document.body.append(e);
+  for (const e of [fan, bar, help, menu, foot, hint, net, tip, say, box]) document.body.append(e);
   // A button that keeps the focus would take the next Space or Tab for itself.
-  for (const e of [left, right, menu, bottom, hint])
+  for (const e of [bar, menu, foot, fan, hint])
     e.addEventListener('mousedown', (o) => o.preventDefault());
 
   const self = {
@@ -182,14 +167,14 @@ export function hud(icon: (kind: string) => string | null) {
       const { off, short } = why(c);
       return off ? 'off' : short ? 'poor' : '';
     },
-    /** Says why not, on the card itself and on what there is too little of. */
+    /** Says why not, by the card if it is there, and on what there is too little of. */
     refuse(c: Card) {
-      const o = list.find((q) => same(q.card, c));
-      if (!o || !play) return;
-      look(o.card.t === 'build' ? 1 : 0);
-      open(5);
-      over(c, o.el);
-      shake(o.el);
+      if (!play) return;
+      const o = [...list].find((q) => same(q.card, c) && q.el.offsetParent);
+      over(c, o?.el ?? bar);
+      shake(o?.el ?? bar);
+      clearTimeout(hush);
+      if (!o) hush = window.setTimeout(away, 3500);
       const st = play.war.store[play.me];
       const cost = priceOf(c);
       if (why(c).off) return;
@@ -218,26 +203,50 @@ export function hud(icon: (kind: string) => string | null) {
     /** The battle starts: what was hidden behind the first sheet comes up. */
     begin() {
       document.body.classList.remove('before');
-      open(20);
+    },
+    leave,
+    /** the miniature on the sheet that is up */
+    sheet: null as ReturnType<typeof model> | null,
+    /** Where the selected building is on the screen now, or null when it is out of sight. */
+    fanAt(p: { x: number; y: number } | null) {
+      const n = fan.childElementCount - 1;
+      const [w, h] = n ? [272, 236] : [110, 24];
+      const off = !p || p.x < -80 || p.y < -80 || p.x > innerWidth + 80 || p.y > innerHeight + 80;
+      if (fan.classList.contains('off') !== off) fan.classList.toggle('off', off);
+      if (!p || off) return;
+      const x = Math.max(w, Math.min(innerWidth - w, p.x));
+      const y = Math.max(96, Math.min(innerHeight - h - 24, p.y));
+      fan.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    },
+    /** What the pointer is on on the small map: a place, by its number. */
+    spot(i: number, x = 0, y = 0) {
+      if (i < 0) return spotted >= 0 && ((spotted = -1), away());
+      if (i === spotted) return;
+      spotted = i;
+      told = () => tell(placeOf(i), new DOMRect(x, y, 0, 0), 'left');
+      told();
     },
     muted(off: boolean) {
       menu.querySelector('[data-m=sound]')!.firstChild!.textContent =
-        `Sound: ${off ? 'off' : 'on'} `;
+        `Sound: ${off ? 'off' : 'on'}`;
     },
     hint(text: string, next: Card | null = null) {
       hint.style.display = text ? '' : 'none';
       if (said !== text) {
         said = text;
-        hint.textContent = text;
-        if (text) {
-          const b = document.createElement('button');
-          b.textContent = 'Hide tips';
-          b.onclick = () => tips(false);
-          hint.append(b);
-        }
-        if (next) look(next.t === 'build' ? 1 : 0);
+        for (const o of list) if (o.el.parentElement === hint) list.delete(o);
+        hint.replaceChildren();
+        if (next) card(next, hint, 'round');
+        const t = document.createElement('p');
+        t.textContent = text;
+        const b = document.createElement('button');
+        b.className = 'x';
+        b.innerHTML = GLYPH.close;
+        b.ariaLabel = 'Hide tips';
+        b.onclick = () => tips(false);
+        hint.append(t, b);
+        away();
       }
-      ahead = next;
     },
     /** A few words by the pointer. */
     say(text: string, x = 0, y = 0, no = false) {
@@ -257,48 +266,25 @@ export function hud(icon: (kind: string) => string | null) {
       { duration: 260 },
     );
   let said = '';
-  /** the card the tip at the top is about */
-  let ahead: Card | null = null;
   let play: Play | null = null;
+  let hush = 0;
+  let spotted = -1;
 
-  // ---------------------------------------------------------------- the cards fold away
-  let tab = 0;
-  let stay = 0;
-  let inside = false;
-  let held = false;
+  // ---------------------------------------------------------------- the cards come and go
+  /** which cards are open: none, 0 units and fire, 1 buildings */
+  let tab = -1;
   const look = (t: number) => {
     tab = t;
-    tabs.forEach((e, i) => e.classList.toggle('on', i === t));
-    rows.forEach((e, i) => e.classList.toggle('on', i === t));
+    if (cards.hidden !== t < 0) away();
+    cards.hidden = t < 0;
+    rows.forEach((e, i) => (e.hidden = i !== t));
+    ways
+      .querySelectorAll<HTMLElement>('button')
+      .forEach((b) => b.classList.toggle('on', Number(b.dataset.t) === t));
   };
-  const fold = () =>
-    dock.classList.toggle('open', inside || held || !!ahead || performance.now() < stay);
-  const open = (seconds: number) => {
-    stay = Math.max(stay, performance.now() + seconds * 1000);
-    fold();
-  };
-  look(0);
-  let meant = 0;
-  dock.addEventListener('pointerenter', () => {
-    // Not for a pointer that only passes.
-    meant = window.setTimeout(() => {
-      inside = true;
-      fold();
-    }, 90);
-  });
-  // The groups and the selection sit on the cards: nothing moves while the pointer is on them.
-  bottom.addEventListener('pointerenter', () => {
-    if (dock.classList.contains('open')) inside = true;
-  });
-  dock.addEventListener('pointerleave', () => clearTimeout(meant));
-  bottom.addEventListener('pointerleave', () => {
-    if (inside) stay = Math.max(stay, performance.now() + 3000);
-    inside = false;
-  });
-  dock.querySelector('.tabs')!.addEventListener('click', (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t;
-    if (t) look(Number(t));
-    open(3);
+  ways.addEventListener('click', (e) => {
+    const t = Number((e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t ?? -1);
+    look(t === tab ? -1 : t);
   });
 
   // ---------------------------------------------------------------- help and menu
@@ -314,13 +300,13 @@ export function hud(icon: (kind: string) => string | null) {
     menu.querySelector('[data-m=tips]')!.textContent = `Tips: ${on ? 'on' : 'off'}`;
     self.onTips(on);
   };
-  act.querySelector<HTMLElement>('.help')!.onclick = () => pop(help);
-  act.querySelector<HTMLElement>('.menu')!.onclick = () => pop(menu);
+  bar.querySelector<HTMLElement>('.menu')!.onclick = () => pop(help.hidden ? menu : null);
   idle.onclick = () => self.onIdle();
   menu.addEventListener('click', (e) => {
     const what = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
     if (what?.dataset.m === 'sound') self.muted(self.onSound());
     if (what?.dataset.m === 'tips') tips(!telling);
+    if (what?.dataset.m === 'help') return pop(help);
     if (what?.dataset.m === 'new') {
       if (sure) return location.reload();
       sure = true;
@@ -329,18 +315,18 @@ export function hud(icon: (kind: string) => string | null) {
   });
   addEventListener('pointerdown', (e) => {
     if (help.hidden && menu.hidden) return;
-    if (![help, menu, act].some((o) => o.contains(e.target as Node))) pop(null);
+    if (![help, menu, bar].some((o) => o.contains(e.target as Node))) pop(null);
   });
   addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && (!help.hidden || !menu.hidden)) {
       e.stopImmediatePropagation();
       return pop(null);
     }
-    if (e.code !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (document.getElementById('sheet')) return;
+    if (e.code === 'Escape' && !self.armed) return look(-1);
+    if (e.code !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
-    if (dock.classList.contains('open')) look(1 - tab);
-    open(6);
+    look(tab === 1 ? -1 : tab + 1);
   });
 
   // ---------------------------------------------------------------- the cards
@@ -348,48 +334,53 @@ export function hud(icon: (kind: string) => string | null) {
     card: Card;
     el: HTMLButtonElement;
     price: HTMLElement[];
-    need: HTMLElement;
     q: HTMLElement;
-    wait: HTMLElement;
-    bar: HTMLElement;
   }
-  const list: Shown[] = [];
-  const row = (all: Card[], into: HTMLElement) => {
-    for (const card of all) {
-      const el = document.createElement('button');
-      const src = icon(card.t === 'fire' ? `fire_${card.kind}` : card.kind);
-      el.innerHTML = `${src ? `<img src="${src}" alt="" draggable="false">` : ''}<kbd>${keyOf(card)}</kbd><span class="n">${nameOf(card)[0]}</span><span class="c">${gives(priceOf(card), '')}</span><span class="need" hidden></span><span class="q" hidden></span><span class="in" hidden></span><s></s>`;
-      const of = (c: string) => el.querySelector<HTMLElement>(c)!;
-      el.addEventListener('click', (e) => self.onCard(card, false, e.shiftKey));
-      el.addEventListener('contextmenu', () => self.onCard(card, true));
-      el.addEventListener('pointerenter', () => over(card, el));
-      el.addEventListener('pointerleave', away);
-      into.append(el);
-      const price = [...el.querySelectorAll<HTMLElement>('.c span')];
-      list.push({ card, el, price, need: of('.need'), q: of('.q'), wait: of('.in'), bar: of('s') });
-    }
+  const list = new Set<Shown>();
+  /** `round`: one of the choices round a building, or beside a tip */
+  const card = (c: Card, into: HTMLElement, look: 'card' | 'round') => {
+    const el = document.createElement('button');
+    const src = icon(c.t === 'fire' ? `fire_${c.kind}` : c.kind);
+    el.innerHTML = `${src ? `<img src="${src}" alt="" draggable="false">` : ''}<span class="n">${nameOf(c)[0]}</span><span class="c">${gives(priceOf(c), '')}</span><span class="q" hidden></span>`;
+    el.dataset.look = `${look}${c.t === 'fire' ? ' shot' : c.t === 'train' && UNITS[c.kind].foot ? ' man' : ''}`;
+    el.className = el.dataset.look;
+    el.addEventListener('click', (e) => self.onCard(c, false, e.shiftKey));
+    el.addEventListener('contextmenu', () => self.onCard(c, true));
+    // The name shows at once; the rest only to somebody who stays.
+    let meant = 0;
+    el.addEventListener('pointerenter', () => {
+      meant = window.setTimeout(() => over(c, el), self.blocked(c) ? 60 : 420);
+    });
+    el.addEventListener('pointerleave', () => {
+      clearTimeout(meant);
+      away();
+    });
+    into.append(el);
+    const price = [...el.querySelectorAll<HTMLElement>('.c span')];
+    list.add({ card: c, el, price, q: el.querySelector<HTMLElement>('.q')! });
+    return el;
   };
-  const gap = (into: HTMLElement) => into.append(div('', 'gap'));
   const priceOf = (c: Card): { supplies: number; fuel: number } =>
     c.t === 'build' ? BUILDINGS[c.kind] : c.t === 'train' ? UNITS[c.kind] : FIRE[c.kind];
   const nameOf = (c: Card): readonly [string, string] =>
     c.t === 'build' ? BUILDING[c.kind] : c.t === 'train' ? UNIT[c.kind] : FIRES[c.kind];
   const train = (kind: UnitKind): Card => ({ t: 'train', kind });
   const raise = (kind: BuildingKind): Card => ({ t: 'build', kind });
-  const men = RAISE.filter((k) => UNITS[k].foot);
-  row(men.map(train), rows[0]);
-  gap(rows[0]);
-  row(RAISE.filter((k) => !men.includes(k)).map(train), rows[0]);
-  gap(rows[0]);
-  row(
-    SHOOT.map((kind) => ({ t: 'fire', kind })),
+  /** Units and fire on one sheet, buildings on the other: seven to a line on a small screen. */
+  const fill = (into: HTMLElement, ...lines: Card[][]) => {
+    for (const l of lines) for (const c of l) card(c, into, 'card');
+  };
+  fill(
     rows[0],
+    RAISE.map(train),
+    SHOOT.map((kind) => ({ t: 'fire', kind })),
   );
   // The base first, then what is put up to hold ground.
-  const base = BUILD.filter((k) => !HOLD.includes(k));
-  row(base.map(raise), rows[1]);
-  gap(rows[1]);
-  row(BUILD.filter((k) => HOLD.includes(k)).map(raise), rows[1]);
+  fill(
+    rows[1],
+    BUILD.filter((k) => !HOLD.includes(k)).map(raise),
+    BUILD.filter((k) => HOLD.includes(k)).map(raise),
+  );
 
   /** What there is too little of, how many seconds until there is enough, and how much is there. */
   const lacking = (c: Card): { short: string; wait: number; have: number } => {
@@ -475,17 +466,35 @@ export function hud(icon: (kind: string) => string | null) {
   function away() {
     told = null;
     tip.style.display = 'none';
+    fan.classList.remove('told');
   }
-  /** Puts the words beside what they are about: under what is at the top, over what is at the bottom. */
-  const tell = (html: string, el: HTMLElement) => {
-    tip.innerHTML = html;
+  /** Puts the words beside what they are about: under what is at the top, over what is at the bottom,
+   * and beside the fan, so that none of its choices is covered. */
+  const tell = (html: string, of: HTMLElement | DOMRect, side = '') => {
+    if (tip.innerHTML !== html) tip.innerHTML = html;
     tip.style.display = 'block';
-    const r = el.getBoundingClientRect();
-    const up = r.top > innerHeight / 2;
-    const y = (el.closest('#dock, #groups, #pick') ?? el).getBoundingClientRect().top;
-    const x = Math.min(r.left, innerWidth - tip.offsetWidth - 12);
-    tip.style.left = `${x}px`;
-    tip.style.top = `${up ? y - tip.offsetHeight - 8 : r.bottom + 10}px`;
+    const r = of instanceof DOMRect ? of : of.getBoundingClientRect();
+    const [w, h] = [tip.offsetWidth, tip.offsetHeight];
+    let x = r.left + r.width / 2 - w / 2;
+    let y = r.bottom + 12;
+    if (!(of instanceof DOMRect) && fan.contains(of)) {
+      const f = fan.getBoundingClientRect();
+      const left = r.left + r.width / 2 < f.left ? f.left - 256 - w : f.left + 256;
+      x = left < 12 ? f.left + 256 : left + w > innerWidth - 12 ? f.left - 256 - w : left;
+      y = f.top + 60;
+      fan.classList.add('told');
+    } else if (side === 'left') {
+      x = r.left - w - 12;
+      y = r.top - h / 2;
+    } else if (r.top > innerHeight / 2) {
+      const up =
+        of instanceof DOMRect
+          ? r
+          : (of.closest('#cards, #groups, #pick') ?? of).getBoundingClientRect();
+      y = up.top - h - 12;
+    }
+    tip.style.left = `${Math.round(Math.max(12, Math.min(innerWidth - w - 12, x)))}px`;
+    tip.style.top = `${Math.round(Math.max(12, Math.min(innerHeight - h - 12, y)))}px`;
   };
   const hover = (el: HTMLElement, what: () => string) => {
     el.addEventListener('pointerenter', () => {
@@ -502,10 +511,10 @@ export function hud(icon: (kind: string) => string | null) {
       const more = house
         ? '<p>In a highlighted house: half the price, half the time.</p>'
         : card.t === 'train' && card.kind !== 'lorry'
-          ? '<p>Hold Shift to train five at once. Right-click to cancel one.</p>'
+          ? '<p>Shift-click trains five. Right-click cancels one.</p>'
           : '';
       tell(
-        `<b>${name}</b><p>${what}</p>${more}${off || short ? `<p class="why">${off || short}</p>` : ''}`,
+        `<b>${name}${keyOf(card) ? ` <kbd>${keyOf(card)}</kbd>` : ''}</b><p>${what}</p>${more}${off || short ? `<p class="why">${off || short}</p>` : ''}`,
         el,
       );
     };
@@ -517,6 +526,8 @@ export function hud(icon: (kind: string) => string | null) {
     if (!play) return '';
     const { war: w, me } = play;
     const line = [['Command post', gives(TRICKLE)]];
+    const mine = w.holds.filter((h) => h.side === me);
+    const lorries = `${mine.reduce((n, h) => n + h.want, 0)} of ${mine.length * SERVE}`;
     PLACES.forEach((o, i) => {
       if (w.holds[i].side !== me) return;
       const n = PLACE[o.key].replace(/^the /, '');
@@ -531,7 +542,7 @@ export function hud(icon: (kind: string) => string | null) {
       .map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       .join(
         '',
-      )}</table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${FUEL}</p>`;
+      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${FUEL}</p>`;
   };
   const roll = () => {
     if (!play) return '';
@@ -547,27 +558,19 @@ export function hud(icon: (kind: string) => string | null) {
   hover(cells.supplies, income);
   hover(cells.fuel, income);
   hover(cells.army, roll);
-  for (const e of [cells.lorry, buy]) {
-    e.addEventListener('pointerenter', () => over(train('lorry'), cells.lorry));
-    e.addEventListener('pointerleave', away);
-  }
-  buy.onclick = () => self.onCard(train('lorry'), false);
   /** `yours in 9 s`, for a place that is changing hands */
   const soon = (i: number) => {
     const { side, taking } = play!.war.holds[i];
     return `${side === play!.me ? 'lost' : 'yours'} in ${TAKE - taking + 1} s`;
   };
-  pips.forEach((e, i) => {
+  const placeOf = (i: number) => {
+    if (!play) return '';
     const o = PLACES[i];
-    hover(e, () => {
-      if (!play) return '';
-      const { side, taking } = play.war.holds[i];
-      const who =
-        side < 0 ? 'Nobody holds it.' : side === play.me ? 'You hold it.' : 'The enemy holds it.';
-      return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p><p>Click to look there.</p>`;
-    });
-    e.onclick = () => self.onLook(o.x / M, o.z / M);
-  });
+    const { side, taking } = play.war.holds[i];
+    const who =
+      side < 0 ? 'Nobody holds it.' : side === play.me ? 'You hold it.' : 'The enemy holds it.';
+    return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p>`;
+  };
 
   // ---------------------------------------------------------------- a few times a second
   function refresh(p: Play) {
@@ -578,34 +581,18 @@ export function hud(icon: (kind: string) => string | null) {
     many = w.used(me);
     for (const k of ['supplies', 'fuel'] as const) {
       put(cells[k].querySelector('b')!, number(st[k]));
-      put(cells[k].querySelector('em')!, `+${number(gain[k])}/min`);
+      put(cells[k].querySelector('span')!, `+${number(gain[k])}`);
     }
     // The limit is so far off that it only shows when it comes near.
     put(cells.army.querySelector('b')!, many < ROOM * 0.8 ? String(many) : `${many} / ${ROOM}`);
     cells.supplies.classList.toggle('low', st.supplies < 60);
     cells.army.classList.toggle('low', many >= ROOM);
-    const mine = w.holds.filter((h) => h.side === me);
-    const lorries = mine.reduce((n, h) => n + h.want, 0);
-    put(cells.lorry.querySelector('b')!, `${lorries} / ${mine.length * SERVE}`);
-    buy.classList.toggle('off', !!self.blocked(train('lorry')));
-    put(spots.querySelector('b')!, `${mine.length} of ${PLACES.length}`);
-    let now = '';
-    w.holds.forEach((h, i) => {
-      const { taking, side } = h;
-      const cls = `${whose(side, me)}${taking ? ' taking' : ''}`;
-      if (pips[i].className !== cls) pips[i].className = cls;
-      pips[i].style.setProperty('--k', `${Math.round((taking / TAKE) * 100)}%`);
-      if (taking) now ||= `${big(PLACE[PLACES[i].key].replace(/^the /, ''))}: ${soon(i)}`;
-    });
-    put(spots.querySelector('.now')!, now);
-
     put(time, clock(p.now));
-    put(hard, LEVELS[self.level][0]);
     const free = w.live.filter(
       (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
     ).length;
     idle.hidden = !free;
-    put(idle.querySelector('i')!, `${free} idle ${free === 1 ? 'engineer' : 'engineers'}`);
+    put(idle.querySelector('b')!, String(free));
 
     const making = new Map<UnitKind, { n: number; k: number }>();
     const rising = new Map<BuildingKind, { n: number; k: number }>();
@@ -623,19 +610,20 @@ export function hud(icon: (kind: string) => string | null) {
       o.n++;
       o.k = Math.max(o.k, b.done / b.need);
     }
-    const some = (l: string[]) => (l.length > 3 ? [...l.slice(0, 3), 'more'] : l).join(', ');
-    const doing = [
-      making.size && `Training ${some([...making].map(([k, o]) => counted(o.n * UNITS[k].n, k)))}.`,
-      rising.size &&
-        `Building ${some([...rising].map(([k, o]) => `${BUILDING[k][0].toLowerCase()}${o.n > 1 ? ` × ${o.n}` : ''}`))}.`,
-    ];
-    put(work, doing.filter(Boolean).join(' '));
-
     for (const o of list) {
-      const { off, need, short, wait, have } = why(o.card);
+      const { off, short } = why(o.card);
       const { t, kind } = o.card;
-      const busy = t === 'train' ? making.get(kind) : t === 'build' ? rising.get(kind) : undefined;
-      const cls = `card${t === 'fire' ? ' full' : ''}${need ? ' lock' : off || short ? ' wait' : ''}${same(self.armed, o.card) ? ' on' : ''}${same(ahead, o.card) ? ' next' : ''}`;
+      const inside = fan.contains(o.el) ? within : null;
+      // Round a building: only what that building is at.
+      const busy =
+        t === 'train'
+          ? inside
+            ? queued(inside, kind)
+            : making.get(kind)
+          : t === 'build'
+            ? rising.get(kind)
+            : undefined;
+      const cls = `${o.el.dataset.look}${off ? ' lock' : short ? ' poor' : ''}${same(self.armed, o.card) ? ' on' : ''}${busy ? ' busy' : ''}`;
       if (o.el.className !== cls) o.el.className = cls;
       const cost = priceOf(o.card);
       for (const e of o.price)
@@ -643,20 +631,20 @@ export function hud(icon: (kind: string) => string | null) {
           'lack',
           e.classList.contains('sup') ? st.supplies < cost.supplies : st.fuel < cost.fuel,
         );
-      o.need.hidden = !need;
-      put(o.need, need);
       o.q.hidden = !busy;
       if (busy) put(o.q, String(busy.n));
-      o.wait.hidden = !!need || !wait || wait > 1e8;
-      if (!o.wait.hidden)
-        put(o.wait, wait < 60 ? `${Math.ceil(wait)} s` : `${Math.ceil(wait / 60)} min`);
-      o.bar.classList.toggle('save', !busy);
-      wide(o.bar, busy ? busy.k : need || off || !short ? 0 : have);
+      o.el.style.setProperty('--k', `${busy ? Math.round(busy.k * 100) : 0}%`);
     }
     gain = many = null;
     told?.();
-    fold();
+    // Out of the way while a spot is being picked for it.
+    if (self.armed) look(-1);
   }
+  const queued = (b: Building, kind: UnitKind) => {
+    const n = b.queue.filter((q) => q.kind === kind).length;
+    const [q] = b.queue;
+    return n ? { n, k: q.kind === kind ? 1 - q.left / UNITS[kind].time : 0 } : undefined;
+  };
 
   // ---------------------------------------------------------------- groups and selection
   /** how fit each group was, and when it last lost something */
@@ -696,11 +684,12 @@ export function hud(icon: (kind: string) => string | null) {
       else if (hp < f.hp) f.hit = t;
       f.hp = hp;
       const on = l.length > 0 && l.length === units.length && l.every((u) => chosen.has(u));
-      const cls = `panel${l.length ? '' : ' none'}${on ? ' on' : ''}${l.length && t - f.hit < 3000 ? ' hit' : ''}`;
+      const cls = `cap${on ? ' on' : ''}${l.length && t - f.hit < 3000 ? ' hit' : ''}`;
+      if (e.hidden !== !l.length) e.hidden = !l.length;
       if (e.className !== cls) e.className = cls;
       const most = [...kinds(l)]
         .sort((a, b) => b[1].length - a[1].length)
-        .slice(0, 2)
+        .slice(0, 1)
         .map(([k]) => k);
       const pics = e.children[1] as HTMLElement;
       if (pics.dataset.of !== most.join()) {
@@ -708,28 +697,38 @@ export function hud(icon: (kind: string) => string | null) {
         pics.innerHTML = most.map(img).join('');
       }
       put(e.children[2], l.length ? String(l.length) : '');
-      wide(e.children[3] as HTMLElement, share);
+      const s = e.children[3] as HTMLElement;
+      s.hidden = share > 0.9;
+      wide(s, share);
     }
   };
   for (const e of groups.children as HTMLCollectionOf<HTMLElement>) {
     const n = Number(e.dataset.n);
     let last = -1e9;
     e.addEventListener('click', (o) => {
-      const empty = e.classList.contains('none');
       const t = performance.now();
-      if (empty || o.altKey || o.ctrlKey || o.metaKey) self.onGroup(n, 'save');
+      if (o.altKey || o.ctrlKey || o.metaKey) self.onGroup(n, 'save');
       else self.onGroup(n, t - last < 400 ? 'go' : 'call');
       last = t;
     });
     e.addEventListener('contextmenu', () => self.onGroup(n, 'save'));
-    hover(e, () =>
-      e.classList.contains('none')
-        ? `<b>Group ${n}</b><p>Select units, then click here to save them as a group. Or press ${ALT} + ${n}.</p>`
-        : `<b>Group ${n}</b><p>Click or press ${n} to select. Twice goes there. Right-click saves the selected units here instead.</p>`,
+    hover(
+      e,
+      () =>
+        `<b>Group ${n}</b><p>Click or press ${n} to select. Twice goes there. Right-click saves the selected units here instead.</p>`,
     );
   }
 
   let was = '';
+  /** the building the fan is about */
+  let within: Building | null = null;
+  let sureOf = false;
+  const LOOSE: Record<string, string> = {
+    stop: '<b>Stop</b><p>They stay where they are.</p>',
+    save: `<b>Save as a group</b><p>Or press ${ALT} and a number from 1 to 9.</p>`,
+    build:
+      '<b>Build</b><p>Pick a building, then click the ground. Right-click a damaged building to repair it.</p>',
+  };
   function selected(
     p: Play,
     units: readonly Unit[],
@@ -739,81 +738,91 @@ export function hud(icon: (kind: string) => string | null) {
     squads(units, all);
     const by = kinds(units);
     const order = RAISE.filter((k) => by.has(k));
-    const trains = !!b && b.done >= b.need && BUILDINGS[b.kind].trains.length > 0;
+    const ready = !!b && b.done >= b.need;
     const builders = !b && order.length === 1 && order[0] === 'engineer';
-    const shape = b ? `b${b.id}${trains}` : order.join();
+    const shape = b ? `b${b.id}${ready}` : order.join();
     if (shape !== was) {
       was = shape;
-      pick.hidden = !shape;
-      pick.innerHTML = b ? houseOf(b, trains) : order.length ? crowd(order) : '';
-      // Whoever picks a barracks wants to train, and whoever picks engineers wants to build.
-      held = trains || builders;
-      if (held) look(builders ? 1 : 0);
-      fold();
+      away();
+      pick.hidden = !order.length;
+      ways.hidden = !!shape;
+      if (order.length) pick.innerHTML = crowd(order, builders);
+      open(b, ready);
+      // Whoever picks engineers wants to build.
+      look(builders ? 1 : -1);
     }
-    const of = (c: string) => pick.querySelector<HTMLElement>(c)!;
     if (b) {
       const share = b.done / b.need;
+      const [q] = b.queue;
+      const more = b.queue.length - 1;
       put(
-        of('.what'),
+        fan.querySelector('.what')!,
         share < 1
-          ? `Under construction: ${Math.round(100 * share)}%. Send more engineers to finish sooner.`
-          : trains
-            ? 'Right-click the ground to set where new units gather.'
-            : BUILDING[b.kind][1],
+          ? `${Math.round(100 * share)}% built`
+          : q
+            ? `${counted(UNITS[q.kind].n, q.kind)}, ${Math.max(1, Math.ceil(q.left * TICK))} s${more ? `, ${more} waiting` : ''}`
+            : '',
       );
-      wide(of('.hp s'), b.hp / b.full);
-      if (!trains) return;
-      const slots = [...pick.querySelectorAll<HTMLElement>('.slots button')];
-      slots.forEach((e, i) => {
-        const q = b.queue[i];
-        const kind = q?.kind ?? '';
-        if (e.dataset.of !== kind) {
-          e.dataset.of = kind;
-          e.innerHTML = q ? `${img(kind)}<s></s>` : '';
-        }
-        e.dataset.do = q && i === b.queue.length - 1 ? 'cancel' : '';
-        if (q) wide(e.querySelector('s')!, i ? 0 : 1 - q.left / UNITS[q.kind].time);
-      });
-    } else if (units.length) {
-      put(of('.big b'), String(units.length));
-      const n = units.reduce((k, u) => k + Number(u.house >= 0), 0);
-      put(of('.big span'), n ? `selected, ${n} in houses` : 'selected');
+      fan.querySelector<HTMLElement>('[data-do=cancel]')!.hidden = !q;
+      const hp = fan.querySelector<HTMLElement>('s')!;
+      hp.hidden = share < 1 || b.hp >= b.full;
+      wide(hp, b.hp / b.full);
+    } else
       for (const [k, l] of by) {
-        const e = of(`[data-kind=${k}]`);
+        const e = pick.querySelector<HTMLElement>(`[data-kind=${k}]`)!;
         put(e.querySelector('b')!, String(l.length));
-        put(e.querySelector('span')!, label(l.length, k));
-        wide(e.querySelector('s')!, health(l).share);
+        const { share } = health(l);
+        const s = e.querySelector('s')!;
+        s.hidden = share > 0.9;
+        wide(s, share);
       }
-    }
     void p;
   }
-  const houseOf = (b: Building, trains: boolean) =>
-    `${img(b.kind)}<div class="big name"><b>${BUILDING[b.kind][0]}</b><span class="what"></span><div class="hp"><s></s></div></div>${
-      trains ? `<div class="slots">${'<button></button>'.repeat(SLOTS)}</div>` : ''
-    }${b.kind === 'command' ? '' : '<button class="btn bad" data-do="scrap">Demolish<span>half its price back</span></button>'}`;
-  const crowd = (order: UnitKind[]) => {
-    const how =
-      order.length > 4
+  /** The name of a building, and round it what it can train or fire. */
+  const open = (b: Building | null, ready: boolean) => {
+    within = b;
+    sureOf = false;
+    fan.hidden = !b;
+    for (const o of list) if (fan.contains(o.el)) list.delete(o);
+    if (!b) return fan.replaceChildren();
+    const bin =
+      b.kind === 'command'
         ? ''
-        : order.join() === 'engineer'
-          ? '<b>Pick a building</b>, then click the ground<br><b>Right-click</b> a damaged one to repair it'
-          : '<b>Right-click</b> to move and fight<br><b>Double right-click</b> to run';
-    return `<div class="big"><b></b><span></span></div><div class="kinds${order.length > 5 ? ' many' : ''}">${order
-      .map(
-        (k) => `<button data-kind="${k}">${img(k)}<div><b></b><span></span></div><s></s></button>`,
-      )
-      .join(
-        '',
-      )}</div>${how && `<p class="how">${how}</p>`}<button class="btn" data-do="stop">Stop</button>`;
+        : `<button data-do="scrap" aria-label="Demolish">${GLYPH.bin}</button>`;
+    fan.innerHTML = `<div class="cap name"><b>${BUILDING[b.kind][0]}</b><span class="what"></span><button data-do="cancel" aria-label="Cancel the last one">${GLYPH.close}</button>${bin}<s hidden></s></div>`;
+    if (!ready) return;
+    const all: Card[] = [
+      ...BUILDINGS[b.kind].trains.map(train),
+      ...SHOOT.filter((k) => FIRE[k].from === b.kind).map((kind): Card => ({ t: 'fire', kind })),
+    ];
+    all.forEach((c, i) => {
+      const e = card(c, fan, 'round');
+      const { x, y } = arc(i, all.length);
+      e.style.left = `${x}px`;
+      e.style.top = `${y}px`;
+      e.style.setProperty('--i', String(i));
+      e.dataset.side = Math.abs(x) < 60 && all.length > 2 ? 'low' : x < 0 ? 'left' : 'right';
+    });
   };
-  pick.addEventListener('click', (e) => {
-    const on = (e.target as HTMLElement).closest<HTMLElement>('button');
+  const crowd = (order: UnitKind[], builders: boolean) =>
+    `${order
+      .map(
+        (k) =>
+          `<button class="kind${UNITS[k].foot ? ' man' : ''}" data-kind="${k}" aria-label="${label(2, k)}">${img(k)}<b></b><s></s></button>`,
+      )
+      .join('')}<i></i>${
+      builders ? '<button class="word" data-do="build">Build</button>' : ''
+    }<button data-do="stop" aria-label="Stop">${GLYPH.stop}</button><button data-do="save" aria-label="Save as a group">${GLYPH.plus}</button>`;
+  foot.addEventListener('click', (e) => {
+    const on = (e.target as HTMLElement).closest<HTMLElement>('#pick button');
     const kind = on?.dataset.kind as UnitKind | undefined;
     if (kind) self.onKind(kind, e.shiftKey);
-    if (on?.dataset.do === 'scrap') self.onScrap();
     if (on?.dataset.do === 'stop') self.onStop();
-    if (on?.dataset.do === 'cancel') self.onCancel();
+    if (on?.dataset.do === 'build') look(tab === 1 ? -1 : 1);
+    if (on?.dataset.do === 'save') {
+      const free = [...(groups.children as HTMLCollectionOf<HTMLElement>)].find((g) => g.hidden);
+      self.onGroup(Number(free?.dataset.n ?? 9), 'save');
+    }
   });
   pick.addEventListener('pointerover', (e) => {
     const on = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -823,16 +832,41 @@ export function hud(icon: (kind: string) => string | null) {
         `<b>${label(2, kind)}</b><p>Click to keep only these. Shift-click to let them go.</p>`,
         on,
       );
-    else if (on?.dataset.do === 'cancel')
-      tell('<p>Click to cancel. You get the price back.</p>', on);
+    else if (on) tell(LOOSE[on.dataset.do!], on);
     else away();
   });
   pick.addEventListener('pointerleave', away);
+  fan.addEventListener('click', (e) => {
+    const on = (e.target as HTMLElement).closest<HTMLElement>('[data-do]');
+    if (on?.dataset.do === 'cancel') self.onCancel();
+    if (on?.dataset.do !== 'scrap') return;
+    if (sureOf) return self.onScrap();
+    sureOf = true;
+    on.className = 'word';
+    on.textContent = 'Demolish?';
+  });
+  fan.addEventListener('pointerover', (e) => {
+    const name = (e.target as HTMLElement).closest<HTMLElement>('.name');
+    if (!name || !within) return;
+    const on = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
+    const trains = BUILDINGS[within.kind].trains.length > 0;
+    tell(
+      on === 'scrap'
+        ? '<b>Demolish</b><p>You get half its price back.</p>'
+        : on === 'cancel'
+          ? '<b>Cancel the last one</b><p>You get the price back.</p>'
+          : `<b>${BUILDING[within.kind][0]}</b><p>${BUILDING[within.kind][1]}</p>${trains ? '<p>Right-click the ground to set where new units gather.</p>' : ''}`,
+      name,
+    );
+  });
+  fan.addEventListener('pointerout', (e) => {
+    if ((e.target as HTMLElement).closest('.name')) away();
+  });
 
   // ---------------------------------------------------------------- the radio
   function radio(text: string, o: { bad?: boolean; at?: { x: number; z: number } } = {}) {
     const p = document.createElement('p');
-    p.className = `panel${o.bad ? ' bad' : o.at ? ' good' : ''}`;
+    p.className = `cap${o.bad ? ' bad' : ''}`;
     const t = document.createElement('span');
     t.textContent = text;
     p.append(t);
@@ -847,22 +881,41 @@ export function hud(icon: (kind: string) => string | null) {
       p.onclick = () => self.onLook(at.x, at.z);
     }
     net.append(p);
-    while (net.children.length > 4) net.firstChild!.remove();
+    while (net.children.length > 3) net.firstChild!.remove();
     setTimeout(() => (p.style.opacity = '0'), 7000);
     setTimeout(() => p.remove(), 7800);
   }
 
+  // ---------------------------------------------------------------- the first and the last sheet
+  /** The sheet goes: into the town, and out of it onto the battlefield. */
+  function leave() {
+    const s = document.getElementById('sheet');
+    if (!s) return;
+    s.id = '';
+    s.classList.add('gone');
+    const town = self.sheet;
+    self.sheet = null;
+    town?.dive();
+    setTimeout(() => {
+      town?.stop();
+      s.remove();
+    }, 1250);
+  }
   function start(level: Level, go: (level: Level) => void): () => void {
-    const s = div('sheet');
-    const levels = Object.entries(LEVELS).map(([k, l]) => [k, ...l]);
-    s.innerHTML = `<h1>The Velna</h1><p>One river, one town, two armies. You hold the south bank.</p><p>Build your base. Capture places to bring in supplies. Then cross the river and destroy the enemy command post before yours falls.</p><div class="levels">${levels
-      .map(([k, n, t]) => `<button data-l="${k}"><b>${n}</b><span>${t}</span></button>`)
-      .join('')}</div><button class="go" disabled>Loading the battlefield</button>`;
+    const s = div('sheet', 'sheet');
+    s.innerHTML = `<div class="words"><h1>The<br>Velna</h1><div class="seg">${Object.entries(LEVELS)
+      .map(([k, [n]]) => `<button data-l="${k}">${n}</button>`)
+      .join(
+        '',
+      )}</div><p class="soft"></p><div class="acts"><button class="go" disabled>Loading</button></div></div>`;
     document.body.append(s);
-    const mark = () =>
-      s
-        .querySelectorAll<HTMLElement>('[data-l]')
-        .forEach((b) => b.classList.toggle('on', b.dataset.l === level));
+    self.sheet = model(s);
+    const mark = () => {
+      s.querySelectorAll<HTMLElement>('[data-l]').forEach((b) =>
+        b.classList.toggle('on', b.dataset.l === level),
+      );
+      s.querySelector('.soft')!.textContent = LEVELS[level][1];
+    };
     s.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l]');
       if (!b) return;
@@ -872,8 +925,9 @@ export function hud(icon: (kind: string) => string | null) {
     mark();
     const g = s.querySelector<HTMLButtonElement>('.go')!;
     g.onclick = () => {
-      s.remove();
+      g.disabled = true;
       go(level);
+      leave();
     };
     return () => {
       g.disabled = false;
@@ -881,24 +935,21 @@ export function hud(icon: (kind: string) => string | null) {
     };
   }
   function end(p: Play) {
-    const s = div('sheet');
+    const s = div('sheet', 'sheet late');
     const { war: w, me } = p;
+    const won = w.over === me;
     const [a, b] = [w.tally[me], w.tally[1 - me]];
-    const rows: [string, number, number][] = [
-      ['Units trained', a.raised, b.raised],
-      ['Units lost', a.lost, b.lost],
-      ['Buildings finished', a.built, b.built],
-      ['Buildings lost', a.ruined, b.ruined],
-      ['Supplies and fuel delivered', a.hauled, b.hauled],
+    const rows: [string, string | number][] = [
+      ['Battle time', clock(p.now)],
+      ['Units trained', a.raised],
+      ['Units lost', a.lost],
+      ['Enemy units lost', b.lost],
     ];
-    s.innerHTML = `<h1>${w.over === me ? 'Victory' : 'Defeat'}</h1><p>${
-      w.over === me
-        ? 'You destroyed the enemy command post. The town is yours.'
-        : 'They destroyed your command post. The town is theirs.'
-    }</p><p>Battle time: ${clock(p.now)}. Difficulty: ${LEVELS[self.level][0]}.</p><table><tr><td></td><td>You</td><td>Enemy</td></tr>${rows
-      .map(([n, x, y]) => `<tr><td>${n}</td><td>${x}</td><td>${y}</td></tr>`)
-      .join('')}</table><button class="go">Play again</button>`;
+    s.innerHTML = `<div class="words"><h1 class="long">The town<br>is ${won ? 'yours' : 'theirs'}</h1><dl>${rows
+      .map(([n, x]) => `<div><dd>${x}</dd><dt>${n}</dt></div>`)
+      .join('')}</dl><div class="acts"><button class="go">Play again</button></div></div>`;
     document.body.append(s);
+    self.sheet = model(s, won ? [0.25, 0.51, 0.74] : [0.71, 0.26, 0.18]);
     s.querySelector<HTMLButtonElement>('.go')!.onclick = () => location.reload();
   }
   return self;

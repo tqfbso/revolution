@@ -1,13 +1,15 @@
-// The small map in the corner: the town from above, who holds what, and where the eye is.
+// The small round map in the corner: a pale plan of the town, who holds what, and where the eye is.
 import { laid } from '../sim/front/kinds';
 import type * as THREE from 'three/webgpu';
-import { CELL, N } from '../sim/company/field';
+import type { Town } from '../command/town';
 import { M, places, type Play } from './play';
 import { EYES } from '../sim/front/war';
 
 /** metres from the middle to the edge */
 const HALF = 640;
-const PX = 480;
+const PX = 520;
+const LAND = '#dfe1da';
+const PARK: Record<number, string> = { 1: '#d3d9cb', 2: '#cbd2c3' };
 
 export interface Alert {
   x: number;
@@ -17,8 +19,11 @@ export interface Alert {
 }
 
 export function miniMap(
+  town: Town,
   onLook: (x: number, z: number) => void,
   onOrder: (x: number, z: number) => void,
+  /** the pointer is on a place, or on none of them: -1 */
+  onSpot: (i: number, x?: number, y?: number) => void,
 ) {
   const el = document.createElement('div');
   el.id = 'mini';
@@ -30,29 +35,62 @@ export function miniMap(
   }
   const k = PX / (2 * HALF);
   const X = (x: number) => (x + HALF) * k;
-  const base = (p: Play) => {
-    const g = paper.getContext('2d')!;
-    const img = g.createImageData(PX, PX);
-    const { house, tracks, foot, height } = p.war.ground;
+  /** What never changes: the ground, the river and the roads. */
+  const plan = document.createElement('canvas');
+  plan.width = plan.height = PX;
+  {
+    const g = plan.getContext('2d')!;
+    const trace = (l: readonly number[], shut: boolean) => {
+      g.beginPath();
+      for (let i = 0; i < l.length; i += 2) g.lineTo(X(l[i]), X(l[i + 1]));
+      if (shut) g.closePath();
+    };
+    g.fillStyle = LAND;
+    g.fillRect(0, 0, PX, PX);
+    for (const r of town.file.land) {
+      const c = PARK[r[0]];
+      if (!c) continue;
+      trace(town.line(r, 3), true);
+      g.fillStyle = c;
+      g.fill();
+    }
+    const img = g.getImageData(0, 0, PX, PX);
     for (let j = 0; j < PX; j++)
       for (let i = 0; i < PX; i++) {
-        const x = (i / k - HALF) * M;
-        const z = (j / k - HALF) * M;
-        const c =
-          Math.floor((z + (N * CELL) / 2) / CELL) * N + Math.floor((x + (N * CELL) / 2) / CELL);
-        let [r, gr, b] = [96, 101, 84];
-        const h = house[c];
-        if (h >= 0) [r, gr, b] = [178, 170, 152];
-        else if (!foot[c] && height[c] < -30) [r, gr, b] = [58, 72, 80];
-        else if (tracks[c] === 6) [r, gr, b] = [128, 127, 117];
-        else if (foot[c] === 26) [r, gr, b] = [116, 102, 86];
-        const o = (j * PX + i) * 4;
-        img.data[o] = r;
-        img.data[o + 1] = gr;
-        img.data[o + 2] = b;
-        img.data[o + 3] = 255;
+        const y = town.ground((i + 0.5) / k - HALF, (j + 0.5) / k - HALF);
+        if (y > -0.6) continue;
+        // Half and half at the water's edge, so that it does not look like stairs.
+        const s = Math.min(1, (-0.6 - y) / 0.4);
+        [180, 196, 202].forEach((v, c) => {
+          const o = (j * PX + i) * 4 + c;
+          img.data[o] += (v - img.data[o]) * s;
+        });
       }
     g.putImageData(img, 0, 0);
+    g.lineJoin = g.lineCap = 'round';
+    const roads = town.file.roads.filter((r) => r[0] < 4).sort((a, b) => b[0] - a[0]);
+    for (const top of [false, true])
+      for (const r of roads) {
+        trace(town.line(r, 2), false);
+        g.lineWidth = (r[0] < 2 ? 5 : 3) + (top ? 0 : 1.6);
+        g.strokeStyle = top ? '#f6f6f2' : '#c3c5bd';
+        g.stroke();
+      }
+  }
+  const base = (p: Play) => {
+    const g = paper.getContext('2d')!;
+    g.drawImage(plan, 0, 0);
+    const { fallen } = p.war.ground;
+    for (const h of town.houses) {
+      const [x, y] = [X(h.x), X(h.z)];
+      if (x < 0 || y < 0 || x > PX || y > PX) continue;
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(h.s, h.c));
+      g.fillStyle = fallen[h.id] ? '#c9cbc3' : h.hl > 16 ? '#7c7e78' : '#8f918a';
+      g.fillRect(-h.hl * k, -h.hw * k, 2 * h.hl * k, 2 * h.hw * k);
+      g.restore();
+    }
   };
   const at = (e: MouseEvent) => {
     const r = el.getBoundingClientRect();
@@ -72,10 +110,13 @@ export function miniMap(
     }
   });
   el.addEventListener('pointermove', (e) => {
-    if (!held) return;
     const p = at(e);
-    onLook(p.x, p.z);
+    if (held) return onLook(p.x, p.z);
+    const i = places.findIndex((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r * 1.5);
+    const r = el.getBoundingClientRect();
+    onSpot(i, r.left, i < 0 ? 0 : r.top + (X(places[i].z) / PX) * r.height);
   });
+  el.addEventListener('pointerleave', () => onSpot(-1));
   el.addEventListener('pointerup', () => (held = false));
   return {
     el,
@@ -84,12 +125,12 @@ export function miniMap(
       const w = p.war;
       const g = over.getContext('2d')!;
       g.clearRect(0, 0, PX, PX);
-      const side = (s: number) => (s < 0 ? '#e6e0cd' : s === p.me ? '#4f8fce' : '#d2543c');
+      const side = (s: number) => (s < 0 ? '#5d6466' : s === p.me ? '#2f6ea6' : '#b5432f');
       places.forEach((o, i) => {
         const h = w.holds[i].side;
         g.beginPath();
         g.arc(X(o.x), X(o.z), o.r * k, 0, 7);
-        g.globalAlpha = h < 0 ? 0.1 : 0.32;
+        g.globalAlpha = h < 0 ? 0.08 : 0.26;
         g.fillStyle = side(h);
         g.fill();
         g.globalAlpha = 1;
@@ -98,7 +139,7 @@ export function miniMap(
         g.stroke();
       });
       const dot = (x: number, z: number, r: number, c: string) => {
-        g.fillStyle = '#15171499';
+        g.fillStyle = '#ffffffd0';
         g.fillRect(X(x / M) - r - 1, X(z / M) - r - 1, r * 2 + 2, r * 2 + 2);
         g.fillStyle = c;
         g.fillRect(X(x / M) - r, X(z / M) - r, r * 2, r * 2);
@@ -108,7 +149,7 @@ export function miniMap(
         const big = b.kind === 'command' ? 9 : laid(b.kind) ? 1.5 : 5;
         dot(b.x, b.z, big, side(b.side));
         if (b.kind === 'command') {
-          g.fillStyle = '#f4efe0';
+          g.fillStyle = '#fff';
           g.fillRect(X(b.x / M) - 3, X(b.z / M) - 3, 6, 6);
         }
       }
@@ -130,7 +171,7 @@ export function miniMap(
         g.beginPath();
         g.arc(X(a.x), X(a.z), 8 + f * 22, 0, 7);
         g.lineWidth = 3;
-        g.strokeStyle = a.bad ? '#e4614a' : '#efe9d8';
+        g.strokeStyle = a.bad ? '#b5432f' : '#23282a';
         g.stroke();
       }
       // What the eye sees: the ground at the four corners of the screen, roughly.
@@ -148,7 +189,7 @@ export function miniMap(
       g.lineTo(...c(-wide * 1.35, d * 0.5));
       g.closePath();
       g.lineWidth = 2.5;
-      g.strokeStyle = '#f4efe0';
+      g.strokeStyle = '#23282a';
       g.stroke();
     },
   };

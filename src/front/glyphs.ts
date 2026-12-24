@@ -9,10 +9,11 @@ export const GLYPH = {
   army: svg(
     '<path d="M3.5 15a8.5 8.5 0 0 1 17 0"/><path d="M2.5 15h19v2.5h-6l-1.5 2.5H10l-1.5-2.5h-6z"/>',
   ),
-  lorry: svg(
-    '<path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>',
-  ),
-  menu: svg('<path d="M3 6h18M3 12h18M3 18h18"/>'),
+  menu: svg('<path d="M4 8h16M4 16h16"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  stop: svg('<path d="M6 6h12v12H6z"/>'),
+  bin: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
 };
 /** So many supplies and so much fuel, each with its sign. */
 export const gives = (o: { supplies: number; fuel: number }, plus = '+') =>

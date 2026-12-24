@@ -1,6 +1,7 @@
 // Playing with friends, as the player sees it: the invitation on the first sheet, the sheet of
 // somebody who was invited, and in the battle who is here, where they look and what they point at.
 import type { Level } from '../../sim/front/commander';
+import { model } from '../model/model';
 import { joinRoom, openRoom } from './link';
 import {
   called,
@@ -131,8 +132,9 @@ export function friendsBox(
   const box = el('div', '', 'friends');
   const ask = el('button', 'Play with friends', 'ask');
   box.append(ask);
-  sheet.insertBefore(box, sheet.querySelector('.go'));
+  sheet.querySelector('.acts')!.append(box);
   const go = async () => {
+    box.classList.add('open');
     const field = nameField((v) => (h.name = v));
     const h = hosting({
       build: __BUILD__,
@@ -191,24 +193,29 @@ export function friendsBox(
 
 /** The sheet of somebody who opened an invitation. */
 export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => void) {
-  const s = el('div', '', 'panel');
+  const s = el('div', '', 'sheet');
   s.id = 'sheet';
-  s.append(
-    el('h1', 'The Velna'),
+  const words = el('div', '', 'words');
+  const title = el('h1', 'The');
+  title.append(el('br'), 'Velna');
+  words.append(
+    title,
     el(
       'p',
-      'A friend has invited you to a battle. You fight on the same side: one base, one army, and everyone can command all of it.',
+      'A friend has invited you. You fight on the same side, and everyone can command the whole army.',
+      'soft',
     ),
-    el('p', 'Destroy the enemy command post before yours falls.'),
   );
-  const box = el('div', '', 'friends');
+  const box = el('div', '', 'friends open');
   const field = nameField(() => {});
   const list = el('div', '', 'list');
   const go = el('button', 'Join battle', 'go');
   const status = el('p', '', 'soft');
   box.append(field.label, list, status);
-  s.append(box, go);
+  words.append(box, go);
+  s.append(words);
   document.body.append(s);
+  const town = model(s);
   field.input.focus();
   const join = () => {
     let id = read(sessionStorage, 'velna.me');
@@ -257,6 +264,7 @@ export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => voi
   field.input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !go.disabled) join();
   });
+  return town;
 }
 
 /** Keeps the lines alive. */
@@ -273,12 +281,12 @@ export interface Eyes {
 
 /** In the battle: who is here. */
 export function partyPanel(t: Team, mini: HTMLElement, o: Eyes) {
-  const panel = el('div', '', 'panel');
+  const panel = el('div', '', 'cap');
   panel.id = 'party';
   const list = el('div');
   const foot = el('div', '', 'foot');
   panel.append(list, foot);
-  (document.getElementById('right') ?? document.body).append(panel);
+  document.body.append(panel);
   const views = SEAT.map((_, i) => {
     const v = el('div', '', 'view');
     v.style.borderColor = css(i);
@@ -313,10 +321,9 @@ export function partyPanel(t: Team, mini: HTMLElement, o: Eyes) {
     panel.classList.toggle('bad', t.line === 'lost' || t.odd >= 0);
     if (t.line === 'lost')
       foot.append(el('p', `Connection to ${called(t.seats, 0)} lost. Reconnecting…`), solo);
-    else if (t.odd >= 0)
-      foot.append(el('p', 'Your battle no longer matches the others. Rejoin to fix it.'), back);
+    else if (t.odd >= 0) foot.append(el('p', 'Your battle no longer matches the others.'), back);
     else if (t.line === 'alone') foot.append(el('p', 'You play on alone.'), back);
-    else foot.append(el('p', 'Alt-click points out a spot'), copy);
+    else foot.append(copy);
   };
   t.onChange = paint;
   paint();

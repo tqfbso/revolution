@@ -75,7 +75,7 @@ noiseSharpness(Number(q.get('sharp') ?? 8));
 function fail(e: unknown) {
   const d = document.createElement('div');
   d.id = 'sheet';
-  d.className = 'panel';
+  d.className = 'broken';
   d.textContent = `The battle could not load. Reload the page to try again. Error: ${e instanceof Error ? e.message : String(e)}`;
   document.body.append(d);
   throw e;
@@ -138,7 +138,7 @@ async function start() {
           begin?.();
         });
   if (invited)
-    guestSheet(invited, (g, r) => {
+    ui.sheet = guestSheet(invited, (g, r) => {
       ({ seed } = r);
       ui.level = level = r.level;
       team = g;
@@ -238,8 +238,10 @@ async function start() {
 
   const alerts: Alert[] = [];
   const mini = miniMap(
+    town,
     (x, z) => view.to(x, z),
     (x, z) => hand?.order(x, z, null),
+    ui.spot,
   );
   document.body.append(mini.el);
 
@@ -1058,14 +1060,22 @@ async function start() {
   settle();
   view.to(-186, 226, 125, 0.05);
   view.step(10);
+  /** seconds into the way down from over the town to the base, at the start; past 1 it is over */
+  let down = 9;
+  const DOWN = 2.6;
   const run = () => {
     if (going) return;
     ui.begin();
+    // Out of the miniature and down to the base.
+    view.to(-150, 120, 430, -0.5);
+    view.step(10);
+    down = 0;
     snd.wake();
     going = true;
   };
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.repeat) return;
+    down = 9;
     if (/^(Key[WASDQE]|Arrow)/.test(e.code)) guide.did('moved');
     if (e.code === 'KeyN') ui.muted(snd.mute());
     if (e.code === 'Space') {
@@ -1074,7 +1084,10 @@ async function start() {
       if (a) ui.onLook(a.x, a.z);
     }
   });
-  canvas.addEventListener('wheel', () => guide.did('moved'));
+  canvas.addEventListener('wheel', () => {
+    down = 9;
+    guide.did('moved');
+  });
   // What is picked shows at once, not at the next round.
   for (const e of ['pointerup', 'keyup']) addEventListener(e, () => (tick = 1));
 
@@ -1207,6 +1220,17 @@ async function start() {
     for (const s of spotted)
       marks.round(s.x, s.z, 2 + (((s.until - t) / 260) % 4), SEAT[s.seat], 0.6, 2, true);
   };
+  /** The choices of a building keep by it, wherever the eye goes. */
+  const fan = () => {
+    const b = hand?.building;
+    if (!b || plain) return;
+    const h = b.house >= 0 ? town.houses[b.house] : null;
+    const [x, z] = h ? [h.x, h.z] : [b.x / M, b.z / M];
+    v.set(x, h ? h.base + h.h * 0.6 : p.height(x, z) + 4, z).project(view.camera);
+    ui.fanAt(
+      v.z < 1 ? { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight } : null,
+    );
+  };
   const spotTags = () => {
     const t = performance.now();
     for (let i = spotted.length - 1; i >= 0; i--) {
@@ -1225,8 +1249,16 @@ async function start() {
     if (sky.behind(t)) return;
     const real = (t - last) / 1000;
     last = t;
+    // Nobody sees it behind the first sheet: let the machine rest.
+    if (!going && document.getElementById('sheet')) return;
     const dt = Math.min(real, 0.1);
     if (going) playFor(dt);
+    if (down < 1) {
+      down += dt / DOWN;
+      const k = Math.min(1, down);
+      const e = k * k * (3 - 2 * k);
+      view.to(-150 - 36 * e, 120 + 106 * e, 430 * (125 / 430) ** e, -0.5 + 0.55 * e);
+    }
     view.step(dt);
     draw(Math.min(1, spare / TICK), dt);
     fx.step(dt, view.camera);
@@ -1265,6 +1297,7 @@ async function start() {
     sky.render();
     spots();
     spotTags();
+    fan();
     frames++;
     // Too slow for a while: draw fewer pixels.
     if (going) governor.frame(t, real * 1000, performance.now() - t);
@@ -1348,6 +1381,7 @@ async function start() {
           await sky.timed();
           glass();
           spots();
+          fan();
         },
         mm,
         portrait,
@@ -1381,6 +1415,7 @@ async function start() {
     glass();
     mini.base(p);
     spots();
+    fan();
     document.title = 'ready';
     return;
   }
@@ -1404,7 +1439,7 @@ async function start() {
       else {
         (team as Guesting).begin();
         (team as Guesting).onOther = () => p.war.over === null && location.reload();
-        document.getElementById('sheet')?.remove();
+        ui.leave();
       }
     }
     figures.clear();
