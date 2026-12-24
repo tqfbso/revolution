@@ -26,6 +26,8 @@ export interface Sound {
   mute(): boolean;
   play(n: Name, x: number, y: number, z: number, gain?: number, rate?: number): void;
   tank(x: number, y: number, z: number): void;
+  /** a howitzer: deeper than a tank, and heard from further off */
+  howl(x: number, y: number, z: number): void;
   /** `quick`: one round of many from a lighter, faster gun */
   cannon(x: number, y: number, z: number, quick?: boolean): void;
   /** the nearest burning wreck, or null */
@@ -275,6 +277,10 @@ export function sound(more?: More): Sound {
     tank(x, y, z) {
       play('charge', x, y, z, 3.4, 1);
       play('distant', x, y, z, 1.6, 0.6);
+    },
+    howl(x, y, z) {
+      play('charge', x, y, z, 3.6, 0.78);
+      play('distant', x, y, z, 2.6, 0.5);
     },
     cannon(x, y, z, quick) {
       play('thud', x, y, z, quick ? 0.95 : 1.5, quick ? 1.28 : 1);

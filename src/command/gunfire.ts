@@ -61,8 +61,39 @@ export function gunfire(
     const ahead = m[2] + (mg ? LONGER : 0);
     return [f.x + m[0] * c + ahead * s, f.y + m[1], f.z + ahead * c - m[0] * s];
   };
+  /** Dust shaken off the hull and out from under the tracks. */
+  const shaken = (o: Machine, soil: number) => {
+    for (const side of [-1, 1])
+      for (const end of [-2.2, 1.6]) {
+        v.set(side * 1.9, 0.5, end).applyQuaternion(o.q);
+        fx.wisp({
+          x: o.x + v.x,
+          y: o.y + v.y,
+          z: o.z + v.z,
+          vx: v.x * 0.9,
+          vy: 0.3,
+          vz: v.z * 0.9,
+          size: 1.1,
+          grow: 1,
+          life: 1.6 + Math.random() * 1.2,
+          alpha: 0.24 * soil,
+        });
+      }
+  };
 
   return {
+    /** A howitzer lobs a shell over the houses: all blast, and nothing to be seen flying. */
+    howl(o: Machine) {
+      const { at, way } = muzzleOf(o);
+      const [x, y, z] = at;
+      const [dx, dy, dz] = way;
+      fx.flame(x, y, z, dx, dy, dz, 2.3);
+      fx.jet(x, y, z, dx, dy, dz, 17, 4.2, 0.9);
+      fx.skirt(o.x + dx * 3, o.z + dz * 3, dx, dz, 22, 0.6 * (onRoad(o.x, o.z) ? 0.4 : 1));
+      fx.source({ x, y, z, left: 1.8, every: 0.3, kind: 'wisp', size: 0.45 });
+      shaken(o, onRoad(o.x, o.z) ? 0.4 : 1);
+    },
+
     /** A tank gun, or one round of a carrier's cannon. Without a body it is a gun in a pit. */
     gun(o: Machine | null, from: P3, to: P3, big: boolean) {
       const { at, way } = o ? muzzleOf(o) : { at: from, way: along(from, to) };
@@ -82,24 +113,7 @@ export function gunfire(
       if (high < 6) fx.skirt(x + dx, z + dz, dx, dz, 20, 0.7 * soil);
       // What the bore goes on breathing out.
       fx.source({ x, y, z, left: 1.3, every: 0.3, kind: 'wisp', size: 0.35 });
-      if (!o) return;
-      // Dust shaken off the hull and out from under the tracks.
-      for (const side of [-1, 1])
-        for (const end of [-2.2, 1.6]) {
-          v.set(side * 1.9, 0.5, end).applyQuaternion(o.q);
-          fx.wisp({
-            x: o.x + v.x,
-            y: o.y + v.y,
-            z: o.z + v.z,
-            vx: v.x * 0.9,
-            vy: 0.3,
-            vz: v.z * 0.9,
-            size: 1.1,
-            grow: 1,
-            life: 1.6 + Math.random() * 1.2,
-            alpha: 0.24 * soil,
-          });
-        }
+      if (o) shaken(o, soil);
     },
 
     /** One round of a rifle or a machine gun. `f` is the man who fired, if he is in the open. */

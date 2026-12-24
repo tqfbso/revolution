@@ -19,7 +19,7 @@ import { loadField } from '../command/play';
 import { sound } from '../command/sound';
 import { drawStreet, layStreet } from '../command/street';
 import { openTown, type TownFile, WATER } from '../command/town';
-import { machineView, type Machine } from '../command/vehicles';
+import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
@@ -94,6 +94,10 @@ const STOVES: Partial<Record<Building['kind'], P3[]>> = {
 const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 /** metres from the middle of the small map to its edge */
 const EDGE = 640;
+const MAKES: Make[] = [
+  ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
+  ...(['howitzer', 'howitzer_e', 'lorry'] as const),
+];
 /** pictures on the cards, made by tools/front/icons.mjs */
 const icons = new Set<string>([
   ...Object.keys(BUILDINGS),
@@ -104,6 +108,7 @@ const icons = new Set<string>([
   'engineer',
   'ifv',
   'flak',
+  'howitzer',
   'tank',
   'lorry',
   'fire_he',
@@ -201,7 +206,7 @@ async function start() {
   addEventListener('resize', size);
   const [people, machines, bases, fx, green] = await Promise.all([
     menView(),
-    machineView(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e', 'lorry']),
+    machineView(MAKES),
     baseView(),
     effects(town.height),
     growing,
@@ -463,7 +468,11 @@ async function start() {
         if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
       } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
       else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
-      else if (e.t === 'launch') {
+      else if (e.t === 'howl') {
+        const o = bodies.get(e.c);
+        if (o && p.seen(e.c)) fire.howl(o);
+        snd.howl(e.c.x / M, p.height(e.c.x / M, e.c.z / M) + 4, e.c.z / M);
+      } else if (e.t === 'launch') {
         const [x, z] = [e.d.x / M, e.d.z / M];
         fx.skirt(x, z, 0, 1, 1.2, 0.25, 2);
       } else if (e.t === 'flak') {
@@ -498,7 +507,7 @@ async function start() {
         const y = p.height(x, z) + 1.4;
         fx.blast(x, y - 0.6, z, 0.9);
         snd.boom(x, y, z, 2);
-        smokes(x, y, z, e.c.kind === 'tank' ? 1.7 : 1.4);
+        smokes(x, y, z, e.c.kind === 'tank' || e.c.kind === 'howitzer' ? 1.7 : 1.4);
       } else if (e.t === 'fell') fell(e.house);
       else if (e.t === 'lost') lost(e.b);
       else if (e.t === 'begun') clearFor(e.b);
@@ -619,7 +628,7 @@ async function start() {
   const drawCar = (u: Unit, a: number, dt: number) => {
     let o = bodies.get(u);
     if (!o) {
-      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'lorry';
+      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'lorry';
       const make = kind === 'lorry' || !u.side ? kind : (`${kind}_e` as const);
       bodies.set(
         u,
@@ -648,6 +657,7 @@ async function start() {
       );
     }
     const tank = u.kind === 'tank';
+    const lobs = u.kind === 'howitzer';
     p.at(u, a, spot);
     o.x = spot.x;
     o.z = spot.z;
@@ -667,9 +677,9 @@ async function start() {
     else o.level.slerp(flat, Math.min(1, dt * 7));
     if (u.fired !== o.shot) {
       o.shot = u.fired;
-      kickHull(o, o.turret, tank ? 0.34 : 0.05);
+      kickHull(o, o.turret, tank ? 0.34 : lobs ? 0.42 : 0.05);
     }
-    moveHull(o, speed, dt, tank ? 0.8 : 1);
+    moveHull(o, speed, dt, tank || lobs ? 0.8 : 1);
     o.x -= Math.sin(yaw + o.turret) * o.back;
     o.z -= Math.cos(yaw + o.turret) * o.back;
     o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
@@ -682,14 +692,21 @@ async function start() {
     o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
     const sky = u.sky && !u.sky.done ? u.sky : null;
     const at = u.dead ? null : (sky ?? u.target);
-    const lift = at
-      ? Math.atan2(
-          town.height(at.x / M, at.z / M) + (sky ? sky.y / M : 0) - town.height(o.x, o.z) - 0.8,
-          Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
-        )
-      : 0;
-    o.lift += (lift - o.lift) * Math.min(1, dt * (sky ? 8 : 3));
-    o.kick = kickBarrel(p.since(u.fired) + a * TICK, tank) * (tank ? 0.45 : 0.09);
+    // A howitzer drives with its barrel down and lifts it to shoot over the houses.
+    const high = lobs && !u.dead && speed < 0.5 && (at || p.since(u.fired) < 5);
+    const lift = lobs
+      ? high
+        ? 0.76
+        : 0.03
+      : at
+        ? Math.atan2(
+            town.height(at.x / M, at.z / M) + (sky ? sky.y / M : 0) - town.height(o.x, o.z) - 0.8,
+            Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
+          )
+        : 0;
+    o.lift += (lift - o.lift) * Math.min(1, dt * (sky ? 8 : lobs ? 1.4 : 3));
+    const big = tank || lobs;
+    o.kick = kickBarrel(p.since(u.fired) + a * TICK, big) * (lobs ? 0.8 : tank ? 0.45 : 0.09);
     const see = p.seen(u);
     if (u.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
     else if (
@@ -878,18 +895,18 @@ async function start() {
     sitting = () => {
       if (kind in BUILDINGS)
         puts.push({ kind: kind as Put['kind'], x, y, z, yaw, done: 1, hurt: 0, side: 0 });
-      else if (kind === 'tank' || kind === 'ifv' || kind === 'flak' || kind === 'lorry') {
+      else if ((MAKES as string[]).includes(kind)) {
         const o = bodies.get(of('ifv')!)!;
         const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
         things.push({
           ...o,
-          make: kind,
+          make: kind as Make,
           x,
           y,
           z,
           q: q_,
           turret: 0.25,
-          lift: 0.03,
+          lift: kind === 'howitzer' ? 0.42 : 0.03,
           kick: 0,
           burnt: 0,
         });

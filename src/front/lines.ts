@@ -137,4 +137,13 @@ export const LINES: Record<string, string> = {
   'hq:up:plough': 'Mine-clearing tank coming out.',
   'hq:mines': 'Mines! Hold there.',
   'hq:shelled': 'Their howitzers are firing on us.',
+  'howitzer:pick:1': 'Howitzer ready.',
+  'howitzer:pick:2': 'Give us a target.',
+  'howitzer:go:1': 'Moving the gun.',
+  'howitzer:go:2': 'Changing position.',
+  'howitzer:fight:1': 'Rounds on the way.',
+  'howitzer:fight:2': 'Firing. Three rounds.',
+  'howitzer:found': 'They have found us! Move the gun!',
+  'howitzer:hit': 'We are hit!',
+  'howitzer:lost': 'We have lost a howitzer.',
 };

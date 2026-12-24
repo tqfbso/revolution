@@ -302,6 +302,54 @@ describe('the Velna', () => {
     expect(shut.struck).toBe(0);
   });
 
+  it('shells what others see with a howitzer, not what is close, and gives itself away', () => {
+    const shell = (away: number, seen: boolean) => {
+      const w = game(field, { seed: 3, computer: [null, null], host: 60 }).war;
+      const gun = w.live.find((u) => u.side === 0 && u.kind === 'tank')!;
+      const men = w.live.filter((u) => u.side === 1 && u.kind === 'rifle').slice(0, 12);
+      for (const u of w.live) if (u !== gun && !men.includes(u)) [u.dead, u.gone] = [1, true];
+      gun.kind = 'howitzer';
+      [gun.x, gun.z] = [gun.slotX, gun.slotZ] = [-196 * M, 300 * M];
+      men.forEach((u, i) => {
+        u.x = u.slotX = (-150 + (i % 6) * 3) * M;
+        u.z = u.slotZ = (300 - away + Math.floor(i / 6) * 3) * M;
+      });
+      let rounds = 0;
+      let shown = 0;
+      for (let i = 0; i < 90 * 20; i++) {
+        if (seen) for (const u of men) u.seen = w.tick;
+        w.step();
+        rounds += w.events.filter((e) => e.t === 'howl').length;
+        if (w.inView[1].includes(gun)) shown++;
+        w.events.length = 0;
+      }
+      return { rounds, shown, down: men.filter((u) => u.dead).length };
+    };
+    const far = shell(350, true);
+    expect(far.rounds).toBeGreaterThan(8);
+    expect(far.rounds).toBeLessThan(20);
+    expect(far.down).toBeGreaterThan(1);
+    expect(far.shown).toBeGreaterThan(600);
+    expect(shell(350, false).rounds).toBe(0);
+    expect(shell(90, true).rounds).toBe(0);
+  });
+
+  it('keeps howitzers behind the others they are sent with', () => {
+    const w = game(field, { seed: 3, computer: [null, null], host: 40 }).war;
+    const [gun, tank] = w.live.filter((u) => u.side === 0 && u.kind === 'tank');
+    gun.kind = 'howitzer';
+    const to = { x: -160 * M, z: -240 * M };
+    w.run({ k: 'go', side: 0, units: [gun.id, tank.id], ...to, rush: false });
+    for (let i = 0; i < 150 * 20 && !(gun.there && tank.there); i++) {
+      w.step();
+      w.events.length = 0;
+    }
+    const left = (u: typeof gun) => Math.hypot(u.x - to.x, u.z - to.z) / M;
+    expect(left(tank)).toBeLessThan(40);
+    expect(left(gun)).toBeGreaterThan(80);
+    expect(left(gun)).toBeLessThan(160);
+  });
+
   it('shoots drones down with an anti-air gun, those that only look too', () => {
     const hunt = (guard: 'flak' | 'lorry') => {
       const w = game(field, { seed: 2, computer: [null, null], host: 60 }).war;

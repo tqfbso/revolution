@@ -30,6 +30,8 @@ export interface Group {
   x: number;
   z: number;
   n: number;
+  /** how far short of it a howitzer stays */
+  back: number;
   /** how many set out */
   all: number;
   /** the pace of the slowest, when they are to arrive together */
@@ -65,7 +67,7 @@ export interface Unit {
   house: number;
   into: number;
   work: number;
-  /** a few steps on his own account */
+  /** a few steps on his own account; for a howitzer the spot it is shelling */
   goX: number;
   goZ: number;
   going: boolean;
@@ -83,6 +85,7 @@ export interface Unit {
   fired: number;
   /** last seen by the other side */
   seen: number;
+  /** ticks left of changing the magazine; for a howitzer the tick its shells come down */
   reload: number;
   /** ticks left of kneeling with the launcher up */
   tube: number;
@@ -151,6 +154,7 @@ export type Event =
   | { t: 'strike'; at: P3; wall: boolean; big: number }
   | { t: 'gun'; c: Unit | Building; at: P3; to: P3; big: boolean }
   | { t: 'rocket'; m: Unit; at: P3; to: P3 }
+  | { t: 'howl'; c: Unit }
   | { t: 'launch'; d: Dart }
   | { t: 'flak'; c: Unit; at: P3; to: P3 }
   | { t: 'downed'; at: P3; d: Dart | null }
@@ -204,7 +208,7 @@ type Later =
     }
   | { at: number; k: 'rocket'; m: Unit; t: Target; x: number; y: number; z: number; hit: boolean }
   | { at: number; k: 'shell'; x: number; z: number; ticks: number }
-  | { at: number; k: 'fall'; x: number; z: number; smoke: boolean };
+  | { at: number; k: 'fall'; x: number; z: number; what: 'he' | 'smoke' | 'heavy' };
 
 interface Hold {
   /** -1 nobody's */
@@ -287,6 +291,20 @@ export const DART = {
 const AIR = {
   ifv: { rounds: 1, hits: 4800, wait: [28, 44] },
   flak: { rounds: 5, hits: 7800, wait: [13, 19] },
+} as const;
+
+/** Howitzers: how near is too near, how far apart the shells fall and how far they fly in a tick;
+ * the ticks between the rounds of a salvo and to the next one; how far behind the others one stays;
+ * how long each round gives it away. */
+export const HOWL = {
+  near: 130000,
+  wide: 13000,
+  pace: 6500,
+  rounds: 3,
+  gap: 42,
+  wait: [s(20), s(26)],
+  behind: 150000,
+  shown: s(8),
 } as const;
 
 /** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
@@ -634,6 +652,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       tracks: cars.length ? g.road(true, x, z, cellsOf(cars)) : null,
       x,
       z,
+      // Howitzers go along with the others, but not all of the way.
+      back: list.every((u) => u.kind === 'howitzer')
+        ? 0
+        : Math.min(HOWL.behind, idiv(dist(x - mx, z - mz), 3)),
       n: list.length,
       all: list.length,
       pace,
@@ -1291,7 +1313,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     };
     for (const u of inView[side])
       if (!u.foot && !u.dead)
-        put(u, u.kind === 'tank' ? 70 : u.kind === 'ifv' ? 100 : 170, 1 + idiv(u.hp, 125));
+        put(
+          u,
+          u.kind === 'tank' || u.kind === 'howitzer' ? 70 : u.kind === 'ifv' ? 100 : 170,
+          1 + idiv(u.hp, 125),
+        );
     for (const b of found[side])
       if (b.house < 0 && !b.dead && (b.kind === 'bunker' || b.kind === 'gunpit'))
         put(b, 180, 1 + idiv(b.hp, 200));
@@ -1462,7 +1488,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
     if (l.k === 'fall') {
       const { x, z } = l;
-      if (l.smoke) {
+      const heavy = l.what === 'heavy';
+      if (l.what === 'smoke') {
         events.push({ t: 'smoke', x, z, ticks: s(34) });
         screen(x + 4000, z - 1000, s(3), s(40));
         return;
@@ -1470,15 +1497,20 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const h = g.house[cellOf(x, z)];
       if (h >= 0 && h < OWN) {
         const y = hw(h, H.base) + hw(h, H.h) + idiv(hw(h, H.roof) * 45, 100);
-        breach(h, [x, y, z], [0, 0], span(1300, 1900), 800, 1500, 500, x, z + 20000);
+        const r = heavy ? span(1700, 2500) : span(1300, 1900);
+        breach(h, [x, y, z], [0, 0], r, 800, heavy ? 2300 : 1500, 500, x, z + 20000);
         wear(h, 130);
       } else {
-        events.push({ t: 'blast', at: [x, Math.max(-800, up(x, z)), z], r: 1150 });
-        burst(x, z, 7500, 4600, x, z + 1000);
-        around(x, z, 4000, (u) => {
-          if (!u.foot) smash(u, u.kind === 'tank' ? 18 : 60);
+        events.push({ t: 'blast', at: [x, Math.max(-800, up(x, z)), z], r: heavy ? 1700 : 1150 });
+        burst(x, z, heavy ? 10500 : 7500, heavy ? 6000 : 4600, x, z + 1000);
+        around(x, z, heavy ? 5500 : 4000, (u) => {
+          if (!u.foot) smash(u, (u.kind === 'tank' ? 18 : 60) * (heavy ? 2 : 1));
         });
-        shake(x, z, 2500, 75);
+        shake(x, z, heavy ? 3500 : 2500, 75);
+        if (heavy)
+          carsBy(x, z, 45000, (u) => {
+            if (u.kind === 'howitzer') say(u.side, 'howitzer:found', u.x, u.z, s(40));
+          });
       }
       return;
     }
@@ -2168,7 +2200,92 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     tank: { foot: 120, cars: 45, built: 110 },
     ifv: { foot: 80, cars: 100, built: 160 },
     flak: { foot: 80, cars: 130, built: 190 },
+    howitzer: { foot: 100, cars: 100, built: 100 },
     lorry: { foot: 0, cars: 0, built: 0 },
+  };
+
+  /** On a bridge, or on the bank where it would be in the way of one. */
+  const byWater = (x: number, z: number): boolean => {
+    for (let i = 0; i < 8; i++) {
+      const [dx, dz] = [isin(i * 8192) * 16, icos(i * 8192) * 16];
+      if (g.water(cellOf(x + idiv(dx * 1000, TRIG_ONE), z + idiv(dz * 1000, TRIG_ONE))))
+        return true;
+    }
+    return false;
+  };
+  /** What a howitzer shells: anything somebody of its side has seen that keeps still, with none of
+   * its own side near. Guns that shoot back come first, then where the most stand together. A command post only
+   * when told to: a match is not to end by itself. */
+  const mark = (c: Unit): Target | null => {
+    let best: Target | null = null;
+    let bv = 1 << 30;
+    const put = (t: Target, k: number) => {
+      const d = dist(t.x - c.x, t.z - c.z);
+      if (d < HOWL.near || d > UNITS.howitzer.reach) return;
+      const v = idiv(d, 10) + roll(30000) + k;
+      if (v >= bv) return;
+      let near_ = false;
+      let n = 0;
+      around(t.x, t.z, 40000, (o) => {
+        if (o.side === c.side) near_ = true;
+        else if (Math.abs(o.x - t.x) < 14000 && Math.abs(o.z - t.z) < 14000) n++;
+      });
+      if (!near_ && v - Math.min(10, n) * 5000 < bv) [best, bv] = [t, v - Math.min(10, n) * 5000];
+    };
+    for (const u of inView[c.side])
+      if (!u.dead && Math.abs(u.speed) < 2000 && u.kind !== 'lorry')
+        put(u, u.kind === 'howitzer' ? -60000 : u.house >= 0 ? 25000 : u.foot ? 0 : -15000);
+    for (const b of found[c.side])
+      if (!b.dead && b.kind !== 'wire' && b.kind !== 'sandbags' && b.kind !== 'command')
+        put(b, b.kind === 'bunker' || b.kind === 'gunpit' ? -30000 : 20000);
+    return best;
+  };
+  /** A howitzer's gun: a salvo at a spot out of sight, whose shells come down almost together. */
+  const howl = (c: Unit) => {
+    const { near: least, wide: far, pace, rounds, gap, wait, shown } = HOWL;
+    if (tick >= c.scan && !c.shots) {
+      c.scan = tick + span(16, 34);
+      const f = c.fix;
+      if (f) {
+        const d = dist(f.x - c.x, f.z - c.z);
+        const seen = isBuilding(f) || tick - f.seen < s(5);
+        if (!alive(f)) rest(c);
+        c.target = alive(f) && seen && d >= least && d <= UNITS.howitzer.reach ? f : null;
+      } else if (tick > c.wait - s(3)) c.target = c.task === 'rush' ? null : mark(c);
+    }
+    const still = Math.abs(c.speed) < 200;
+    if (c.shots && !still) c.shots = 0;
+    const t = c.target;
+    if (!c.shots && !alive(t)) {
+      if (tick > c.fired + s(4)) c.turret = turnTo(c.turret, 0, 150);
+      return;
+    }
+    const [x, z] = c.shots ? [c.goX, c.goZ] : [t!.x, t!.z];
+    const a = (angle(x - c.x, z - c.z) - c.yaw) & 65535;
+    c.turret = turnTo(c.turret, a, 260);
+    if (!c.shots) {
+      if (!still || tick <= c.wait || Math.abs(swing(c.turret, a)) > 200) return;
+      c.shots = rounds;
+      c.gap = 0;
+      [c.goX, c.goZ] = [x, z];
+      c.reload = tick + s(4) + idiv(dist(x - c.x, z - c.z), pace);
+      c.wait = tick + span(wait[0], wait[1]);
+      say(other(c.side), 'shelled', x, z, s(75));
+    }
+    if (--c.gap > 0) return;
+    const b = roll(65536);
+    const r = isqrt(roll(1000001)) * idiv(far, 1000);
+    const px = x + idiv(isin(b) * r, TRIG_ONE);
+    const pz = z + idiv(icos(b) * r, TRIG_ONE);
+    const when = c.reload + (rounds - c.shots) * 8;
+    c.shots--;
+    c.gap = gap;
+    c.fired = tick;
+    // Their radar follows the shell back to the gun.
+    c.seen = tick + shown;
+    events.push({ t: 'howl', c });
+    later.push({ at: when - 30, k: 'shell', x: px, z: pz, ticks: 30 });
+    later.push({ at: when, k: 'fall', x: px, z: pz, what: 'heavy' });
   };
 
   const carStep = (c: Unit) => {
@@ -2176,6 +2293,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const lorry = c.kind === 'lorry';
     const tank = c.kind === 'tank';
     const quick = c.kind === 'flak';
+    const lobs = c.kind === 'howitzer';
     const t = c.target;
     const busy = alive(t) && tick - c.aimed < s(5);
     let want = 0;
@@ -2198,7 +2316,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     } else if (!c.there && tick > c.delay) {
       const d = dist(c.slotX - c.x, c.slotZ - c.z);
       const road = lorry ? haulRoad(c) : (c.group?.tracks ?? null);
-      if (d < (lorry ? 13000 : 4000)) {
+      const short = lobs && c.group && c.task !== 'rush' ? c.group.back : 0;
+      if (d < (lorry ? 13000 : 4000) || (d < short && !byWater(c.x, c.z))) {
         c.there = true;
         if (c.task === 'go' || c.task === 'rush') rest(c);
       } else if (wayTo(road, c, c.slotX, c.slotZ, 26000)) {
@@ -2207,7 +2326,11 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         want = rush || lorry ? spec.run : spec.walk;
         if (c.group?.pace && !rush) want = Math.min(paceOf[c.id] ?? c.group.pace, spec.run);
         // Stops to shoot, then on again; for what it was told to destroy it stays.
-        if (busy && !rush && !lorry) {
+        if (lobs) {
+          const f = c.fix;
+          if (f && dist(f.x - c.x, f.z - c.z) < spec.reach - 15000) want = 0;
+          else if (c.shots || (!rush && alive(t) && tick > c.wait - s(2))) want = 0;
+        } else if (busy && !rush && !lorry) {
           if (t === c.fix) want = 0;
           else if (isBuilding(t) || !t.foot || dist(t.x - c.x, t.z - c.z) < 60000) want = 0;
           else if (idiv(tick + c.id * 34, 100) % 2 === 0) want = 0;
@@ -2258,6 +2381,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       }
     }
     if (lorry) return;
+    if (lobs) return howl(c);
     // A drone comes before anything on the ground.
     if (c.sky && !c.sky.done) {
       const a = (angle(c.sky.x - c.x, c.sky.z - c.z) - c.yaw) & 65535;
@@ -2755,7 +2879,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const pz = z + idiv(icos(a) * r, TRIG_ONE);
       const when = tick + s(5.5) + (what === 'he' ? i * span(12, 22) : i * 9);
       later.push({ at: when - 30, k: 'shell', x: px, z: pz, ticks: 30 });
-      later.push({ at: when, k: 'fall', x: px, z: pz, smoke: what === 'smoke' });
+      later.push({ at: when, k: 'fall', x: px, z: pz, what });
     }
   };
 
