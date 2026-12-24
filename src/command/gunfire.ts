@@ -31,6 +31,8 @@ export function gunfire(
   /** The way the barrel points and where it ends, by the same turns as in the shader. */
   const muzzleOf = (o: Machine): { at: P3; way: P3 } => {
     const sh = shapes[o.make];
+    // Of two guns, one or the other.
+    const x = (sh.wide ?? 0) * (Math.random() < 0.5 ? -1 : 1);
     const turned = (y: number, z: number, whole: boolean): P3 => {
       const [cl, sl] = [Math.cos(o.lift), Math.sin(o.lift)];
       const [gy, gz] = whole ? [sh.gun[1], sh.gun[2]] : [0, 0];
@@ -38,7 +40,8 @@ export function gunfire(
       const z1 = (z - gz) * cl - (y - gy) * sl + gz;
       const [ct, st] = [Math.cos(o.turret), Math.sin(o.turret)];
       const tz = whole ? sh.turret[2] : 0;
-      v.set((z1 - tz) * st, y1, (z1 - tz) * ct + tz).applyQuaternion(o.q);
+      const x1 = whole ? x : 0;
+      v.set(x1 * ct + (z1 - tz) * st, y1, (z1 - tz) * ct - x1 * st + tz).applyQuaternion(o.q);
       return whole ? [v.x + o.x, v.y + o.y, v.z + o.z] : [v.x, v.y, v.z];
     };
     return { at: turned(sh.muzzle[1], sh.muzzle[2], true), way: turned(0, 1, false) };

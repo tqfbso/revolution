@@ -1,13 +1,23 @@
 // The plainest model of each soldier and vehicle, for when it is a few pixels high: made from the
 // plain one (X_far.glb), whose vertices it keeps, so that every part still moves.
-//   node tools/command/tiny.mjs
-/* global console */
+//   node tools/command/tiny.mjs [name ...]
+/* global console, process */
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 
-const SHARE = { ours: 0.24, theirs: 0.24, tank: 0.22, tank_e: 0.22, ifv: 0.22, ifv_e: 0.22 };
+const SHARE = {
+  ours: 0.24,
+  theirs: 0.24,
+  tank: 0.22,
+  tank_e: 0.22,
+  ifv: 0.22,
+  ifv_e: 0.22,
+  flak: 0.22,
+  flak_e: 0.16,
+};
+const want = process.argv.slice(2);
 const DIR = 'public/models/command';
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO()
@@ -15,6 +25,7 @@ const io = new NodeIO()
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
 for (const [name, share] of Object.entries(SHARE)) {
+  if (want.length && !want.includes(name)) continue;
   const doc = await io.read(`${DIR}/${name}_far.glb`);
   const mesh = doc.getRoot().listMeshes()[0];
   const p = mesh.listPrimitives()[0];

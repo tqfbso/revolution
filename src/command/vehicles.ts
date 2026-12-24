@@ -23,13 +23,15 @@ import { BASE, model, picture } from './models';
 type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 
-export type Make = 'tank' | 'tank_e' | 'ifv' | 'ifv_e' | 'lorry';
+export type Make = 'tank' | 'tank_e' | 'ifv' | 'ifv_e' | 'flak' | 'flak_e' | 'lorry';
 export interface Shape {
   pitch: number;
   axles: [number, number, number, number][];
   turret: [number, number, number];
   gun: [number, number, number];
   muzzle: [number, number, number];
+  /** guns this far out on either side, and none in the middle */
+  wide?: number;
 }
 
 export interface Machine {
@@ -61,15 +63,19 @@ const BARREL: Record<Make, number> = {
   tank_e: 2.64,
   ifv: 1.78,
   ifv_e: 1.38,
+  flak: 0.72,
+  flak_e: 1.32,
   lorry: 99,
 };
 
-const MAKES: Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
+/** the makes of the Brodna battle */
+const MAKES: readonly Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
 /** metres to where the plain model and the plainest take over, and the most drawn with each */
 const AWAY = [130, 320];
 const MOST = [40, 90, 240];
 
-export async function machineView(): Promise<MachineView> {
+/** Draws vehicles of these makes, and loads no others. */
+export async function machineView(makes = MAKES): Promise<MachineView> {
   const shapes = (await (await fetch(`${BASE}vehicles.json`)).json()) as Record<Make, Shape>;
   const group = new THREE.Group();
   /** by make, from the full model to the plainest */
@@ -159,7 +165,7 @@ export async function machineView(): Promise<MachineView> {
     };
 
   await Promise.all(
-    MAKES.map(async (make) => {
+    makes.map(async (make) => {
       const [g, gf, gt, map, nor] = await Promise.all([
         model(make),
         model(`${make}_far`),

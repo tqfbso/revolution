@@ -96,8 +96,8 @@ export interface Unit {
   held: number;
   /** ticks a vehicle has spent close to its spot or to the end of the way */
   close: number;
-  /** the drone a carrier's gun is following */
-  sky: Dart | null;
+  /** the drone its gun is following */
+  sky: Dart | Drone | null;
   /** a lorry's load, its place, and whether it is on the way home */
   load: number;
   fuel: number;
@@ -250,9 +250,12 @@ export interface Drone {
   from: number;
   /** ticks it takes to get there */
   go: number;
-  /** where it is now */
+  /** where it is now, and how high above the ground */
   x: number;
   z: number;
+  y: number;
+  /** brought down */
+  done: boolean;
 }
 
 /** An attack drone on its way to what its pilot has picked out. */
@@ -270,8 +273,21 @@ export interface Dart {
   done: boolean;
 }
 /** Attack drones: how far one flies in a tick, how high; how near a jammer brings it down; how far
- * a carrier and a soldier can hit it from. */
-export const DART = { pace: 1100, high: 14000, jam: 75000, flak: 170000, small: 60000 };
+ * a carrier, an anti-air gun and a soldier can hit it from. */
+export const DART = {
+  pace: 1100,
+  high: 14000,
+  jam: 75000,
+  flak: 170000,
+  guns: 320000,
+  small: 60000,
+};
+/** what brings drones down: rounds in a burst, how often it hits (in ten-thousandths), and the
+ * ticks to the next */
+const AIR = {
+  ifv: { rounds: 1, hits: 4800, wait: [28, 44] },
+  flak: { rounds: 5, hits: 7800, wait: [13, 19] },
+} as const;
 
 /** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
  * it is what a computer can still move, draw and send to friends smoothly. */
@@ -1298,13 +1314,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     events.push({ t: 'launch', d });
     say(u.side, 'launch', u.x, u.z, s(40));
   };
-  const spotOf = (d: Dart): P3 => [d.x, up(d.x, d.z) + d.y, d.z];
-  const drop = (d: Dart) => {
+  const spotOf = (d: Dart | Drone): P3 => [d.x, up(d.x, d.z) + d.y, d.z];
+  const drop = (d: Dart | Drone) => {
     if (d.done) return;
     d.done = true;
-    events.push({ t: 'downed', at: spotOf(d), d });
+    events.push({ t: 'downed', at: spotOf(d), d: 'm' in d ? d : null });
   };
-  const flak = (c: Unit, d: Dart) => {
+  const flak = (c: Unit, d: Dart | Drone, last: boolean) => {
     const a = (c.yaw + c.turret) & 65535;
     c.fired = c.seen = tick;
     events.push({
@@ -1317,7 +1333,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       ],
       to: spotOf(d),
     });
-    if (chance(4800)) drop(d);
+    if (!last || !chance(AIR[c.kind as 'ifv'].hits)) return;
+    drop(d);
+    if (c.kind === 'flak') say(c.side, 'flak:down', c.x, c.z, s(30));
   };
   const strikeOf = (d: Dart) => {
     const { t, m } = d;
@@ -1381,18 +1399,28 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         });
       }
     }
-    if (tick % 5 === 0)
-      for (const c of live) {
-        if (c.kind !== 'ifv' || c.dead) continue;
-        let bd = DART.flak;
-        c.sky = null;
-        for (const d of darts) {
-          if (d.side === c.side || d.done) continue;
-          const e = dist(d.x - c.x, d.z - c.z);
-          if (e < bd) [c.sky, bd] = [d, e];
-        }
-      }
     for (let i = darts.length - 1; i >= 0; i--) if (darts[i].done) darts.splice(i, 1);
+  };
+  /** Which drone each gun that can reach so high goes for: first those that strike, and an anti-air
+   * gun those that only look as well. */
+  const skyward = () => {
+    for (const c of live) {
+      if ((c.kind !== 'ifv' && c.kind !== 'flak') || c.dead) continue;
+      const was = c.sky;
+      c.sky = null;
+      let bd = c.kind === 'flak' ? DART.guns : DART.flak;
+      const ask = (d: Dart | Drone) => {
+        if (d.side === c.side || d.done) return;
+        const e = dist(d.x - c.x, d.z - c.z);
+        if (e < bd) [c.sky, bd] = [d, e];
+      };
+      for (const d of darts) ask(d);
+      if (!c.sky && c.kind === 'flak') for (const d of eyes) ask(d);
+      // A burst at one drone is not finished on another, or on somebody below.
+      if (c.sky === was) continue;
+      c.shots = 0;
+      if (c.sky && c.kind === 'flak') c.wait = Math.min(c.wait, tick + 8);
+    }
   };
   /** A pilot: kneels, sends one off, and makes the next ready. */
   const pilot = (u: Unit) => {
@@ -1483,7 +1511,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (Math.abs(t.speed) > 1500) p = idiv(p * 75, 100);
       if (chance(p)) {
         events.push({ t: 'strike', at: [x, y, z], wall: false, big: big ? 5000 : 2000 });
-        smash(t, big ? span(75, 150) : t.kind === 'tank' ? 2 : 15);
+        const light = isBuilding(c) || c.kind !== 'flak';
+        smash(t, big ? span(75, 150) : t.kind === 'tank' ? (light ? 2 : 1) : light ? 15 : 6);
         if (t.dead && t.kind === 'tank')
           say(c.side, isBuilding(c) ? 'kill:tank' : `kill:${c.kind}`, t.x, t.z, s(45));
       } else events.push({ t: 'blast', at: [x, up(x, z), z], r: big ? 800 : 300 });
@@ -2138,6 +2167,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const CAR_LIKE = {
     tank: { foot: 120, cars: 45, built: 110 },
     ifv: { foot: 80, cars: 100, built: 160 },
+    flak: { foot: 80, cars: 130, built: 190 },
     lorry: { foot: 0, cars: 0, built: 0 },
   };
 
@@ -2145,6 +2175,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const spec = UNITS[c.kind];
     const lorry = c.kind === 'lorry';
     const tank = c.kind === 'tank';
+    const quick = c.kind === 'flak';
     const t = c.target;
     const busy = alive(t) && tick - c.aimed < s(5);
     let want = 0;
@@ -2231,9 +2262,16 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (c.sky && !c.sky.done) {
       const a = (angle(c.sky.x - c.x, c.sky.z - c.z) - c.yaw) & 65535;
       c.turret = turnTo(c.turret, a, 900);
-      if (Math.abs(swing(c.turret, a)) < 1300 && tick > c.wait) {
-        flak(c, c.sky);
-        c.wait = tick + span(28, 44);
+      const o = AIR[c.kind as 'ifv'];
+      if (c.shots > 0) {
+        if (--c.gap > 0) return;
+        c.gap = 2;
+        flak(c, c.sky, --c.shots === 0);
+      } else if (Math.abs(swing(c.turret, a)) < 1300 && tick > c.wait) {
+        c.shots = o.rounds - 1;
+        c.gap = 2;
+        flak(c, c.sky, o.rounds === 1);
+        c.wait = tick + span(o.wait[0], o.wait[1]);
       }
       return;
     }
@@ -2263,13 +2301,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (c.shots > 0) {
       if (--c.gap <= 0) {
         c.shots--;
-        c.gap = 5;
+        c.gap = quick ? 3 : 5;
         gun(c, e, (c.yaw + c.turret) & 65535, tank, c.shots === 0);
       }
     } else if (off < 320 && tick > c.wait && (!tank || Math.abs(c.speed) < 2600)) {
-      c.shots = tank ? 1 : 3 + roll(3);
+      c.shots = tank ? 1 : quick ? 6 + roll(3) : 3 + roll(3);
       c.gap = 0;
-      c.wait = tick + (tank ? span(115, 165) : span(60, 105));
+      c.wait = tick + (tank ? span(115, 165) : quick ? span(52, 88) : span(60, 105));
     }
   };
 
@@ -2704,7 +2742,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     b.aim = angle(x - b.x, z - b.z);
     if (what === 'eyes') {
       const go = Math.max(20, idiv(dist(x - b.x, z - b.z), EYES.pace));
-      eyes.push({ side, x0: b.x, z0: b.z, x1: x, z1: z, from: tick, go, x: b.x, z: b.z });
+      const to = { x0: b.x, z0: b.z, x1: x, z1: z };
+      eyes.push({ side, ...to, from: tick, go, x: b.x, z: b.z, y: 25000, done: false });
       return;
     }
     say(side, what === 'he' ? 'shot' : 'smokeshot', x, z, 0);
@@ -2946,9 +2985,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         const k = Math.min(e.go, t, 2 * e.go + EYES.stay - t);
         e.x = e.x0 + idiv((e.x1 - e.x0) * Math.max(0, k), e.go);
         e.z = e.z0 + idiv((e.z1 - e.z0) * Math.max(0, k), e.go);
-        const lost_ = tick % 5 === 0 && jammed(other(e.side), e.x, e.z, false);
-        if (lost_) events.push({ t: 'downed', at: [e.x, up(e.x, e.z) + 25000, e.z], d: null });
-        if (k < 0 || lost_) eyes.splice(i, 1);
+        if (tick % 5 === 0 && jammed(other(e.side), e.x, e.z, false)) drop(e);
+        if (k < 0) e.done = true;
+        if (e.done) eyes.splice(i, 1);
       }
       if (tick % 5 === 0) review();
       if (tick % 20 === 3) muster();
@@ -2987,6 +3026,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         } else carStep(u);
       }
       for (const b of buildings) if (standing(b)) buildingStep(b);
+      if (tick % 5 === 0 && darts.length + eyes.length) skyward();
       if (darts.length) fly();
       lookOut();
       if (fallen) {

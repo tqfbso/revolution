@@ -5,7 +5,7 @@ import { BARN_, CHURCH_, CIVIC_, FLATS_, GARAGES_, HALL_, HOUSE_, TOWNHOUSE_ } f
 const s = (seconds: number) => seconds * 20;
 
 export type UnitKind =
-  'rifle' | 'gunner' | 'rocket' | 'pilot' | 'engineer' | 'ifv' | 'tank' | 'lorry';
+  'rifle' | 'gunner' | 'rocket' | 'pilot' | 'engineer' | 'ifv' | 'flak' | 'tank' | 'lorry';
 export type BuildingKind =
   | 'command'
   | 'depot'
@@ -122,6 +122,19 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     fuel: 40,
     time: s(26),
   },
+  flak: {
+    foot: false,
+    hp: 150,
+    run: 8600,
+    walk: 6400,
+    reach: 260000,
+    worth: 80,
+    room: 3,
+    n: 1,
+    supplies: 220,
+    fuel: 40,
+    time: s(28),
+  },
   tank: {
     foot: false,
     hp: 380,
@@ -224,7 +237,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     fuel: 0,
     time: s(56),
     needs: 'barracks',
-    trains: ['ifv'],
+    trains: ['ifv', 'flak'],
     zone: 40000,
     solid: true,
     inside: [HALL_, GARAGES_],

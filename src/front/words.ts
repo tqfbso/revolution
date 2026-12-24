@@ -29,7 +29,10 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'Barracks',
     'Trains riflemen, machine gunners, rocket teams and engineers. Most other buildings require one.',
   ],
-  motors: ['Motor pool', 'Builds carriers and repairs vehicles parked beside it.'],
+  motors: [
+    'Motor pool',
+    'Builds carriers and anti-air guns, and repairs vehicles parked beside it.',
+  ],
   armour: ['Tank shed', 'Builds tanks and repairs vehicles parked beside it.'],
   forward: [
     'Forward post',
@@ -77,7 +80,7 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
   ],
   pilot: [
     'Drone pilots',
-    `Two soldiers who fly attack drones into tanks, carriers and guns up to ${UNITS.pilot.reach / 1000} m away. Jammers, carriers and rifle fire bring drones down.`,
+    `Two soldiers who fly attack drones into tanks, carriers and guns up to ${UNITS.pilot.reach / 1000} m away. Jammers, anti-air guns, carriers and rifle fire bring drones down.`,
   ],
   engineer: [
     'Engineers',
@@ -86,6 +89,10 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
   ifv: [
     'Carrier',
     'Fast and armoured. Its cannon tears up infantry and shoots down drones, but barely scratches a tank.',
+  ],
+  flak: [
+    'Anti-air gun',
+    `Shoots down enemy drones within ${DART.guns / 1000} m, recon drones too, and tears up infantry in the open. Can't stop tanks, so keep it behind yours.`,
   ],
   tank: [
     'Tank',
@@ -104,6 +111,7 @@ const COUNTED: Record<UnitKind, [one: string, many: string]> = {
   pilot: ['drone pilot', 'drone pilots'],
   engineer: ['engineer', 'engineers'],
   ifv: ['carrier', 'carriers'],
+  flak: ['anti-air gun', 'anti-air guns'],
   tank: ['tank', 'tanks'],
   lorry: ['lorry', 'lorries'],
 };
@@ -172,6 +180,8 @@ export function report(key: string): Said | null {
     case 'shot':
     case 'smokeshot':
       return one([`M:${what}`]);
+    case 'flak':
+      return one(both(key));
     case 'hit':
     case 'kill':
     case 'lost':
