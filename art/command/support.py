@@ -1,13 +1,16 @@
 """The vehicles that support the others, at true size, with the parts vehicles.py describes: the
-anti-aircraft guns and the howitzers, ours on eight wheels and theirs on tracks.
+anti-aircraft guns and the howitzers, ours on eight wheels and theirs on tracks, and the tanks that
+clear mines.
 """
 
 import math
 
 from vehicles import (
+    Surface,
     antenna,
     carrier_theirs,
     hatch,
+    hull_ours,
     hull_theirs,
     lights,
     machinegun,
@@ -340,7 +343,131 @@ def howitzer_theirs():
     return b
 
 
-ALL = dict(flak=flak_ours, flak_e=flak_theirs, howitzer=howitzer_ours, howitzer_e=howitzer_theirs)
+# ---- the mine-clearing tanks ------------------------------------------------------------------
+
+
+def plough_ours():
+    """On our tank's hull: a box of armour for a turret, a digger's arm along it, a plough ahead."""
+    b = start()
+    p = paints("4d5540", "2c2c27", "5f4a35")
+    p["m"] = Surface("lip", "8c3a2c", 0.8)
+    p["k"] = Surface("lip2", "b9b3a2", 0.8)
+    a = p["a"]
+    hull_ours(b, p)
+    b.prism([(-1.85, 1.66), (-1.05, 2.52), (1.55, 2.62), (1.85, 2.45), (1.85, 1.70)], "x", -1.30, 1.30, a, 0.03)
+    for s in (1, -1):
+        b.box((s * 1.36, 0.25, 2.06), (0.12, 2.5, 0.56), a, 0.02)
+        for j in range(3):
+            b.box((s * 1.43, -0.55 + 0.82 * j, 2.16), (0.03, 0.12, 0.05), p["s"], 0.005)
+        for j in range(4):
+            b.tube([(s * (0.62 + 0.13 * j), -1.36, 2.28), (s * (0.68 + 0.15 * j), -1.56, 2.42)], 0.042, p["s"], 8)
+        # what drops the poles that mark the lane, one on each side at the back
+        b.box((s * 1.62, 2.35, 1.98), (0.34, 1.05, 0.52), a, 0.03)
+        for j in range(5):
+            b.tube([(s * 1.62, 1.95 + 0.2 * j, 2.2), (s * 1.62, 1.95 + 0.2 * j, 2.62)], 0.022, p["x"], 6)
+    hatch(b, -0.55, 0.0, 2.60, 0.34, p)
+    scopes(b, -0.55, 0.0, 2.60, 0.43, 8, p)
+    hatch(b, -0.55, 0.95, 2.63, 0.33, p)
+    machinegun(b, -0.55, -0.55, 2.86, p)
+    b.box((-0.1, -0.85, 2.68), (0.30, 0.34, 0.24), a, 0.03)
+    b.box((-0.1, -1.03, 2.69), (0.20, 0.02, 0.13), p["g"], 0.006)
+    antenna(b, -1.05, 1.55, 2.55, 1.9, p)
+    # the arm, folded: a boom forward from the back corner, the stick back along it, the bucket
+    x = 0.78
+    b.disc((x, 1.85, 2.02), 0.40, 0.62, a, "z", 18, bevel=0.03)
+    b.box((x, 1.85, 2.55), (0.46, 0.50, 0.50), a, 0.04)
+    b.prism([(1.95, 2.62), (1.70, 2.98), (-1.10, 3.02), (-1.42, 2.86), (-1.10, 2.74), (1.60, 2.62)], "x", x - 0.15, x + 0.15, a, 0.02)
+    b.prism([(-1.45, 2.92), (-1.20, 3.10), (0.95, 3.26), (1.00, 3.10), (-1.20, 2.90)], "x", x - 0.11, x + 0.11, a, 0.02)
+    b.tube([(x, 0.9, 3.06), (x, -0.9, 3.10)], 0.055, p["s"], 8)
+    b.tube([(x - 0.21, 1.6, 2.72), (x - 0.21, 0.0, 2.80)], 0.06, p["s"], 8)
+    b.prism([(0.95, 3.30), (1.55, 3.34), (1.82, 3.05), (1.62, 2.98), (1.25, 3.08), (0.98, 3.06)], "x", x - 0.42, x + 0.42, p["s"], 0.015)
+    rack(b, (-1.15, 1.9, 1.86), (0.3, 2.35, 2.36), p)
+    stow(b, ((-1.10, 1.93, 1.88), (0.25, 2.30, 2.32)), p, 21)
+    # the plough: two wings that meet in a point, teeth under them, skids, and the arms they hang on
+    b.part = 2
+    g = 1.02
+    for s in (1, -1):
+        rows = []
+        for x_, y_ in ((0.0, -6.05), (0.75, -5.62), (1.55, -5.12), (2.28, -4.62)):
+            # curved like a ploughshare: the foot ahead, the middle back, the lip ahead again
+            rows.append([(s * x_, y_ + d, z) for d, z in ((-0.16, 0.10), (0.06, 0.34), (0.10, 0.62), (0.0, 0.92), (-0.16, 1.10), (0.02, 1.12), (0.18, 0.92), (0.26, 0.60), (0.20, 0.30), (0.0, 0.08))])
+        b.loft(rows, p["s"], True, False)
+        for j in range(6):
+            x_ = 0.22 + 0.38 * j
+            y_ = -6.05 + 0.635 * x_
+            b.prism([(y_ - 0.55, -0.06), (y_ - 0.05, 0.36), (y_ + 0.10, 0.34), (y_ - 0.12, 0.06)], "x", s * x_ - 0.045, s * x_ + 0.045, p["s"], 0.008)
+        b.prism([(-3.45, 0.92), (-3.45, 1.14), (-4.95, 0.86), (-5.35, 0.62), (-5.25, 0.46), (-4.75, 0.62)], "x", s * 0.92 - 0.11, s * 0.92 + 0.11, a, 0.02)
+        b.tube([(s * 0.62, -3.35, 1.30), (s * 0.62, -4.85, 0.98)], 0.065, p["s"], 8)
+        b.tube([(s * 2.0, -4.62, 0.62), (s * 0.95, -4.10, 0.95)], 0.06, a, 8)
+        b.disc((s * 1.62, -4.45, 0.24), 0.24, 0.16, p["r"], "x", 16, bevel=0.02)
+        b.box((s * 1.62, -4.68, 0.46), (0.10, 0.50, 0.12), a, 0.015)
+        for j in range(3):  # the lip is marked so that the crew sees its ends
+            b.box((s * (1.98 + 0.10 * j), -4.94 + 0.065 * j, 1.16), (0.07, 0.05, 0.16), p["k"] if j % 2 else p["m"], 0.004)
+    b.box((0, -4.55, 0.86), (1.95, 0.16, 0.16), a, 0.02)
+    b.part = 0
+    for s in (1, -1):
+        b.box((s * 0.92, -3.52, 1.02), (0.40, 0.36, 0.40), a, 0.03)
+    b.pivot = (0, 0, 1.66), (0, -3.50, g), (0, -6.6, 0.4)
+    return b
+
+
+def plough_theirs():
+    """On their tank's hull: a low box of armour under bricks, and rollers pushed ahead of it."""
+    b = start()
+    p = paints("474c36", None, None)
+    a = p["a"]
+    hull_theirs(b, p)
+    b.prism([(-1.35, 1.40), (-0.95, 1.92), (1.35, 1.98), (1.62, 1.44)], "x", -1.25, 1.25, a, 0.03)
+    for i in range(5):
+        for j in range(2):
+            b.box((-0.92 + 0.46 * i, -1.20 + 0.19 * j, 1.58 + 0.23 * j), (0.42, 0.10, 0.24), a, 0.015, (-38, 0, 0))
+    for s in (1, -1):
+        for j in range(4):
+            b.box((s * 1.31, -0.70 + 0.56 * j, 1.70), (0.12, 0.52, 0.36), a, 0.018)
+        b.box((s * 0.75, 1.15, 2.06), (0.80, 0.70, 0.20), p["o"], 0.03)
+    b.disc((0.45, -0.15, 1.98), 0.44, 0.18, a, "z", 20, bevel=0.03)
+    hatch(b, 0.45, -0.14, 2.09, 0.32, p)
+    scopes(b, 0.45, -0.14, 2.08, 0.42, 7, p)
+    machinegun(b, 0.45, -0.58, 2.28, p)
+    hatch(b, -0.50, 0.05, 1.96, 0.33, p)
+    b.box((-0.50, -0.62, 1.98), (0.32, 0.36, 0.22), a, 0.03)
+    b.box((-0.50, -0.81, 1.99), (0.22, 0.02, 0.12), p["g"], 0.006)
+    antenna(b, -0.95, 1.05, 1.98, 2.0, p)
+    b.tube([(-0.95, 1.72, 1.62), (0.95, 1.72, 1.62)], 0.13, p["c"], 10)
+    # the frame that pushes the rollers
+    for s in (1, -1):
+        b.box((s * 0.80, -3.15, 0.86), (0.34, 0.30, 0.42), a, 0.03)
+        b.prism([(-3.15, 0.72), (-3.15, 1.00), (-4.35, 1.10), (-5.15, 0.74), (-5.10, 0.52), (-4.25, 0.80)], "x", s * 0.80 - 0.10, s * 0.80 + 0.10, a, 0.02)
+        b.box((s * 1.22, -4.55, 1.02), (1.25, 0.20, 0.20), a, 0.02)
+        for x_ in (0.62, 1.84):
+            b.prism([(-4.45, 0.92), (-4.45, 1.12), (-5.30, 0.62), (-5.30, 0.42)], "x", s * x_ - 0.04, s * x_ + 0.04, a, 0.01)
+        b.box((s * 1.22, -4.62, 1.22), (0.90, 0.34, 0.22), p["s"], 0.03)  # weights
+        b.tube([(s * 0.45, -3.05, 1.20), (s * 0.55, -4.45, 1.12)], 0.03, p["s"], 6)
+    b.tube([(-0.62, -5.25, 0.36), (0, -5.32, 0.16), (0.62, -5.25, 0.36)], 0.035, p["s"], 6)  # the chain between
+    # the rollers: heavy ribbed discs, side by side
+    b.part = 10 + 8
+    for s in (1, -1):
+        for j in range(4):
+            c = s * (0.80 + 0.28 * j)
+            b.disc((c, -5.25, 0.46), 0.46, 0.20, p["s"], "x", 20, bevel=0.02)
+            b.disc((c, -5.25, 0.46), 0.20, 0.27, p["w"], "x", 12, bevel=0.01)
+            for q in range(10):
+                w = q * math.pi / 5 + j * 0.3
+                b.box((c, -5.25 + math.cos(w) * 0.46, 0.46 + math.sin(w) * 0.46), (0.19, 0.07, 0.07), p["s"], 0.006, (math.degrees(w), 0, 0))
+    b.part = 0
+    b.axles.append((8, -5.25, 0.46, 0.46))
+    b.pivot = (0, 0, 1.4), (0, -3.15, 0.86), (0, -5.7, 0.46)
+    return b
+
+
+ALL = dict(
+    flak=flak_ours,
+    flak_e=flak_theirs,
+    howitzer=howitzer_ours,
+    howitzer_e=howitzer_theirs,
+    plough=plough_ours,
+    plough_e=plough_theirs,
+)
 
 
 if __name__ == "__main__":

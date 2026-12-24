@@ -119,6 +119,21 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
   drones go for it before anything else: shoot and move. Told to go, it stops for a salvo on the way.
   Sent with others, it stays 150 m behind them. The computer keeps up to two on Normal from 16 minutes
   and three on Hard from 11, none on Easy. The numbers are in `HOWL` in `src/sim/front/war.ts`.
+- **Mines** (20 supplies for 6 m, once there is a barracks; dragged into a belt like wire). For vehicles
+  only: soldiers of both sides walk through, and so do vehicles of the side that laid them. Each length
+  holds four. One takes 110 to 170 from a vehicle, so a carrier lives through one at best and a tank
+  through two. The other side does not see them until one goes off, or until a mine clearer comes
+  within 45 m or an engineer within 20 m. From then on its drivers go round them where they can and
+  stop before them where they can not, unless told to run. Lorries wait too. Shells set mines off.
+- **Mine clearer** (260 supplies and 60 fuel, from the tank shed; "mine-clearing tank" on the radio).
+  Ours is after the Leopard 2R with its plough, theirs after the BMR-3 with rollers. It has no gun. It
+  digs up every known belt near its way, those it is sent to, and within 100 m whatever it finds when it
+  has nothing to do. Tanks behind it wait up to a minute for the way to be clear. Two engineers can do
+  the same by hand, slower and in the open: right-click the mines.
+- The computer lays belts of three lengths across streets ahead of its army and its places, never where
+  it has just seen somebody: three on Normal from 9 minutes, six on Hard from 6, none on Easy. It builds
+  a mine clearer once it knows of mines, sends engineers until then, and runs for it if it has neither.
+  The numbers are in `MINES` in `src/sim/front/war.ts`.
 
 ## Great armies
 
@@ -146,7 +161,8 @@ Whoever has no command post left has lost.
   come from the rules, never typed into a sentence.
 - One word for one thing: a **place** is captured and held, **units** are trained, buildings are
   built, repaired and demolished, a card **requires** a building, **armour** is tanks and carriers.
-- Names match what the recorded voices call them (`src/front/lines.ts`).
+- Names match what the recorded voices call them (`src/front/lines.ts`). One is shorter on its card,
+  where the full name does not fit: the mine-clearing tank is a "Mine clearer".
 - No em dashes.
 
 ## Co-op
@@ -192,6 +208,7 @@ the vehicles, and the origin is on the ground in the middle.
 | `gunpit`   | Gun pit: a towed anti-tank gun in a sandbag ring                      | 8 x 8            | 2       |
 | `sandbags` | A length of sandbag wall                                              | 2 x 0.8          | 1       |
 | `wire`     | A length of coiled wire on stakes                                     | 2 x 1            | 1       |
+| `mines`    | Two metres of a mine belt: plates in turned earth, tape on stakes     | 2 x 4.6          | 1       |
 | `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                   | 6 x 8            | 1.2     |
 
 Every vertex carries `_part` (as on the vehicles: 1 turret or gun shield, 2 barrel; everything else

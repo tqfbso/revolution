@@ -14,6 +14,7 @@ export type UnitKind =
   | 'flak'
   | 'tank'
   | 'howitzer'
+  | 'plough'
   | 'lorry';
 export type BuildingKind =
   | 'command'
@@ -29,6 +30,7 @@ export type BuildingKind =
   | 'jammer'
   | 'sandbags'
   | 'wire'
+  | 'mines'
   | 'pontoon';
 
 export interface UnitSpec {
@@ -170,6 +172,19 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     fuel: 120,
     time: s(46),
   },
+  plough: {
+    foot: false,
+    hp: 420,
+    run: 6200,
+    walk: 5000,
+    reach: 0,
+    worth: 20,
+    room: 3,
+    n: 1,
+    supplies: 260,
+    fuel: 60,
+    time: s(32),
+  },
   lorry: {
     foot: false,
     hp: 70,
@@ -273,7 +288,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     fuel: 60,
     time: s(80),
     needs: 'motors',
-    trains: ['tank', 'howitzer'],
+    trains: ['tank', 'howitzer', 'plough'],
     zone: 40000,
     solid: true,
     inside: [HALL_],
@@ -391,6 +406,21 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     inside: [],
     space: 0,
   },
+  // Its hp are its charges, `MINES.charge` to each.
+  mines: {
+    hw: 3000,
+    hl: 2300,
+    hp: 400,
+    supplies: 20,
+    fuel: 0,
+    time: s(6),
+    needs: 'barracks',
+    trains: [],
+    zone: 0,
+    solid: false,
+    inside: [],
+    space: 0,
+  },
   pontoon: {
     hw: 3000,
     hl: 4000,
@@ -406,5 +436,8 @@ export const BUILDINGS: Record<BuildingKind, BuildingSpec> = {
     space: 0,
   },
 };
+/** Laid by the length, by dragging: not a building to defend, to report or to go for. */
+export const laid = (kind: BuildingKind) =>
+  kind === 'sandbags' || kind === 'wire' || kind === 'mines';
 export const KINDS = Object.keys(BUILDINGS) as BuildingKind[];
 export const UNIT_KINDS = Object.keys(UNITS) as UnitKind[];

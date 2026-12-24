@@ -1,10 +1,10 @@
 // The computer as a player. It gives the same orders a person gives, pays the same prices and knows
 // only what its people have seen. What makes it easier or harder is how much it earns, how often
 // it looks up, and how much it gathers before it comes.
-import { icos, idiv, isin, TRIG_ONE } from '../fixed';
+import { iatan2, icos, idiv, isin, TRIG_ONE } from '../fixed';
 import { H, HALF } from '../company/field';
 import { nextInt, seedRng } from '../rng';
-import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from './kinds';
+import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
 import { BASES, PLACES } from './places';
 import {
   type Building,
@@ -49,6 +49,9 @@ interface Nerve {
   /** no howitzer before this, in minutes, 0 for never, and how many it keeps */
   howitzers: number;
   howitzersMost: number;
+  /** no mines before this, in minutes, 0 for never, and how many lengths it lays */
+  mines: number;
+  minesMost: number;
   /** the greatest army it raises, in `room` */
   room: number;
 }
@@ -73,6 +76,8 @@ export const LEVELS: Record<Level, Nerve> = {
     pilots: 0,
     howitzers: 0,
     howitzersMost: 0,
+    mines: 0,
+    minesMost: 0,
     room: 42,
   },
   normal: {
@@ -95,6 +100,8 @@ export const LEVELS: Record<Level, Nerve> = {
     pilots: 12,
     howitzers: 16,
     howitzersMost: 2,
+    mines: 9,
+    minesMost: 9,
     room: 170,
   },
   hard: {
@@ -117,6 +124,8 @@ export const LEVELS: Record<Level, Nerve> = {
     pilots: 8,
     howitzers: 11,
     howitzersMost: 3,
+    mines: 6,
+    minesMost: 18,
     room: 420,
   },
 };
@@ -181,7 +190,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   const worth = (u: Unit) => idiv(UNITS[u.kind].worth * u.hp, UNITS[u.kind].hp);
   const sum = (l: Unit[]) => l.reduce((n, u) => n + worth(u), 0);
-  const fighter = (u: Unit) => u.kind !== 'lorry' && u.kind !== 'engineer' && u.kind !== 'howitzer';
+  const fighter = (u: Unit) =>
+    u.kind !== 'lorry' && u.kind !== 'engineer' && u.kind !== 'howitzer' && u.kind !== 'plough';
   const living = (ids: number[]) =>
     ids.map((i) => w.units[i]).filter((u) => !u.dead && !u.gone && u.side === side);
   const middle = (l: Unit[]) => ({
@@ -316,6 +326,69 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     }
     return false;
   };
+  /** A belt of mines, three lengths, across a street that leads from the other side to its own. */
+  const sow = (): boolean => {
+    if (!nerve.mines || w.tick < nerve.mines * 60 * TPS) return false;
+    const cost = 3 * BUILDINGS.mines.supplies;
+    if (w.store[side].supplies < cost + 100 || !w.has(side, 'barracks')) return false;
+    const mine = w.buildings.filter((b) => b.side === side && !b.dead && b.kind === 'mines');
+    if (mine.length + 3 > nerve.minesMost) return false;
+    // Ahead of where the army waits, or of a place it holds.
+    const held = PLACES.filter((_, i) => w.holds[i].side === side);
+    const from = held.length && roll(2) ? held[roll(held.length)] : post();
+    const d = dist(far.x - from.x, far.z - from.z) || 1;
+    const to = iatan2(far.x - from.x, far.z - from.z);
+    for (let i = 0; i < 8; i++) {
+      const l = 15000 + roll(45000);
+      const x = from.x + idiv((far.x - from.x) * l, d) + roll(50000) - 25000;
+      const z = from.z + idiv((far.z - from.z) * l, d) + roll(50000) - 25000;
+      if (Math.abs(x) > HALF - 20000 || Math.abs(z) > HALF - 20000) continue;
+      if (g.tracks[g.cellOf(x, z)] !== 6 || threat(x, z, 120000) > 0) continue;
+      if (mine.some((b) => dist(b.x - x, b.z - z) < 30000)) continue;
+      const [sn, cs] = [isin(to), icos(to)];
+      const row = [-6000, 0, 6000].map((k) => ({
+        x: x + idiv(cs * k, TRIG_ONE),
+        z: z - idiv(sn * k, TRIG_ONE),
+      }));
+      if (row.some((p) => w.refuse(side, 'mines', p.x, p.z, to, -1))) continue;
+      for (const p of row)
+        out.push({ k: 'build', side, units: [], kind: 'mines', ...p, yaw: to, house: -1 });
+      return true;
+    }
+    return false;
+  };
+  /** Mines that lie in its way: a mine-clearing tank goes for them, or two engineers. Without
+   * either, those who wait before them for long run for it. */
+  const clear = () => {
+    const known = w.sown[side].filter((b) => b.known && !b.dead);
+    if (!known.length) return;
+    const mine = w.live.filter((u) => u.side === side && !u.dead);
+    const near = (u: Unit) => {
+      let best: Building | null = null;
+      let bd = 400000;
+      for (const b of known) {
+        const d = dist(b.x - u.x, b.z - u.z);
+        if (d < bd) [best, bd] = [b, d];
+      }
+      return best;
+    };
+    const send = (l: Unit[]) => {
+      const b = l.length ? near(l[0]) : null;
+      if (b) out.push({ k: 'hit', side, units: l.map((u) => u.id), unit: -1, building: b.id });
+    };
+    const ploughs = mine.filter((u) => u.kind === 'plough');
+    for (const u of ploughs) if (u.task === 'idle') send([u]);
+    if (
+      !ploughs.length &&
+      !mine.some((u) => u.kind === 'engineer' && known.some((b) => b.id === u.work))
+    )
+      send(mine.filter((u) => u.kind === 'engineer' && u.work < 0).slice(0, 2));
+    if (!aimAt || ploughs.length) return;
+    const stuck = living(force).filter(
+      (u) => !u.foot && u.task === 'idle' && known.some((b) => dist(b.x - u.x, b.z - u.z) < 24000),
+    );
+    go(stuck, aimAt.x, aimAt.z, true);
+  };
   const spotOf = (i: number) => ({ x: PLACES[i].x, z: PLACES[i].z });
 
   /** Whether the other side has something that stops a tank. */
@@ -389,7 +462,10 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
           make('ifv');
       } else if (b.kind === 'armour') {
         const late = nerve.howitzers && minutes >= nerve.howitzers;
-        if (late && strong && n('tank') && n('howitzer') < nerve.howitzersMost) make('howitzer');
+        const mines = w.sown[side].some((q) => q.known && !q.dead);
+        if (mines && n('tank') && !n('plough')) make('plough');
+        else if (late && strong && n('tank') && n('howitzer') < nerve.howitzersMost)
+          make('howitzer');
         else if (mayTank() && armour() < most()) make('tank');
       }
     }
@@ -485,7 +561,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     }
     if (late) {
       for (const b of w.found[side])
-        if (b.kind !== 'wire' && b.kind !== 'sandbags' && b.kind !== 'pontoon')
+        if (!laid(b.kind) && b.kind !== 'pontoon')
           put(b.x, b.z, b, b.kind === 'command' ? 40000 : 60000);
       if (waves > 1 || !best) put(far.x, far.z, null, 90000);
     }
@@ -591,8 +667,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (n > worst) [at, worst] = [{ x, z }, n];
     };
     for (const b of w.buildings)
-      if (b.side === side && !b.dead && b.kind !== 'wire' && b.kind !== 'sandbags')
-        put(b.x, b.z, 95000);
+      if (b.side === side && !b.dead && !laid(b.kind)) put(b.x, b.z, 95000);
     PLACES.forEach((p, i) => {
       if (w.holds[i].side === side) put(p.x, p.z, 70000);
     });
@@ -636,12 +711,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     }
     if (!best)
       for (const b of w.found[side])
-        if (
-          !b.dead &&
-          b.kind !== 'wire' &&
-          b.kind !== 'sandbags' &&
-          w.ready(side, 'he', b.x, b.z)
-        ) {
+        if (!b.dead && !laid(b.kind) && w.ready(side, 'he', b.x, b.z)) {
           if (!best || (isBuilding(best) && BUILDINGS[b.kind].hp < BUILDINGS[best.kind].hp))
             best = b;
         }
@@ -687,14 +757,15 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         if (w.tick - m.at > TPS * 45 || w.units[id].dead) memory.delete(id);
       for (const id of garrison) if (w.units[id].dead) garrison.delete(id);
 
-      const sites = w.buildings.filter((b) => b.side === side && !b.dead && b.done < b.need);
+      const all = w.buildings.filter((b) => b.side === side && !b.dead && b.done < b.need);
+      const sites = all.filter((b) => b.kind !== 'mines');
       if (sites.length < nerve.sites && !across()) {
         const a = stage % 3 === 0 ? (outwards() ?? wants()) : wants();
         put_by = { supplies: 0, fuel: 0 };
         if (a && !tryBuild(a.kind, a.x, a.z, a.reach)) put_by = w.price(a.kind, false);
       }
       // A site nobody is at.
-      for (const b of sites)
+      for (const b of all)
         if (!w.live.some((u) => u.side === side && u.work === b.id)) {
           const e = w.live.filter((u) => u.side === side && u.kind === 'engineer' && u.work < 0);
           if (e.length)
@@ -706,6 +777,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       attack(busy);
       if (stage % 2 === 0) guns();
       if (stage % 5 === 0) battery();
+      if (stage % 4 === 2) clear();
+      if (stage % 9 === 4 && !busy) sow();
       // New ones gather ahead of the base.
       if (stage % 4 === 1 && !busy) {
         const p = post();

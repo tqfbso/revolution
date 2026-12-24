@@ -9,7 +9,7 @@ import { nextInt, seedRng } from '../rng';
 import { cellOf, cellX, cellZ, type Field, H, HALF, N } from '../company/field';
 import { dir, downhill } from '../company/ways';
 import { openGround, OWN, type Road } from './ground';
-import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from './kinds';
+import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
 import { BASES, PLACES } from './places';
 
 /** ticks in a second */
@@ -99,6 +99,9 @@ export interface Unit {
   held: number;
   /** ticks a vehicle has spent close to its spot or to the end of the way */
   close: number;
+  /** when a mine last went off under it, and the ticks it has waited in front of known ones */
+  mine: number;
+  halt: number;
   /** the drone its gun is following */
   sky: Dart | Drone | null;
   /** a lorry's load, its place, and whether it is on the way home */
@@ -307,6 +310,16 @@ export const HOWL = {
   shown: s(8),
 } as const;
 
+/** Mines: what one takes of its field, how near a mine-clearing tank and an engineer find them; how
+ * far a tank that has nothing to do goes for some, and how fast it drives with the plough down. */
+export const MINES = {
+  charge: 100,
+  plough: 45000,
+  engineer: 20000,
+  idle: 100000,
+  pace: 2400,
+} as const;
+
 /** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
  * it is what a computer can still move, draw and send to friends smoothly. */
 export const ROOM = 500;
@@ -479,10 +492,15 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   /** Enemies each side can see just now, and enemy buildings it has found. */
   const inView: [Unit[], Unit[]] = [[], []];
   const found: [Building[], Building[]] = [[], []];
+  /** the mines of the other side, whether it knows of them or not */
+  const sown: [Building[], Building[]] = [[], []];
   const review = () => {
     for (const side of [0, 1] as Side[]) {
       inView[side] = live.filter((u) => u.side !== side && tick - u.seen < s(5));
-      found[side] = buildings.filter((b) => b.side !== side && !b.dead && b.known);
+      found[side] = buildings.filter(
+        (b) => b.side !== side && !b.dead && b.known && b.kind !== 'mines',
+      );
+      sown[side] = buildings.filter((b) => b.side !== side && b.kind === 'mines' && standing(b));
     }
   };
 
@@ -538,6 +556,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       smoked: NEVER,
       held: 0,
       close: 0,
+      mine: NEVER,
+      halt: 0,
       sky: null,
       load: 0,
       fuel: 0,
@@ -742,7 +762,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       u.into = -1;
       u.work = -1;
       u.fix = null;
-      u.held = u.close = 0;
+      u.held = u.close = u.halt = 0;
       u.back = NEVER;
       u.tube = 0;
       u.delay = tick + (u.foot ? u.luck % 7 : (u.id % 4) * 3);
@@ -930,7 +950,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (spotted(u, r)) u.seen = tick;
     }
     for (const b of buildings)
-      if (!b.dead && !b.known && (b.id + tick) % 20 === 0)
+      if (!b.dead && !b.known && b.kind !== 'mines' && (b.id + tick) % 20 === 0)
         b.known = spotted(b, b.house >= 0 ? 70000 : 240000);
   };
 
@@ -1022,7 +1042,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           if (u.foot) hurt(u, u.x, u.z + 1000, 200);
           else smash(u, 1000);
         }
-    if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'baselost', b.x, b.z, s(12));
+    if (!laid(b.kind)) say(b.side, 'baselost', b.x, b.z, s(12));
   };
   const batter = (b: Building, k: number) => {
     if (b.dead) return;
@@ -1032,7 +1052,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (b.kind === 'command') {
       say(b.side, 'posthit', b.x, b.z, s(45));
       if (b.hp * 10 < b.full * 4) say(other(b.side), 'finish', b.x, b.z, s(150));
-    } else if (b.kind !== 'sandbags' && b.kind !== 'wire') say(b.side, 'basehit', b.x, b.z, s(45));
+    } else if (!laid(b.kind)) say(b.side, 'basehit', b.x, b.z, s(45));
     if (b.hp <= 0) lose(b);
   };
   /** Harm to a house: when it has had enough it falls on whoever is inside. */
@@ -1945,6 +1965,92 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
   };
 
+  // ---------------------------------------------------------------- mines
+  /** One goes off under a vehicle: it stops, and backs out unless it was told to run for it. */
+  const tread = (c: Unit) => {
+    if (tick - c.mine < s(1.5)) return;
+    for (const b of sown[c.side]) {
+      if (b.dead || Math.abs(b.x - c.x) > 9000 || Math.abs(b.z - c.z) > 9000) continue;
+      if (!near(b, c.x, c.z, 1500)) continue;
+      c.mine = tick;
+      events.push({ t: 'blast', at: [c.x, up(c.x, c.z), c.z], r: 1250 });
+      burst(c.x, c.z, 4500, 3600, c.x, c.z + 1000);
+      batter(b, MINES.charge);
+      c.speed = idiv(c.speed, 4);
+      say(c.side, 'mines', c.x, c.z, s(25));
+      smash(c, span(110, 170));
+      if (c.dead || c.task === 'rush' || c.kind === 'lorry') return;
+      rest(c);
+      c.back = Math.max(c.back, tick + s(3));
+      return;
+    }
+  };
+  /** Whether known mines lie at a point. */
+  const mined = (side: Side, x: number, z: number, r: number): Building | null => {
+    for (const b of sown[side])
+      if (
+        b.known &&
+        !b.dead &&
+        Math.abs(b.x - x) < 9000 &&
+        Math.abs(b.z - z) < 9000 &&
+        near(b, x, z, r)
+      )
+        return b;
+    return null;
+  };
+  /** The nearest mines of the other side's that a side knows of. */
+  const nextMines = (side: Side, x: number, z: number, r: number): Building | null => {
+    let best: Building | null = null;
+    for (const b of sown[side]) {
+      if (b.dead || !b.known) continue;
+      const d = dist(b.x - x, b.z - z);
+      if (d < r) [best, r] = [b, d];
+    }
+    return best;
+  };
+  /** A field has been taken up. */
+  const lift = (b: Building, side: Side) => {
+    if (b.dead) return;
+    lose(b);
+    if (!nextMines(side, b.x, b.z, 30000)) say(side, 'plough:clear', b.x, b.z, s(12));
+  };
+  /** Sends whoever can to clear some mines; the others only as far as they can go. */
+  const toClear = (l: Unit[], b: Building) => {
+    toWork(l, b);
+    const p = l.filter((u) => u.kind === 'plough');
+    send(p, b.x, b.z, 'hit', false);
+    for (const u of p) u.fix = b;
+  };
+  /** Whether somebody is about who is clearing the way, or can. */
+  const helped = (c: Unit): boolean => {
+    let yes = false;
+    around(c.x, c.z, 90000, (u) => {
+      if (u.side !== c.side) return;
+      if (u.kind === 'plough') yes = true;
+      else if (u.kind === 'engineer' && u.work >= 0 && buildings[u.work].side !== u.side)
+        yes = true;
+    });
+    return yes;
+  };
+  /** Once a second: mines come to light, and mine-clearing tanks with nothing to do see to them. */
+  const sweep = () => {
+    for (const side of [0, 1] as Side[])
+      for (const b of sown[side]) {
+        if (b.known || b.dead) continue;
+        around(b.x, b.z, MINES.plough, (u) => {
+          if (u.side !== side || b.known) return;
+          const r = u.kind === 'plough' ? MINES.plough : u.kind === 'engineer' ? MINES.engineer : 0;
+          if (dist(u.x - b.x, u.z - b.z) < r) b.known = true;
+        });
+        if (b.known) say(side, 'mines', b.x, b.z, s(25));
+      }
+    for (const u of live) {
+      if (u.dead || u.kind !== 'plough' || u.task !== 'idle' || tick - u.told < s(4)) continue;
+      const b = nextMines(u.side, u.x, u.z, MINES.idle);
+      if (b) toClear([u], b);
+    }
+  };
+
   // ---------------------------------------------------------------- engineers
   /** Where an engineer stands to work on a building. */
   const bench = (u: Unit, b: Building) => {
@@ -2011,6 +2117,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const labour = (u: Unit) => {
     const b = buildings[u.work];
     u.yaw = turnTo(u.yaw, b ? angle(b.x - u.x, b.z - u.z) : u.yaw, 14 * DEG);
+    if (b && !b.dead && b.side !== u.side) {
+      // Mines of the other side's: taken up one by one.
+      b.hp -= 2;
+      if (b.hp <= 0) lift(b, u.side);
+      return;
+    }
     if (!b || b.dead || (b.done >= b.need && b.hp >= b.full)) {
       u.work = -1;
       rest(u);
@@ -2025,8 +2137,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       tally[b.side].built++;
       if (b.kind === 'pontoon')
         g.lay(b.id, b.x, b.z, b.yaw, idiv(dist(b.x1 - b.x, b.z1 - b.z), 2) + 1000);
-      else if (b.kind !== 'sandbags' && b.kind !== 'wire')
-        say(b.side, `built:${b.kind}`, b.x, b.z, 0);
+      else if (!laid(b.kind)) say(b.side, `built:${b.kind}`, b.x, b.z, 0);
     } else if (tick % 2 === 0) b.hp = Math.min(b.full, b.hp + 2);
   };
   /** Engineers with nothing to do look for something: a site, then what is damaged. */
@@ -2042,6 +2153,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       for (const b of buildings) {
         if (b.side !== u.side || b.dead) continue;
         const site = b.done < b.need;
+        if (!site && b.kind === 'mines') continue;
         if (!site && (b.hp * 100 > b.full * 92 || tick - b.hit < s(10))) continue;
         const d = dist(b.x - u.x, b.z - u.z) + (site ? 0 : 40000);
         if (d > 110000 && (!site || manned.has(b.id))) continue;
@@ -2066,6 +2178,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     // Keep to the right, so that two columns pass each other.
     const right = -7 * DEG;
     if (c.held > s(6)) return steered;
+    // One who knows of mines goes round them where he can.
+    const wary = c.kind !== 'plough' && c.task !== 'rush' && !!nextMines(c.side, c.x, c.z, 22000);
     const wide = c.held > s(3) ? 2700 : 3500;
     const by: Unit[] = [];
     // Whoever is further along the way goes first, so that in a crowd there is always one who can.
@@ -2089,7 +2203,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const [sn, cs] = [isin(h), icos(h)];
       let clear = 13000;
       for (let l = 2000; l <= 12000; l += 2000)
-        if (!g.free(c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), g.tracks)) {
+        if (
+          !g.free(c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), g.tracks) ||
+          (wary && mined(c.side, c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), 2200))
+        ) {
           clear = l - 2000;
           break;
         }
@@ -2117,6 +2234,37 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     return steered;
   };
   const wrecks: Unit[] = [];
+  /** Whether a vehicle has known mines right before it. */
+  const before = (c: Unit, a: number): boolean => {
+    const [sn, cs] = [isin(a), icos(a)];
+    for (let l = 3000; l <= 9000; l += 2000)
+      if (mined(c.side, c.x + idiv(sn * l, TRIG_ONE), c.z + idiv(cs * l, TRIG_ONE), 1800))
+        return true;
+    return false;
+  };
+  /** It stands before them while somebody clears the way; when nobody does, it stays there. */
+  const waitFor = (c: Unit) => {
+    if (++c.halt === 1) say(c.side, 'mines', c.x, c.z, s(25));
+    if (c.kind === 'lorry' || c.halt % 40) return;
+    if (c.halt >= s(60) || !helped(c)) rest(c);
+  };
+  /** The plough goes through whatever lies before it; now and then one goes off against it. */
+  const clear = (c: Unit) => {
+    if (c.fix && !alive(c.fix)) rest(c);
+    if (c.speed < 200) return;
+    const x = c.x + idiv(isin(c.yaw) * 4500, TRIG_ONE);
+    const z = c.z + idiv(icos(c.yaw) * 4500, TRIG_ONE);
+    const b = mined(c.side, x, z, 1200);
+    if (!b) return;
+    for (let i = 0; i < 2; i++)
+      if (chance(4500))
+        events.push({
+          t: 'blast',
+          at: [x + span(-1800, 1800), up(x, z), z + span(0, 900)],
+          r: 650,
+        });
+    lift(b, c.side);
+  };
   /** Stopped by a wreck, a driver leans on it until it is out of the way: no wreck closes a bridge. */
   const shove = (c: Unit): boolean => {
     const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
@@ -2201,6 +2349,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     ifv: { foot: 80, cars: 100, built: 160 },
     flak: { foot: 80, cars: 130, built: 190 },
     howitzer: { foot: 100, cars: 100, built: 100 },
+    plough: { foot: 0, cars: 0, built: 0 },
     lorry: { foot: 0, cars: 0, built: 0 },
   };
 
@@ -2236,7 +2385,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (!u.dead && Math.abs(u.speed) < 2000 && u.kind !== 'lorry')
         put(u, u.kind === 'howitzer' ? -60000 : u.house >= 0 ? 25000 : u.foot ? 0 : -15000);
     for (const b of found[c.side])
-      if (!b.dead && b.kind !== 'wire' && b.kind !== 'sandbags' && b.kind !== 'command')
+      if (!b.dead && !laid(b.kind) && b.kind !== 'command')
         put(b, b.kind === 'bunker' || b.kind === 'gunpit' ? -30000 : 20000);
     return best;
   };
@@ -2297,6 +2446,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const t = c.target;
     const busy = alive(t) && tick - c.aimed < s(5);
     let want = 0;
+    const digs = c.kind === 'plough' ? nextMines(c.side, c.x, c.z, MINES.plough) : null;
     if (c.back > tick) {
       want = -3800;
       const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
@@ -2321,7 +2471,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         c.there = true;
         if (c.task === 'go' || c.task === 'rush') rest(c);
       } else if (wayTo(road, c, c.slotX, c.slotZ, 26000)) {
-        const a = angle(dir.x, dir.z);
+        // The plough goes for any mines near its way first.
+        const off_ = !!digs && g.clearLine(c.x, c.z, digs.x, digs.z, g.tracks);
+        const a = off_ ? angle(digs.x - c.x, digs.z - c.z) : angle(dir.x, dir.z);
         const rush = c.task === 'rush';
         want = rush || lorry ? spec.run : spec.walk;
         if (c.group?.pace && !rush) want = Math.min(paceOf[c.id] ?? c.group.pace, spec.run);
@@ -2338,16 +2490,23 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         if (want > 0) {
           const [turn, most] = steer(c, a, road);
           const to = (a + turn) & 65535;
+          if (!rush && c.kind !== 'plough' && before(c, to)) {
+            c.speed = Math.max(0, c.speed - 260);
+            waitFor(c);
+            want = 0;
+          } else c.halt = 0;
           c.yaw = turnTo(c.yaw, to, tank ? 420 : 520);
           const off = Math.abs(swing(c.yaw, to));
           if (off > 63 * DEG) want = idiv(want * 12, 100);
           else if (off > 28 * DEG) want = idiv(want, 2);
           want = Math.min(want, most);
-          const pushing = c.held > s(1.5) && shove(c);
+          if (digs && dist(digs.x - c.x, digs.z - c.z) < 14000) want = Math.min(want, MINES.pace);
+          const pushing = !c.halt && c.held > s(1.5) && shove(c);
           if (c.held > s(1) && tick % 10 === c.id % 10) makeWay(c);
           if (pushing) want = Math.max(want, 1300);
           // Counts up while it is held, and down again slowly, so that it gets clear of the place.
-          if (c.held > s(6)) c.held = c.held > s(7) ? c.held - 1 : 0;
+          if (c.halt) c.held = 0;
+          else if (c.held > s(6)) c.held = c.held > s(7) ? c.held - 1 : 0;
           else if (pushing) c.held = Math.min(c.held, s(3));
           else if (c.speed >= 700) c.held = Math.max(0, c.held - 2);
           else if (++c.held > s(6)) c.held = s(12);
@@ -2380,7 +2539,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         if (!wedged) c.speed = Math.min(c.speed, 500);
       }
     }
-    if (lorry) return;
+    if (c.kind === 'plough') return clear(c);
+    if (Math.abs(c.speed) > 200 && (tick + c.id) % 3 === 0) tread(c);
+    if (c.dead || lorry) return;
     if (lobs) return howl(c);
     // A drone comes before anything on the ground.
     if (c.sky && !c.sky.done) {
@@ -2919,6 +3080,18 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const t: Target | undefined = c.unit >= 0 ? units[c.unit] : buildings[c.building];
       const l = mine(side, c.units);
       if (!t || !alive(t) || t.side === side || !l.length) return false;
+      if (isBuilding(t) && t.kind === 'mines') {
+        if (!t.known) return false;
+        const can = (u: Unit) => u.kind === 'plough' || u.kind === 'engineer';
+        toClear(l.filter(can), t);
+        send(
+          l.filter((u) => !can(u)),
+          t.x,
+          t.z,
+          'go',
+        );
+        return true;
+      }
       send(l, t.x, t.z, 'hit');
       for (const u of l) {
         const like = u.foot ? FOOT_LIKE[u.kind as 'rifle'] : CAR_LIKE[u.kind as 'tank'];
@@ -3072,6 +3245,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     },
     inView,
     found,
+    sown,
     alive,
     standing,
     used,
@@ -3120,6 +3294,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (tick % 100 === 61) watch(1);
       if (tick % 20 === 11) clearing();
       if (tick % 20 === 15) handy();
+      if (tick % 20 === 17) sweep();
       if (tick % 10 === 0) haul();
       if (tick % 60 === 0)
         for (const side of [0, 1] as Side[])

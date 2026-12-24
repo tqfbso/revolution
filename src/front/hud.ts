@@ -33,6 +33,7 @@ export const RAISE: UnitKind[] = [
   'flak',
   'tank',
   'howitzer',
+  'plough',
   'lorry',
 ];
 const BUILD = KINDS.filter((k) => k !== 'command');

@@ -18,6 +18,8 @@ const SHARE = {
   flak_e: 0.16,
   howitzer: 0.45,
   howitzer_e: 0.14,
+  plough: 0.24,
+  plough_e: 0.2,
 };
 const want = process.argv.slice(2);
 const DIR = 'public/models/command';

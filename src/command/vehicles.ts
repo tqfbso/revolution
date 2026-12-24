@@ -24,7 +24,17 @@ type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 
 export type Make =
-  'tank' | 'tank_e' | 'ifv' | 'ifv_e' | 'flak' | 'flak_e' | 'howitzer' | 'howitzer_e' | 'lorry';
+  | 'tank'
+  | 'tank_e'
+  | 'ifv'
+  | 'ifv_e'
+  | 'flak'
+  | 'flak_e'
+  | 'howitzer'
+  | 'howitzer_e'
+  | 'plough'
+  | 'plough_e'
+  | 'lorry';
 export interface Shape {
   pitch: number;
   axles: [number, number, number, number][];
@@ -68,6 +78,8 @@ const BARREL: Record<Make, number> = {
   flak_e: 1.32,
   howitzer: 1.46,
   howitzer_e: 2.66,
+  plough: 99,
+  plough_e: 99,
   lorry: 99,
 };
 

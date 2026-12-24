@@ -4,7 +4,7 @@
 import { icos, idiv, isin, isqrt, TRIG_ONE } from '../fixed';
 import { CELL, cellOf, cellX, cellZ, type Field, H, HALF, HOUSE_WORDS, N } from '../company/field';
 import { nearest, startWay, type Way, workOn } from '../company/ways';
-import { type BuildingKind, BUILDINGS } from './kinds';
+import { type BuildingKind, BUILDINGS, laid } from './kinds';
 import { PLACES } from './places';
 
 /** In `house`, numbers from here on are buildings of the armies. */
@@ -263,7 +263,7 @@ export function openGround(f: Field) {
   const kept = new Map<number, number[]>();
   const spot = (kind: BuildingKind, x: number, z: number, yaw: number): boolean => {
     const b = BUILDINGS[kind];
-    const work_ = kind === 'sandbags' || kind === 'wire';
+    const work_ = laid(kind);
     let ok = true;
     let lo = 1 << 20;
     let hi = -(1 << 20);
@@ -294,6 +294,7 @@ export function openGround(f: Field) {
     inBox(x, z, yaw, b.hw, Math.max(b.hl, 1100), (k) => {
       was.push(k, foot[k], tracks[k], cover[k]);
       taken.add(k);
+      if (kind === 'mines') return;
       if (kind === 'wire') foot[k] = 90;
       else if (kind === 'sandbags') tracks[k] = Math.max(tracks[k], 60);
       else if (!b.solid) {
@@ -306,14 +307,14 @@ export function openGround(f: Field) {
       }
     });
     // The lee of it is cover.
-    if (kind !== 'wire')
+    if (kind !== 'wire' && kind !== 'mines')
       inBox(x, z, yaw, b.hw + 2000, b.hl + 2000, (k) => {
         if (taken.has(k) && kind !== 'sandbags') return;
         if (!was.includes(k)) was.push(k, foot[k], tracks[k], cover[k]);
         cover[k] = Math.max(cover[k], kind === 'sandbags' ? 88 : 75);
       });
     kept.set(id, was);
-    if (kind !== 'wire' && kind !== 'sandbags') changed();
+    if (!laid(kind)) changed();
   };
   /** Takes it off again; what is left is no more than rough ground. */
   const clear = (id: number, solid: boolean) => {
@@ -454,6 +455,7 @@ export function openGround(f: Field) {
     lay,
     sink,
     /** the height of the ground, in mm */
+    cellOf,
     up: (x: number, z: number) => height[cellOf(x, z)] * 10,
   };
 }
