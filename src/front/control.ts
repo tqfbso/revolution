@@ -14,7 +14,7 @@ import { answer, report, requires, type Said, type Task } from './words';
 
 type Hud = ReturnType<typeof hud>;
 type Marks = ReturnType<typeof marksView>;
-const WALL: BuildingKind[] = ['sandbags', 'wire'];
+const WALL: BuildingKind[] = ['sandbags', 'wire', 'mines'];
 /** an eighth of a turn, in the rules' measure */
 const EIGHTH = 8192;
 const WHY: Record<string, string> = {
@@ -201,7 +201,7 @@ export function control(o: {
       p.give({ k: 'hit', units: ids(), unit: foe.id, building: -1 });
       c = COL.theirs;
       if (!twice) roger('fight');
-    } else if (b && b.side !== me) {
+    } else if (b && b.side !== me && (b.kind !== 'mines' || units.some(clears))) {
       p.give({ k: 'hit', units: ids(), unit: -1, building: b.id });
       c = COL.theirs;
       if (!twice) roger('fight');
@@ -222,6 +222,8 @@ export function control(o: {
     }
     flashes.push({ x, z, until: t + 700, c });
   };
+  /** Can take up mines; for the others they are only a place to go to. */
+  const clears = (u: Unit) => u.kind === 'plough' || u.kind === 'engineer';
   const owner = (h: House): Building | null => {
     const id = w.setUp[h.id];
     const b = id >= 0 ? w.buildings[id] : null;

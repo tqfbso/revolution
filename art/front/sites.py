@@ -1138,6 +1138,33 @@ def sandbags():
     return b
 
 
+def mines():
+    """Two metres of a mine belt: turned earth with the plates just showing, tape on stakes before and
+    behind it. Lengths join end to end along x."""
+    b = Site(23)
+    r = b.r
+    for j, (x, y) in enumerate(((-0.62, -1.55), (0.42, -0.62), (-0.40, 0.42), (0.66, 1.42))):
+        x, y = x + r.uniform(-0.1, 0.1), y + r.uniform(-0.12, 0.12)
+        with b.set(step=0.15 + 0.12 * j, fate=some(0.5, sink(0.4, 0.2), gone), char=0.5):
+            b.mound(x, y, 0.46, 0.42, 0.09, "earth", 11, 3)
+        with b.set(step=0.2 + 0.12 * j, fate=gone, char=0.5):
+            z = 0.085
+            b.disc((x, y, z), 0.19, 0.05, "green", "z", 16, bevel=0.012)
+            b.disc((x, y, z + 0.032), 0.105, 0.025, "steel", "z", 12, bevel=0.006)
+    for y in (-2.25, 2.25):
+        with b.set(step=0.72, fate=some(0.4, lean(50), scatter(1.2)), char=0.6):
+            b.box((-0.98, y, 0.33), (0.045, 0.045, 0.74), "wood", 0, (r.uniform(-5, 5), r.uniform(-5, 5), 12))
+        with b.piece(step=0.86, fate=gone):
+            pts = [(-1.0, y, 0.62), (-0.5, y, 0.575), (0, y, 0.555), (0.5, y, 0.575), (1.02, y, 0.62)]
+            for i in range(4):
+                (x0, _, z0), (x1, _, z1) = pts[i], pts[i + 1]
+                b.sheet((x0, y, z0), (x1, y, z1), (x1, y, z1 + 0.05), (x0, y, z0 + 0.05), "red" if i % 2 else "white", 1, 1, True, 0.006)
+    # a sign that hangs on the tape on our own side
+    with b.piece(step=0.95, fate=scatter(1.5), char=0.5):
+        b.prism([(-0.15, 0.60), (0.15, 0.60), (0.0, 0.33)], "y", 2.235, 2.265, "red", 0.004)
+    return b
+
+
 def wire():
     """A length of coiled wire on stakes. Lengths join end to end along x."""
     b = Site(18)
@@ -1629,6 +1656,7 @@ ALL = {
     "bunker": (bunker, 1024),
     "sandbags": (sandbags, 512),
     "wire": (wire, 256),
+    "mines": (mines, 512),
     "forward": (forward, 1536),
     "mortars": (mortars, 1536),
     "drones": (drones, 1536),

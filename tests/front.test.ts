@@ -3,9 +3,9 @@ import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { openField } from '../src/sim/company/field';
 import { game } from '../src/sim/front/game';
-import { type BuildingKind, BUILDINGS } from '../src/sim/front/kinds';
+import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../src/sim/front/kinds';
 import { PLACES } from '../src/sim/front/places';
-import { type Command, war } from '../src/sim/front/war';
+import { type Building, type Command, type Unit, war } from '../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const field = openField(
@@ -348,6 +348,80 @@ describe('the Velna', () => {
     expect(left(tank)).toBeLessThan(40);
     expect(left(gun)).toBeGreaterThan(80);
     expect(left(gun)).toBeLessThan(160);
+  });
+
+  it('blows vehicles up on mines, stops them there, and lets a mine-clearing tank open the way', () => {
+    /** A belt on the way north from the base of the south, laid by the other side. */
+    const drive = (what: string[], side: 0 | 1 = 1) => {
+      const w = game(field, { seed: 3, computer: [null, null], host: 60 }).war;
+      const list = w.live
+        .filter(
+          (u) => u.side === 0 && (u.kind === 'tank' || u.kind === 'ifv' || u.kind === 'rifle'),
+        )
+        .slice(0, what.length);
+      for (const u of w.live) if (!list.includes(u)) [u.dead, u.gone] = [1, true];
+      list.forEach((u, i) => {
+        const o = UNITS[what[i] as UnitKind];
+        Object.assign(u, { kind: what[i], foot: o.foot, hp: o.hp });
+        [u.x, u.z] = [u.slotX, u.slotZ] = [
+          (-100 + (i % 3) * 8) * M,
+          (238 + Math.floor(i / 3) * 9) * M,
+        ];
+      });
+      const belt: Building[] = [];
+      for (let x = -140; x <= -40; x += 6) {
+        const b: Building = {
+          ...w.buildings[0],
+          ...{ id: w.buildings.length, side, kind: 'mines', x: x * M, z: 200 * M, yaw: 0 },
+          ...{ hp: 400, full: 400, known: false, queue: [], dead: 0 },
+          done: BUILDINGS.mines.time,
+          need: BUILDINGS.mines.time,
+        };
+        w.buildings.push(b);
+        belt.push(b);
+      }
+      const run = (seconds: number) => {
+        for (let i = 0; i < seconds * 20; i++) {
+          w.step();
+          w.events.length = 0;
+        }
+      };
+      const ids = list.map((u) => u.id);
+      w.run({ k: 'go', side: 0, units: ids, x: -92 * M, z: 160 * M, rush: false });
+      return { w, run, list, belt };
+    };
+    const over = (u: Unit) => u.z < 190 * M;
+
+    const tanks = drive(['tank', 'tank', 'rifle', 'rifle']);
+    tanks.run(60);
+    const [a, b, ...men] = tanks.list;
+    expect(a.hp + b.hp).toBeLessThan(2 * UNITS.tank.hp - 100);
+    expect(a.dead || b.dead).toBeFalsy();
+    expect([a, b].some(over)).toBe(false);
+    expect(men.every((u) => over(u) && u.hp === 100)).toBe(true);
+    expect(tanks.belt.some((q) => q.known)).toBe(true);
+
+    const helped = drive(['plough', 'tank', 'tank']);
+    helped.run(90);
+    expect(helped.list.every((u) => u.hp === UNITS[u.kind].hp)).toBe(true);
+    expect(helped.list.slice(1).every(over)).toBe(true);
+    expect(helped.belt.some((q) => q.dead)).toBe(true);
+
+    const own = drive(['tank', 'tank'], 0);
+    own.run(60);
+    expect(own.list.every((u) => over(u) && u.hp === UNITS.tank.hp)).toBe(true);
+
+    const dig = drive(['engineer', 'engineer']);
+    const clear = () => {
+      const units = dig.list.map((u) => u.id);
+      return dig.w.run({ k: 'hit', side: 0, units, unit: -1, building: dig.belt[8].id });
+    };
+    // Nobody is sent to mines that nobody knows of.
+    expect(clear()).toBe(false);
+    dig.belt[8].known = true;
+    expect(clear()).toBe(true);
+    dig.run(40);
+    expect(dig.belt[8].dead).toBeGreaterThan(0);
   });
 
   it('shoots drones down with an anti-air gun, those that only look too', () => {

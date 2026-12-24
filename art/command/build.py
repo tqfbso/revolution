@@ -116,7 +116,7 @@ def trees():
 def main(names):
     os.makedirs(lib.OUT, exist_ok=True)
     os.makedirs(lib.PUBLIC, exist_ok=True)
-    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "flak", "flak_e", "howitzer", "howitzer_e", "lorry", "smoke"]
+    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "flak", "flak_e", "howitzer", "howitzer_e", "plough", "plough_e", "lorry", "smoke"]
     for n in names or every:
         if n == "moves":
             moves.build(lib.PUBLIC)

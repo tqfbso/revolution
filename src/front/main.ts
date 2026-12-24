@@ -21,7 +21,7 @@ import { drawStreet, layStreet } from '../command/street';
 import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
-import { BUILDINGS, UNITS } from '../sim/front/kinds';
+import { BUILDINGS, laid, UNITS } from '../sim/front/kinds';
 import { PLACES } from '../sim/front/places';
 import { type Dart, EYES, type Side, TAKE } from '../sim/front/war';
 import {
@@ -96,7 +96,7 @@ const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 const EDGE = 640;
 const MAKES: Make[] = [
   ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
-  ...(['howitzer', 'howitzer_e', 'lorry'] as const),
+  ...(['howitzer', 'howitzer_e', 'plough', 'plough_e', 'lorry'] as const),
 ];
 /** pictures on the cards, made by tools/front/icons.mjs */
 const icons = new Set<string>([
@@ -109,6 +109,7 @@ const icons = new Set<string>([
   'ifv',
   'flak',
   'howitzer',
+  'plough',
   'tank',
   'lorry',
   'fire_he',
@@ -307,7 +308,7 @@ async function start() {
       if (Math.hypot(o.x - b.x / M, o.z - b.z / M) < (room + s.hw + s.hl) / 2 / M)
         ruins.splice(i, 1);
     }
-    if (b.kind === 'pontoon' || b.kind === 'sandbags' || b.kind === 'wire') return;
+    if (b.kind === 'pontoon' || laid(b.kind)) return;
     const s = BUILDINGS[b.kind];
     const [x, z, yaw] = [b.x / M, b.z / M, b.yaw * TURN];
     const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
@@ -423,7 +424,7 @@ async function start() {
     if (b.need > b.done) dust(x, y, z, 4, unseen ? 0 : 3);
     else if (b.kind !== 'pontoon') ruins.push({ ...left, ruin: true });
     if (unseen) return;
-    if (b.kind === 'sandbags' || b.kind === 'wire') return dust(x, y, z, 4, 2);
+    if (laid(b.kind)) return dust(x, y, z, 4, 2);
     const i = p.decks.indexOf(b);
     if (i >= 0) p.decks.splice(i, 1);
     const s = BUILDINGS[b.kind];
@@ -628,7 +629,7 @@ async function start() {
   const drawCar = (u: Unit, a: number, dt: number) => {
     let o = bodies.get(u);
     if (!o) {
-      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'lorry';
+      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry';
       const make = kind === 'lorry' || !u.side ? kind : (`${kind}_e` as const);
       bodies.set(
         u,
@@ -694,16 +695,31 @@ async function start() {
     const at = u.dead ? null : (sky ?? u.target);
     // A howitzer drives with its barrel down and lifts it to shoot over the houses.
     const high = lobs && !u.dead && speed < 0.5 && (at || p.since(u.fired) < 5);
-    const lift = lobs
-      ? high
-        ? 0.76
-        : 0.03
-      : at
-        ? Math.atan2(
-            town.height(at.x / M, at.z / M) + (sky ? sky.y / M : 0) - town.height(o.x, o.z) - 0.8,
-            Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
-          )
-        : 0;
+    // The plough comes down for mines, and is carried otherwise. Their rollers are always down.
+    const digs =
+      u.kind === 'plough' &&
+      (u.side === 1 ||
+        p.war.sown[u.side].some(
+          (b) => b.known && !b.dead && Math.hypot(b.x / M - o.x, b.z / M - o.z) < 16,
+        ));
+    const lift =
+      u.kind === 'plough'
+        ? digs || u.dead
+          ? 0
+          : 0.36
+        : lobs
+          ? high
+            ? 0.76
+            : 0.03
+          : at
+            ? Math.atan2(
+                town.height(at.x / M, at.z / M) +
+                  (sky ? sky.y / M : 0) -
+                  town.height(o.x, o.z) -
+                  0.8,
+                Math.hypot(at.x / M - o.x, at.z / M - o.z) + 1,
+              )
+            : 0;
     o.lift += (lift - o.lift) * Math.min(1, dt * (sky ? 8 : lobs ? 1.4 : 3));
     const big = tank || lobs;
     o.kick = kickBarrel(p.since(u.fired) + a * TICK, big) * (lobs ? 0.8 : tank ? 0.45 : 0.09);
@@ -753,7 +769,7 @@ async function start() {
     }
     const y = footOf(b);
     puts.push({ kind: b.kind, x, y, z, yaw, ...o, aim: b.aim * TURN - yaw });
-    if (done < 1 || b.kind === 'sandbags' || b.kind === 'wire') return;
+    if (done < 1 || laid(b.kind)) return;
     // Its flag stands at the front corner.
     const s = BUILDINGS[b.kind];
     const [i, j] = [s.hw / M - 0.5, s.hl / M - 0.4];
@@ -863,7 +879,7 @@ async function start() {
         if (b.dead || !(b.side === p.me || b.known)) continue;
         const done = b.done / b.need;
         if (done >= 1 && b.hp >= b.full * 0.98) continue;
-        if ((b.kind === 'sandbags' || b.kind === 'wire') && done >= 1) continue;
+        if (laid(b.kind) && done >= 1) continue;
         const y =
           b.house >= 0
             ? town.houses[b.house].base + town.houses[b.house].h + 5

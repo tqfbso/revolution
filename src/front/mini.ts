@@ -1,4 +1,5 @@
 // The small map in the corner: the town from above, who holds what, and where the eye is.
+import { laid } from '../sim/front/kinds';
 import type * as THREE from 'three/webgpu';
 import { CELL, N } from '../sim/company/field';
 import { M, places, type Play } from './play';
@@ -104,7 +105,7 @@ export function miniMap(
       };
       for (const b of w.buildings) {
         if (b.dead || (b.side !== p.me && !b.known)) continue;
-        const big = b.kind === 'command' ? 9 : b.kind === 'sandbags' || b.kind === 'wire' ? 1.5 : 5;
+        const big = b.kind === 'command' ? 9 : laid(b.kind) ? 1.5 : 5;
         dot(b.x, b.z, big, side(b.side));
         if (b.kind === 'command') {
           g.fillStyle = '#f4efe0';

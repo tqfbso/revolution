@@ -1,8 +1,8 @@
 // What things are called and what the radio says: recordings of this game's own (lines.ts) and those
 // of the Brodna battle that fit.
 import { SPOKEN } from '../command/radio';
-import { type BuildingKind, type UnitKind, UNITS } from '../sim/front/kinds';
-import { DART, HOWL } from '../sim/front/war';
+import { type BuildingKind, laid, type UnitKind, UNITS } from '../sim/front/kinds';
+import { DART, HOWL, MINES } from '../sim/front/war';
 import { LINES } from './lines';
 
 export const PLACE: Record<string, string> = {
@@ -33,7 +33,10 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'Motor pool',
     'Builds carriers and anti-air guns, and repairs vehicles parked beside it.',
   ],
-  armour: ['Tank shed', 'Builds tanks and howitzers, and repairs vehicles parked beside it.'],
+  armour: [
+    'Tank shed',
+    'Builds tanks, howitzers and mine clearers, and repairs vehicles parked beside it.',
+  ],
   forward: [
     'Forward post',
     'Your base at the front. You can build around it, and it heals soldiers and repairs vehicles nearby.',
@@ -60,6 +63,10 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
   ],
   sandbags: ['Sandbags', 'Cover for your soldiers. Drag to build a line.'],
   wire: ['Barbed wire', 'Slows all infantry to a crawl, yours too. Drag to build a line.'],
+  mines: [
+    'Mines',
+    'Blow up enemy vehicles. Hidden until one goes off, and harmless to infantry and your own side. Drag to lay a belt across a road.',
+  ],
   pontoon: [
     'Pontoon bridge',
     'A floating bridge. Cross the river where the enemy is weak. It can be sunk.',
@@ -84,7 +91,7 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
   ],
   engineer: [
     'Engineers',
-    'Two builders. They put up your base and repair damaged buildings. More engineers build faster.',
+    'Two builders. They put up your base, repair damaged buildings and dig up enemy mines you right-click. More engineers build faster.',
   ],
   ifv: [
     'Carrier',
@@ -102,6 +109,10 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
     'Tank',
     'Your heaviest gun, against armour, buildings and infantry. Send riflemen with it to deal with rocket teams.',
   ],
+  plough: [
+    'Mine clearer',
+    `A tank with a plough. Finds mines within ${MINES.plough / 1000} m and digs them up. Send it ahead of your tanks. Tough, but it carries no gun.`,
+  ],
   lorry: [
     'Lorry',
     'An investment: it goes to one of your places by itself, and that place yields half as much again. Pays for itself in about three minutes.',
@@ -118,6 +129,7 @@ const COUNTED: Record<UnitKind, [one: string, many: string]> = {
   flak: ['anti-air gun', 'anti-air guns'],
   tank: ['tank', 'tanks'],
   howitzer: ['howitzer', 'howitzers'],
+  plough: ['mine clearer', 'mine clearers'],
   lorry: ['lorry', 'lorries'],
 };
 export const counted = (n: number, kind: UnitKind) => `${n} ${COUNTED[kind][n === 1 ? 0 : 1]}`;
@@ -176,7 +188,7 @@ export function report(key: string): Said | null {
     case 'losing':
       return one([], `The enemy is taking ${PLACE[of]}!`);
     case 'built':
-      if (of === 'sandbags' || of === 'wire') return null;
+      if (laid(of as BuildingKind)) return null;
       return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
     case 'launch':
       return one(both('pilot:launch'));
@@ -187,6 +199,7 @@ export function report(key: string): Said | null {
       return one([`M:${what}`]);
     case 'flak':
     case 'howitzer':
+    case 'plough':
       return one(both(key));
     case 'hit':
     case 'kill':

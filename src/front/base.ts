@@ -21,7 +21,7 @@ import { fbm } from '../client/noisetex';
 import { Crowd, pack } from '../command/crowd';
 import { trodden } from '../command/ground';
 import { model, picture } from '../command/models';
-import { type BuildingKind, BUILDINGS } from '../sim/front/kinds';
+import { type BuildingKind, BUILDINGS, laid } from '../sim/front/kinds';
 
 type G = THREE.BufferGeometry;
 
@@ -348,7 +348,7 @@ export async function baseView() {
         pack([...o.values()][0], ['_part', '_rm', '_step']),
       );
       const gun = kind === 'gunpit' ? marks.gunpit.turret : null;
-      const many = kind === 'sandbags' || kind === 'wire' ? 780 : kind === 'pontoon' ? 90 : 24;
+      const many = laid(kind) ? 780 : kind === 'pontoon' ? 90 : 24;
       const crowd = (geo: G, n: THREE.Texture | null, max: number, lost: boolean) => {
         const c = new Crowd(geo, look(map, n, gun, lost), max, 3);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
@@ -481,7 +481,7 @@ export async function baseView() {
         const d = Math.hypot(o.x - eye.x, o.y - eye.y, o.z - eye.z);
         const c = o.ruin ? k.ruin : d < CLOSE ? k.near : k.far;
         // A wall is three lengths of two metres.
-        if (o.kind === 'sandbags' || o.kind === 'wire')
+        if (laid(o.kind as BuildingKind))
           for (const i of [-2, 0, 2])
             one(c, o, o.x + i * Math.cos(o.yaw), o.z - i * Math.sin(o.yaw));
         else one(c, o, o.x, o.z);

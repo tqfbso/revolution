@@ -215,5 +215,18 @@
       "howitzer:hit": "We are hit!",
       "howitzer:lost": "We have lost a howitzer."
     }
+  },
+  "voice-plough": {
+    "starts": [0, 1.2, 2.64, 4.88, 6.16, 7.6, 8.96, 10.0],
+    "lines": {
+      "plough:pick:1": "Plough ready.",
+      "plough:pick:2": "Show us the lane.",
+      "plough:go:1": "Plough down. Moving.",
+      "plough:fight": "Clearing a lane.",
+      "plough:go:2": "Keep behind us.",
+      "plough:clear": "Lane is clear.",
+      "plough:hit": "We are hit!",
+      "plough:lost": "We have lost the mine-clearing tank."
+    }
   }
 }
