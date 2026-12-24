@@ -31,7 +31,7 @@ const KINDS = {
   engineer: [17, 0.15],
   ifv: [17, 0.75],
   flak: [17, 0.8],
-  howitzer: [21, 0.8],
+  howitzer: [21, 0.98],
   plough: [18, 0.85],
   lorry: [17, 0.75],
   tank: [17, 0.85],
@@ -39,6 +39,137 @@ const KINDS = {
   fire_smoke: [80, 0.9],
   fire_eyes: [150, 0.98],
 };
+/** People are shown from the head down to here, as a share of their height. */
+const MEN = { rifle: 0.62, gunner: 0.8, rocket: 0.8, pilot: 0.68, engineer: 0.66 };
+/** Things nearly as brown as the grass: how small a difference still counts, and how wide a gap is closed. */
+const NEAR = { bunker: [3, 22], gunpit: [4, 12], barracks: [5, 12], lorry: [3, 26] };
+
+/** Made small, a little lighter, and written as webp, all by the browser itself. */
+const photo = async (png) => {
+  const img = new Image();
+  img.src = `data:image/png;base64,${png}`;
+  await img.decode();
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [264, 172];
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.filter = 'brightness(1.12)';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/webp', 0.82).split(',')[1];
+};
+
+/** Cuts a thing out of its picture by comparing it with the ground alone. */
+const cutOut = async ([png, bare, down, [least, gap]]) => {
+  const w = 900;
+  const load = async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.round((img.height / img.width) * w);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return [c, g.getImageData(0, 0, c.width, c.height)];
+  };
+  const [[c, a], [, b]] = [await load(png), await load(bare)];
+  const h = c.height;
+  let m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) {
+    const [p, q] = [a.data, b.data];
+    let far = 0;
+    let [lo, hi] = [9, 0];
+    for (let k = i * 4; k < i * 4 + 3; k++) {
+      far = Math.max(far, Math.abs(p[k] - q[k]));
+      const r = (p[k] + 4) / (q[k] + 4);
+      lo = Math.min(lo, r);
+      hi = Math.max(hi, r);
+    }
+    // The same ground, only darker, is its shadow.
+    const shade = hi < 0.97 && lo > 0.3 && hi - lo < 0.1;
+    m[i] = far > least && !shade ? 1 : 0;
+  }
+  /** grows (1) or shrinks (0) what is set, by r pixels each way */
+  const spread = (from, r, v) => {
+    let f = from;
+    for (const [n, len, step, next] of [
+      [h, w, 1, w],
+      [w, h, w, 1],
+    ]) {
+      const to = f.slice();
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < len; i++)
+          if (f[j * next + i * step] === v)
+            for (let k = Math.max(0, i - r); k <= Math.min(len - 1, i + r); k++)
+              to[j * next + k * step] = v;
+      f = to;
+    }
+    return f;
+  };
+  /** the patches of value v, as lists of pixels */
+  const patches = (v) => {
+    const seen = new Uint8Array(m.length);
+    const all = [];
+    for (let s = 0; s < m.length; s++) {
+      if (m[s] !== v || seen[s]) continue;
+      const l = [s];
+      seen[s] = 1;
+      for (let n = 0; n < l.length; n++) {
+        const x = l[n] % w;
+        for (const q of [x ? l[n] - 1 : -1, x < w - 1 ? l[n] + 1 : -1, l[n] - w, l[n] + w])
+          if (q >= 0 && q < m.length && m[q] === v && !seen[q]) {
+            seen[q] = 1;
+            l.push(q);
+          }
+      }
+      all.push(l);
+    }
+    return all;
+  };
+  // Specks go first, then gaps are closed and holes filled.
+  for (const l of patches(1)) if (l.length < 12) for (const i of l) m[i] = 0;
+  m = spread(spread(m, gap, 1), gap, 0);
+  const holes = patches(0).sort((p, q) => q.length - p.length);
+  for (const l of holes) if (l.length < m.length / 60) for (const i of l) m[i] = 1;
+  const parts = patches(1).sort((p, q) => q.length - p.length);
+  for (const l of parts) if (l.length < parts[0].length / 40) for (const i of l) m[i] = 0;
+  let [x0, x1, y0, y1] = [w, 0, h, 0];
+  for (let i = 0; i < m.length; i++)
+    if (m[i]) {
+      x0 = Math.min(x0, i % w);
+      x1 = Math.max(x1, i % w);
+      y0 = Math.min(y0, Math.floor(i / w));
+      y1 = Math.max(y1, Math.floor(i / w));
+    }
+  if (down < 1) {
+    y1 = Math.round(y0 + (y1 - y0) * down);
+    [x0, x1] = [w, 0];
+    for (let i = y0 * w; i < y1 * w; i++)
+      if (m[i]) {
+        x0 = Math.min(x0, i % w);
+        x1 = Math.max(x1, i % w);
+      }
+  }
+  for (let i = 0; i < m.length; i++) {
+    const [x, y] = [i % w, Math.floor(i / w)];
+    let n = 0;
+    for (let v = -1; v < 2; v++)
+      for (let u = -1; u < 2; u++) n += x + u < 0 || x + u >= w ? 0 : (m[(y + v) * w + x + u] ?? 0);
+    a.data[i * 4 + 3] = (n / 9) * 255;
+  }
+  c.getContext('2d').putImageData(a, 0, 0);
+  const o = document.createElement('canvas');
+  const k = Math.min(1, 264 / (x1 - x0 + 1), 172 / (y1 - y0 + 1));
+  o.width = Math.round((x1 - x0 + 1) * k);
+  o.height = Math.round((y1 - y0 + 1) * k);
+  const g = o.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.filter = 'brightness(1.28)';
+  g.drawImage(c, x0, y0, x1 - x0 + 1, y1 - y0 + 1, 0, 0, o.width, o.height);
+  return o.toDataURL('image/webp', 0.88).split(',')[1];
+};
+
 const want = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader'],
@@ -46,7 +177,7 @@ const browser = await chromium.launch({
 const [W, H] = [1200, 800];
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
-await page.goto('http://127.0.0.1:4173/front/?renderer=webgl2&still&plain&go=1&seed=2&aa=1');
+await page.goto('http://127.0.0.1:4173/front/?renderer=webgl2&still&plain&go=1&seed=2&aa=4');
 await page.waitForFunction(() => document.title === 'ready', null, { timeout: 200000 });
 // Open grass south of the base.
 const [X, Z] = [-150, 262];
@@ -86,22 +217,16 @@ for (const [kind, [dist, cut]] of Object.entries(KINDS)) {
   // A man stands in the middle of the picture with his feet at the point the eye looks at.
   const middle = (H / 2) * (cut < 0.3 ? (cut < 0.14 ? 1.03 : 0.96) : 0.96);
   const y = Math.max(0, Math.min(H - h, Math.round(middle - h / 2)));
-  const shot = await page.screenshot({
-    clip: { x: Math.round((W - w) / 2), y, width: w, height: h },
-  });
-  // Made small, a little lighter, and written as webp, all by the browser itself.
-  const small = await page.evaluate(async (png) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${png}`;
-    await img.decode();
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [222, 144];
-    const g = c.getContext('2d');
-    g.imageSmoothingQuality = 'high';
-    g.filter = 'brightness(1.12)';
-    g.drawImage(img, 0, 0, 222, 144);
-    return c.toDataURL('image/webp', 0.82).split(',')[1];
-  }, shot.toString('base64'));
+  const clip = { x: Math.round((W - w) / 2), y, width: w, height: h };
+  const shot = (await page.screenshot({ clip })).toString('base64');
+  let small;
+  if (kind.startsWith('fire_')) small = await page.evaluate(photo, shot);
+  else {
+    // The same ground without it: what differs is the thing itself.
+    await page.evaluate(([x, z]) => window.front.portrait('none', x, z, 1.25), [X, Z]);
+    const bare = (await page.screenshot({ clip })).toString('base64');
+    small = await page.evaluate(cutOut, [shot, bare, MEN[kind] ?? 1, NEAR[kind] ?? [6, 9]]);
+  }
   writeFileSync(`${out}/${kind}.webp`, Buffer.from(small, 'base64'));
   console.log(kind);
 }

@@ -278,7 +278,7 @@ export function partyPanel(t: Team, mini: HTMLElement, o: Eyes) {
   const list = el('div');
   const foot = el('div', '', 'foot');
   panel.append(list, foot);
-  document.body.append(panel);
+  (document.getElementById('right') ?? document.body).append(panel);
   const views = SEAT.map((_, i) => {
     const v = el('div', '', 'view');
     v.style.borderColor = css(i);

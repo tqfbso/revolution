@@ -155,6 +155,27 @@ What keeps hundreds of units fast; look here before raising `ROOM` or adding to 
 
 Whoever has no command post left has lost.
 
+## What is on the screen
+
+Laid out as in the first Revolution, so somebody who knows that game finds everything where it was;
+commanders are left out for now. Code: `src/front/hud.ts`, `glyphs.ts` and `style.css`.
+
+- **Top left**: supplies and fuel with what comes in per minute, the army, the lorries at work out of
+  those the places have work for, and a button that buys one. Below it one flag per place (a jerrycan
+  where there is fuel), which fills up while the place changes hands. A click looks there.
+- **Top right**: the clock, idle engineers, all keys (?), the menu, and the friends in co-op.
+- **Bottom left** the radio (Space goes to its latest report), **bottom right** the small map.
+- **Bottom middle**, from the top: groups 1 to 9, what is selected, and the cards.
+- The cards fold away when nobody needs them, and only their tabs stay. They open under the pointer,
+  with Tab, for a tip about a card, and when engineers or a building that trains is selected. The tabs
+  are at the very bottom so that they do not move when the cards open.
+- Groups are saved with Alt and a number, with a click on an empty one, or with a right-click. Ctrl and
+  Command with a number belong to the browser, or to the Mac.
+- Everything is sized in `rem`, which grows with the window: the same layout on a laptop of 1280
+  points and on a 5K screen.
+- Card pictures are cut out of the running game by `tools/front/icons.mjs`, which photographs the same
+  ground with the model and without it. Run it when a model changes, and look at the result.
+
 ## Words on screen
 
 - Say what a thing does, what it beats and what beats it, in plain words a new player knows. Numbers

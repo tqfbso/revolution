@@ -17,3 +17,9 @@ by `tools/command/town.ts`):
 
 Its radio voices and some of its sounds were generated with ElevenLabs
 (`assets/audio/elevenlabs/README.md`).
+
+## Lettering
+
+The interface of The Velna is set in Archivo, by the Archivo project authors
+(https://github.com/Omnibus-Type/Archivo), under the SIL Open Font Licence
+(`src/front/archivo-LICENSE.txt`).
