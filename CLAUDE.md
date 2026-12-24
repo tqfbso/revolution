@@ -14,7 +14,8 @@ plays the live build. He is not a programmer: write to him in plain words, outco
   design in `docs/FRONT.md`): rules in `src/sim/front/`, page in `src/front/`. It draws with
   Brodna's code in `src/command/`, so look at both pages after a change there. Card pictures come
   from `tools/front/icons.mjs`; `tools/front/battle.ts` plays wars without a screen.
-- `docs/ROADMAP.md` opens with the current direction; its later milestones wait to be re-planned.
+- `docs/ROADMAP.md` opens with what is next and every future idea, and links the page where Fabio
+  reads the same list: change both together. Its "Earlier directions" are a record, not a plan.
   `docs/VISION.md` holds the art direction, `docs/DECISIONS.md` the choices that are expensive to
   reverse (add an entry for a new one). `docs/archive/` is Revolution I and a dropped plan.
 - `main` holds other games (Revolution and Heartland). Work here goes to `v2`, and never needs
