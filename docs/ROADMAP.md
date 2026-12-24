@@ -6,9 +6,9 @@ dropped, change both.
 
 ## Now (24 December 2026)
 
-Being built: the new UI, on version 1's layout. Live, not yet judged by Fabio: attack drones, the
-anti-air gun, the howitzer, mines and the mine clearer, armies of 500 a side, co-op, and new models
-for the large base buildings.
+Nothing is being built; the next step is Fabio's match. Finished and not yet judged by him: the new
+UI on version 1's layout, attack drones, the anti-air gun, the howitzer, mines and the mine clearer,
+armies of 500 a side, co-op, and new models for the large base buildings.
 
 ## Next
 
