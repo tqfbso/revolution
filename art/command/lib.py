@@ -357,6 +357,9 @@ def bake(ob, name, size=1024, ao=0.75, ao_dist=0.5, samples=24, ground=False):
 
     for a, n, q in ((col, name, 88), (nor, name + "_n", 90)):
         im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+        # The relief is soft: half the size looks the same, and saves the graphics card 300 MB.
+        if n != name and im.width > 1024:
+            im = im.resize((im.width // 2, im.height // 2), Image.BOX)
         im.save(os.path.join(PUBLIC, n + ".webp"), quality=q, method=6)
     return col
 

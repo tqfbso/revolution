@@ -162,12 +162,18 @@ function paint(town: Town, half: number, size: number, cx: number, cz: number, f
     more.fill();
   }
   const tex = (g: CanvasRenderingContext2D) => {
-    const t = new THREE.CanvasTexture(g.canvas);
+    const t: THREE.Texture = new THREE.CanvasTexture(g.canvas);
     t.flipY = false;
     t.colorSpace = THREE.NoColorSpace;
     t.anisotropy = 8;
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
+    // It never changes again: once the graphics card has it, the drawing is only weight.
+    t.onUpdate = () => {
+      t.onUpdate = null;
+      t.image = { width: size, height: size };
+      g.canvas.width = g.canvas.height = 0;
+    };
     return t;
   };
   return { base: tex(base), more: tex(more), half, cx, cz };
