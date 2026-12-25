@@ -39,6 +39,7 @@ import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
+import { diary } from './diary';
 import { SCENES } from './maps';
 import { gives } from './glyphs';
 import { hud, type Level } from './hud';
@@ -1128,6 +1129,7 @@ async function start() {
   let tick = 1;
   let ended = false;
   let since = 0;
+  let hush = 0;
   let counted = 0;
   let frames = 0;
   let share = 1;
@@ -1136,6 +1138,18 @@ async function start() {
     // No finer cut left to make: shadows a frame older are the next least missed.
     sky.shadowsEvery = k > LEAST ? 2 : 3;
   };
+  const runs = diary();
+  build.title = 'Copy the speed report';
+  build.addEventListener('click', () => {
+    const c = `${canvas.width} x ${canvas.height} at ${devicePixelRatio}`;
+    const kind = 'device' in renderer.backend ? 'WebGPU' : 'WebGL2';
+    const head = `The Velna ${__BUILD__}, ${c}, ${kind}\n${navigator.userAgent}`;
+    void navigator.clipboard.writeText(runs.text(head)).then(
+      () => (build.textContent = 'Speed report copied: paste it into the chat'),
+      () => (build.textContent = 'The browser did not allow copying'),
+    );
+    hush = performance.now() + 4000;
+  });
   const pace = steady(() => share, setShare, { least: LEAST });
   const glass = () => {
     ui.refresh(p);
@@ -1333,12 +1347,16 @@ async function start() {
     fan();
     frames++;
     // Too slow for a while: draw fewer pixels.
-    if (going) pace.frame(t, real * 1000, sky.took);
+    if (going) {
+      const card = sky.took;
+      pace.frame(t, real * 1000, card);
+      runs.frame(real * 1000, performance.now() - t, card, share, p.war.units.length);
+    }
     // In the corner: what to quote when it feels slow.
     since += real;
     if (since > 1) {
       const n = Math.round((frames - counted) / since);
-      build.textContent = `${__BUILD__} · ${n} fps · ${Math.round(share * 100)}%`;
+      if (t > hush) build.textContent = `${__BUILD__} · ${n} fps · ${Math.round(share * 100)}%`;
       counted = frames;
       since = 0;
     }

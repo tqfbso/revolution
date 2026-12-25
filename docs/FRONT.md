@@ -314,3 +314,20 @@ no mark until it has been seen. Stoves and generators smoke a little (`STOVES` i
 
 Up to 33,000 triangles for the large ones, 8,000 for the small, 1,500 for a length of wall. No glow,
 no bright colours, nothing that looks like science fiction.
+
+## Speed
+
+The battle is drawn with at most 4.6 million pixels and then enlarged to the screen's own, with a
+little sharpening (`enlarge` in `src/command/light.ts`). `src/command/steady.ts` picks how many of
+those pixels are used from the time the graphics card needed, so a slow script never costs
+sharpness.
+
+- A click on the small grey numbers in the corner copies a report of the battle so far, half minute
+  by half minute: pictures a second, how many came late (over 34 ms), the longest wait, ms of the
+  graphics card and of the script, the size it was drawn at, and the number of units.
+- `/front/?bench&host=300` times four views at 5K, each with one part left out.
+- `?pixels=` sets the most pixels, `?shadow=` the size of the shadow picture, `?aa=1` turns edge
+  smoothing off.
+- A push to a `claude/` branch whose message holds `[mac]` and lines such as
+  `mac:name=front/?bench&only=chrome` opens those pages in Safari and Chrome on GitHub's Mac. Its
+  graphics chip is shared, so its times jump by several ms from run to run.

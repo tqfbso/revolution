@@ -443,7 +443,7 @@ b {
   color: rgb(255 255 255 / 0.6);
   font-size: 10.5px;
   text-shadow: 0 0 3px rgb(0 0 0 / 0.6);
-  pointer-events: none;
+  cursor: pointer;
 }
 
 /* the bottom: cards, groups, who is selected */
