@@ -260,6 +260,103 @@ describe('the Velna', () => {
     expect(two).toBe(2);
   });
 
+  /** Two crowds put where they are wanted, with everybody else out of the way. */
+  const stage = (theirs: UnitKind[], ours: UnitKind[], gap: number) => {
+    const w = game(field, { seed: 5, computer: [null, null], host: 40 }).war;
+    const take = (side: 0 | 1, kinds: UnitKind[]) => {
+      const free = w.live.filter((u) => u.side === side);
+      return kinds.map(
+        (k) =>
+          free.splice(
+            free.findIndex((u) => u.kind === k),
+            1,
+          )[0],
+      );
+    };
+    const [them, us] = [take(1, theirs), take(0, ours)];
+    for (const u of w.live) if (!them.includes(u) && !us.includes(u)) [u.dead, u.gone] = [1, true];
+    const put = (l: Unit[], z: number) =>
+      l.forEach((u, i) => {
+        u.x = u.slotX = FIELD[0] + (i - l.length / 2) * 3 * M;
+        u.z = u.slotZ = FIELD[1] + z;
+      });
+    put(them, 0);
+    put(us, gap);
+    return { w, them, us };
+  };
+  /** A meadow: open ground 28 m wide and 90 m long, without a house, a wall or a slope. */
+  const FIELD = (() => {
+    const { ground: g } = war(field, 1);
+    for (let x = -600 * M; x < 600 * M; x += 10 * M)
+      next: for (let z = -600 * M; z < 500 * M; z += 10 * M) {
+        for (let i = -14; i <= 14; i += 2)
+          for (let j = -8; j <= 84; j += 2) {
+            const k = g.cellOf(x + i * M, z + j * M);
+            const flat = Math.abs(g.height[k] - g.height[g.cellOf(x, z)]) < 200;
+            if (!g.foot[k] || !g.tracks[k] || g.house[k] >= 0 || g.cover[k] > 30 || !flat)
+              continue next;
+          }
+        return [x, z] as const;
+      }
+    throw new Error('no meadow');
+  })();
+
+  it('makes a hit on the rear of a tank count for more than one on its front', () => {
+    const harm = (yaw: number) => {
+      const { w, them, us } = stage(['tank'], ['rocket', 'rocket', 'rocket'], 60 * M);
+      const tank = them[0];
+      let sum = 0;
+      let hits = 0;
+      for (let i = 0; i < 20 * 150; i++) {
+        tank.yaw = yaw;
+        tank.wait = w.tick + 100;
+        tank.hp = 380;
+        for (const u of us) [u.hp, u.fear] = [100, 0];
+        w.step();
+        w.events.length = 0;
+        if (tank.hp < 380) [sum, hits] = [sum + 380 - tank.hp, hits + 1];
+      }
+      expect(hits).toBeGreaterThan(8);
+      return sum / hits;
+    };
+    // Yaw 0 looks toward the rocket teams.
+    expect(harm(32768)).toBeGreaterThan(harm(0) * 2);
+  });
+
+  it('lets a man who is alone against many fall back, and one told to run go on', () => {
+    const many = Array<UnitKind>(10).fill('rifle');
+    const least = (rush: boolean) => {
+      const { w, them, us } = stage(many, ['rifle'], 70 * M);
+      const u = us[0];
+      if (rush) w.run({ k: 'go', side: 0, units: [u.id], x: FIELD[0], z: FIELD[1], rush: true });
+      const from = u.z;
+      let far = 0;
+      for (let i = 0; i < 20 * 25; i++) {
+        u.hp = 90;
+        for (const e of them) [e.hp, e.fear] = [100, 0];
+        w.step();
+        w.events.length = 0;
+        far = Math.max(far, u.z - from);
+      }
+      return far;
+    };
+    expect(least(false)).toBeGreaterThan(8 * M);
+    expect(least(true)).toBeLessThan(4 * M);
+  });
+
+  it('throws grenades up close', () => {
+    const { w, them } = stage(['gunner', 'gunner'], ['rifle', 'rifle', 'rifle'], 22 * M);
+    let thrown = 0;
+    for (let i = 0; i < 20 * 30; i++) {
+      for (const u of w.live) [u.hp, u.fear] = [100, 0];
+      w.step();
+      thrown += w.events.filter((e) => e.t === 'grenade').length;
+      w.events.length = 0;
+    }
+    expect(thrown).toBeGreaterThan(1);
+    expect(them.length).toBe(2);
+  });
+
   it('is won when the last command post falls', () => {
     const { w, run } = set();
     w.run({ k: 'scrap', side: 1, building: 1 });

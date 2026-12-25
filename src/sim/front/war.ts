@@ -102,6 +102,9 @@ export interface Unit {
   /** when a mine last went off under it, and the ticks it has waited in front of known ones */
   mine: number;
   halt: number;
+  /** until when a man who has had enough stays back; when he last threw a grenade */
+  shy: number;
+  threw: number;
   /** the drone its gun is following */
   sky: Dart | Drone | null;
   /** a lorry's load, its place, and whether it is on the way home */
@@ -157,6 +160,7 @@ export type Event =
   | { t: 'strike'; at: P3; wall: boolean; big: number }
   | { t: 'gun'; c: Unit | Building; at: P3; to: P3; big: boolean }
   | { t: 'rocket'; m: Unit; at: P3; to: P3 }
+  | { t: 'grenade'; m: Unit; at: P3; to: P3; ticks: number }
   | { t: 'howl'; c: Unit }
   | { t: 'launch'; d: Dart }
   | { t: 'flak'; c: Unit; at: P3; to: P3 }
@@ -211,6 +215,7 @@ type Later =
     }
   | { at: number; k: 'rocket'; m: Unit; t: Target; x: number; y: number; z: number; hit: boolean }
   | { at: number; k: 'shell'; x: number; z: number; ticks: number }
+  | { at: number; k: 'grenade'; m: Unit; t: Unit; x: number; z: number }
   | { at: number; k: 'fall'; x: number; z: number; what: 'he' | 'smoke' | 'heavy' };
 
 interface Hold {
@@ -350,6 +355,17 @@ const B = 8000;
 const BN = idiv(2 * HALF, B);
 const L = 48000;
 const LN = idiv(2 * HALF, L);
+
+/** From where a man is shot at when his cover does him half as much good, off the way he looks. */
+const FLANK = 100 * DEG;
+/** What a hit on a tank is worth from the front, the side and the rear, in %. */
+export const PLATE = { front: 75, side: 125, rear: 190 } as const;
+/** Grenades: how near, how far off anybody of his own side has to be, seconds to the next. */
+const GRENADE = { reach: 30000, near: 9000, wait: [s(9), s(16)], pace: 900 } as const;
+/** how far men look for a house to get into when they are shot at in the open, and how near a
+ * vehicle of the other side's has to be to send those there who can do nothing about it */
+const REFUGE = 17000;
+const HUNTED = 80000;
 
 export type War = ReturnType<typeof war>;
 
@@ -562,6 +578,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       close: 0,
       mine: NEVER,
       halt: 0,
+      shy: NEVER,
+      threw: NEVER,
       sky: null,
       load: 0,
       fuel: 0,
@@ -994,6 +1012,14 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
   const screen = (x: number, z: number, from: number, until: number) =>
     screens.push({ x, z, from: tick + from, until: tick + until });
+  /** How much of a hit gets through, in %, by the side of the hull it comes from. */
+  const plate = (u: Unit, fx: number, fz: number): number => {
+    if (u.kind !== 'tank') return 100;
+    const off = Math.abs(swing(u.yaw, angle(fx - u.x, fz - u.z)));
+    if (off < 55 * DEG) return PLATE.front;
+    say(u.side, 'flanked', u.x, u.z, s(40));
+    return off < 130 * DEG ? PLATE.side : PLATE.rear;
+  };
   /** Harm to a vehicle. */
   const smash = (u: Unit, k: number) => {
     if (u.dead || u.foot) return;
@@ -1236,7 +1262,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (last && t.kind === 'lorry') smash(t, mg ? 8 : 4);
       return;
     }
-    const k = mg ? 46 : 26;
+    // From the side or from behind: what he lies behind is on the wrong side.
+    const flank = !inside && Math.abs(swing(t.yaw, angle(by.x - t.x, by.z - t.z))) > FLANK ? 1 : 0;
+    const k = idiv((mg ? 46 : 26) * (flank ? 16 : 10), 10);
     scare(t, k);
     if (!inside)
       around(t.x, t.z, 5000, (o) => {
@@ -1246,7 +1274,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     // In ten-thousandths, for a burst at a man in the open 75 m away.
     let p = 420;
     p = idiv(
-      p * (inside ? 30 : idiv((t.low ? 40 : 100) * (100 - idiv(t.cover * 6, 10)), 100)),
+      p *
+        (inside ? 30 : idiv((t.low ? 40 : 100) * (100 - idiv(t.cover * (flank ? 3 : 6), 10)), 100)),
       100,
     );
     p = idiv(p * Math.min(240, idiv(9000000, d + 15000)), 100);
@@ -1495,6 +1524,18 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       events.push({ t: 'shell', x: l.x, z: l.z, ticks: l.ticks });
       return;
     }
+    if (l.k === 'grenade') {
+      const { x, z, m, t } = l;
+      if (t.house >= 0 && !t.dead) {
+        eye(t, m.x, m.z);
+        breach(t.house, [E[0], E[1], E[2]], [E[3], E[4]], 500, 250, 1500, 420, m.x, m.z);
+        wear(t.house, 12);
+        return;
+      }
+      events.push({ t: 'blast', at: [x, up(x, z), z], r: 420 });
+      burst(x, z, 4200, 4200, m.x, m.z);
+      return;
+    }
     if (l.k === 'rocket') {
       const { x, y, z, m, t } = l;
       if (l.hit && t.house >= 0) {
@@ -1507,7 +1548,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       burst(x, z, 3000, 4000, m.x, m.z);
       if (!l.hit) return;
       if (isBuilding(t)) batter(t, 70);
-      else smash(t, t.kind === 'tank' ? span(60, 140) : span(70, 160));
+      else
+        smash(t, t.kind === 'tank' ? idiv(span(60, 140) * plate(t, m.x, m.z), 100) : span(70, 160));
       return;
     }
     if (l.k === 'fall') {
@@ -1568,7 +1610,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (chance(p)) {
         events.push({ t: 'strike', at: [x, y, z], wall: false, big: big ? 5000 : 2000 });
         const light = isBuilding(c) || c.kind !== 'flak';
-        smash(t, big ? span(75, 150) : t.kind === 'tank' ? (light ? 2 : 1) : light ? 15 : 6);
+        const k = big ? span(75, 150) : t.kind === 'tank' ? (light ? 2 : 1) : light ? 15 : 6;
+        smash(t, big ? idiv(k * plate(t, c.x, c.z), 100) : k);
         if (t.dead && t.kind === 'tank')
           say(c.side, isBuilding(c) ? 'kill:tank' : `kill:${c.kind}`, t.x, t.z, s(45));
       } else events.push({ t: 'blast', at: [x, up(x, z), z], r: big ? 800 : 300 });
@@ -1608,6 +1651,86 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       u.goZ = z;
       u.going = true;
     }
+  };
+  /** Into the nearest house that has room and none of the other side in it; false if there is none. */
+  const refuge = (u: Unit): boolean => {
+    let best = -1;
+    let bd = REFUGE;
+    for (const h of g.housesBy(u.x, u.z, REFUGE + 14000)) {
+      if (g.space(h) < 50 || inSide[h] === other(u.side) || inN[h] >= holdsMen(h)) continue;
+      const d = dist(hw(h, H.x) - u.x, hw(h, H.z) - u.z) - hw(h, H.hw);
+      if (d < bd) [best, bd] = [h, d];
+    }
+    if (best < 0) return false;
+    goIn(u, best);
+    if (g.clearLine(u.x, u.z, u.goX, u.goZ, g.foot)) return true;
+    u.into = -1;
+    u.going = false;
+    return false;
+  };
+  /** A man who has had enough goes back some way, to cover if there is any, and stays there until he
+   * has his breath again. Then he goes on with what he was told. Nobody runs who is told to press on,
+   * and a fresh order holds everybody together for a while. */
+  const waver = (u: Unit) => {
+    if (u.task === 'rush' || u.fix || tick - u.told < s(7) || tick < u.shy + s(20)) return;
+    let [x, z, n, of] = [0, 0, 0, 0];
+    for (const e of inView[u.side]) {
+      if (e.dead || Math.abs(e.x - u.x) > 110000 || Math.abs(e.z - u.z) > 110000) continue;
+      if (e.foot ? e.kind === 'engineer' : e.kind === 'lorry') continue;
+      n += e.foot ? 1 : 4;
+      x += e.x - u.x;
+      z += e.z - u.z;
+      of++;
+    }
+    if (!of) return;
+    let us = 0;
+    around(u.x, u.z, 32000, (o) => {
+      if (o.side === u.side && o.kind !== 'lorry' && o.kind !== 'engineer') us += o.foot ? 1 : 4;
+    });
+    if (u.hp >= 60 && n * 2 < us * 3) return;
+    const a = angle(-x, -z);
+    let best = -1;
+    for (let i = 0; i < 7; i++) {
+      const b = (a + roll(16384) - 8192) & 65535;
+      const d = 14000 + roll(15000);
+      const px = u.x + idiv(isin(b) * d, TRIG_ONE);
+      const pz = u.z + idiv(icos(b) * d, TRIG_ONE);
+      if (!g.clearLine(u.x, u.z, px, pz, g.foot)) continue;
+      const v = coverAt(px, pz) + idiv(d, 1000);
+      if (v <= best) continue;
+      best = v;
+      [u.goX, u.goZ] = [px, pz];
+    }
+    if (best < 0) return;
+    u.going = true;
+    u.into = -1;
+    u.shy = tick + span(s(9), s(14));
+    u.fear = 640;
+    say(u.side, 'fallback', u.x, u.z, s(45));
+  };
+  /** Riflemen up close: a grenade over the wall or in at the window. */
+  const throws = (u: Unit, e: Unit) => {
+    if (tick - u.threw < GRENADE.wait[0] || u.fear > 600) return;
+    const d = dist(e.x - u.x, e.z - u.z);
+    if (d > GRENADE.reach || d < 8000 || (e.house < 0 && e.speed > 1500)) return;
+    let ours = false;
+    menBy(e.x, e.z, GRENADE.near, (o) => {
+      if (o.side === u.side) ours = true;
+    });
+    if (ours) return;
+    u.threw = tick + roll(GRENADE.wait[1] - GRENADE.wait[0]);
+    const x = e.x + span(-2600, 2600);
+    const z = e.z + span(-2600, 2600);
+    const ticks = 12 + idiv(d, GRENADE.pace);
+    u.seen = u.fired = tick;
+    events.push({
+      t: 'grenade',
+      m: u,
+      at: [u.x, up(u.x, u.z) + 1700, u.z],
+      to: [x, up(x, z) + (e.house >= 0 ? 1500 : 0), z],
+      ticks,
+    });
+    later.push({ at: tick + ticks, k: 'grenade', m: u, t: e, x, z });
   };
   let ax = 0;
   let az = 0;
@@ -1747,7 +1870,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       let v = 0;
       dir.x = dir.z = 0;
       const pinned = u.fear > 720;
-      if (pinned) say(u.side, 'pinned', u.x, u.z, s(60));
+      if (pinned) {
+        say(u.side, 'pinned', u.x, u.z, s(60));
+        if ((tick + u.id) % 10 === 0 && !u.going) waver(u);
+      }
       const wounded = u.hp < 50;
       const fast = wounded ? idiv(spec.run * 7, 10) : spec.run;
       if (u.going) {
@@ -1761,13 +1887,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         } else {
           dir.x = idiv(dx * 1024, d);
           dir.z = idiv(dz * 1024, d);
-          v = pinned ? 500 : contact || u.into >= 0 ? fast : 2000;
+          v = tick < u.shy ? fast : pinned ? 500 : contact || u.into >= 0 ? fast : 2000;
         }
       } else if (u.into >= 0) storm(u);
       else if (!u.there && tick > u.delay) {
         const d = dist(u.slotX - u.x, u.slotZ - u.z);
         // Meets somebody: fires, and goes on by bounds while others fire. Up close he stays.
-        let on = !pinned;
+        let on = !pinned && tick > u.shy;
         if (on && !rush && busy && u.task !== 'work') {
           const e = dist(t.x - u.x, t.z - u.z);
           const forced = u.fix && u.fix === t;
@@ -1785,7 +1911,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           v = Math.min(idiv(v * (950 + idiv(u.luck, 10)), 1000), fast);
         }
       } else if (u.there && !u.going) {
-        if (contact && u.cover < 50 && roll(40) === 0) shelter(u, 7000);
+        if (contact && u.cover < 50 && roll(40) === 0 && !(u.cover < 40 && refuge(u)))
+          shelter(u, 7000);
+        // Armour close by, and nothing to be done about it: out of its sight.
+        else if (u.kind !== 'rocket' && (tick + u.id) % 40 === 20 && hunted(u)) refuge(u);
         // Somebody is close by and he can not get a shot: a few steps to where he can.
         else if (!busy && u.task === 'idle' && !pinned && (tick + u.id) % 40 === 0) seek(u);
       }
@@ -1838,7 +1967,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       u.target = to;
       if (to && !isBuilding(to)) {
         if (u.foot && tick - u.contact > s(20)) say(u.side, 'contact', u.x, u.z, s(75));
-        u.contact = Math.max(u.contact, tick - s(2));
+        if (!(u.kind === 'rocket' && !to.foot && lying(u, to)))
+          u.contact = Math.max(u.contact, tick - s(2));
       }
     }
     if (u.speed > 500 || u.reload > 0) return;
@@ -1846,12 +1976,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const e = u.target;
     u.yaw = turnTo(u.yaw, angle(e.x - u.x, e.z - u.z), 14 * DEG);
     if (u.kind === 'rocket') {
-      if (tick > u.wait && u.fear < 650) {
+      if (tick > u.wait && u.fear < 650 && !(!isBuilding(e) && u.fix !== e && lying(u, e))) {
         u.tube = s(2.2);
         u.wait = tick + span(s(11), s(16));
       }
       return;
     }
+    if (u.kind === 'rifle' && (tick + u.id) % 20 === 0 && !isBuilding(e) && e.foot) throws(u, e);
     const mg = u.kind === 'gunner';
     if (u.shots > 0) {
       if (--u.gap <= 0) {
@@ -1878,6 +2009,27 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     eye(u, to[0], to[2]);
     return sight([E[0], E[1], E[2]], to, shell(u), shell(t)) > 20;
   };
+  /** Whether a vehicle with a gun is close to a man who stands in the open. */
+  const hunted = (u: Unit): boolean =>
+    u.task === 'idle' &&
+    u.cover < 60 &&
+    inView[u.side].some(
+      (e) =>
+        !e.foot &&
+        !e.dead &&
+        (e.kind === 'tank' || e.kind === 'ifv') &&
+        dist(e.x - u.x, e.z - u.z) < HUNTED,
+    );
+  /** Rocket teams nobody has seen let a vehicle that comes straight at them come nearer: up close
+   * they rarely miss, and its side is thin. */
+  const lying = (u: Unit, e: Unit): boolean =>
+    u.task === 'idle' &&
+    tick - u.contact > s(6) &&
+    (u.house >= 0 || u.cover > 50) &&
+    Math.abs(e.speed) > 300 &&
+    dist(e.x - u.x, e.z - u.z) > 105000 &&
+    Math.abs(swing(e.yaw, angle(u.x - e.x, u.z - e.z))) < 60 * DEG;
+
   /** An idle man with an enemy near whom he can not see goes a little way toward him. */
   const seek = (u: Unit) => {
     if (u.kind === 'engineer' || u.kind === 'pilot') return;
@@ -2582,6 +2734,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     if (!alive(e)) {
       c.turret = turnTo(c.turret, 0, 180);
       return;
+    }
+    // A tank that stands turns its thick front to whatever can hurt it.
+    const bites = isBuilding(e) ? e.kind === 'gunpit' : e.kind === 'tank' || e.kind === 'rocket';
+    if (tank && bites && !want && Math.abs(c.speed) < 200) {
+      const was = c.yaw;
+      c.yaw = turnTo(c.yaw, angle(e.x - c.x, e.z - c.z), 200);
+      c.turret = (c.turret - swing(was, c.yaw)) & 65535;
     }
     const a = (angle(e.x - c.x, e.z - c.z) - c.yaw) & 65535;
     c.turret = turnTo(c.turret, a, tank ? 360 : 480);
