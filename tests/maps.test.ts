@@ -44,9 +44,9 @@ describe('the maps', () => {
         g.place(x, z, g.tracks);
         expect(Math.hypot(g.at.x - x, g.at.z - z), 'reserves').toBeLessThan(40 * M);
       }
-      // As many places nearer to the one as to the other, give or take the one in the middle.
-      const near = ways.filter(([foot]) => foot[0] < foot[1]).length;
-      expect(Math.abs(near * 2 - map.places.length)).toBeLessThanOrEqual(3);
+      // As many places nearer to the one as to the other, give or take; about as far is neither's.
+      const near = (i: number) => ways.filter(([foot]) => foot[i] * 20 < foot[1 - i] * 19).length;
+      expect(Math.abs(near(0) - near(1))).toBeLessThanOrEqual(3);
     });
 
   it('Strazna: woods hide a man, open snow does not, and the castle sees far', () => {
