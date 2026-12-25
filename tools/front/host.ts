@@ -2,16 +2,12 @@
 // each other in groups, again and again:
 //   npx vite-node tools/front/host.ts [units a side] [seconds] [units in a group]
 /* global console, process */
-import { readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
-import { openField } from '../../src/sim/company/field';
 import { game } from '../../src/sim/front/game';
-import { BASES, PLACES } from '../../src/sim/front/places';
+import { field, key, map } from './place';
 
-const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
-const f = openField(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 const [host = '200', seconds = '120', size = '40'] = process.argv.slice(2);
-const g = game(f, { seed: 5, computer: [null, null], host: Number(host) });
+const g = game(field, { seed: 5, map: key, computer: [null, null], host: Number(host) });
+const { places: PLACES, bases: BASES } = map;
 const w = g.war;
 w.prepare();
 const times: number[] = [];

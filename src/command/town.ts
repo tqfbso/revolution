@@ -1,6 +1,6 @@
-// The place: Brodna on the Velna, a real town at true scale (tools/command/town.ts). Everything
-// here is in metres, x east, z south, y up, with the origin at the north end of the river under
-// the main bridge.
+// The place, at true scale from a survey: Brodna on the Velna, a real town (tools/command/town.ts),
+// unless told otherwise. Everything here is in metres, x east, z south, y up. In Brodna the origin
+// is the north end of the river under the main bridge.
 
 export interface TownFile {
   heights: string;
@@ -18,6 +18,10 @@ export interface TownFile {
   sheds: number[];
   farSide: number;
   farHeights: string;
+  /** the survey's point that is the origin here, in its units of 2 m */
+  origin?: [number, number];
+  /** which lengths of `bridges` make up each bridge: from, to */
+  spans?: [number, number][];
 }
 
 export const HOUSE = 1;
@@ -62,8 +66,14 @@ export interface Bridge {
   deck: number;
 }
 
-const U0 = 1062;
-const V0 = 1112;
+/** Brodna's */
+const ORIGIN: [number, number] = [1062, 1112];
+const SPANS: [number, number][] = [
+  [0, 5],
+  [6, 13],
+  [14, 19],
+  [20, 23],
+];
 export const WATER = -0.8;
 /** the half side of the fine grids round the origin, and their cell */
 export const NEAR = 720;
@@ -126,6 +136,7 @@ function unrle(text: string, n: number): Uint8Array {
 export type Town = ReturnType<typeof openTown>;
 
 export function openTown(f: TownFile) {
+  const [U0, V0] = f.origin ?? ORIGIN;
   const heights = unpackHeights(f.heights, VERTS);
   const far = unpackHeights(f.farHeights, f.farSide);
   const cells = unrle(f.cells, 512 * 512);
@@ -237,12 +248,7 @@ export function openTown(f: TownFile) {
   // The lengths of each bridge joined into one deck.
   const bridges: Bridge[] = [];
   const R = f.bridges;
-  for (const [from, to] of [
-    [0, 5],
-    [6, 13],
-    [14, 19],
-    [20, 23],
-  ]) {
+  for (const [from, to] of f.spans ?? SPANS) {
     const at = (k: number) => [(R[k * 10 + 5] / 8 - U0) * 2, (R[k * 10 + 6] / 8 - V0) * 2];
     const [x0, z0] = at(from);
     const [x1, z1] = at(to);
@@ -308,6 +314,8 @@ export function openTown(f: TownFile) {
 
   return {
     file: f,
+    /** the middle of the 4 km surveyed */
+    mid: { x: (1024 - U0) * 2, z: (1024 - V0) * 2 },
     heights,
     far,
     farSide: f.farSide,

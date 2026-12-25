@@ -4,13 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { openField } from '../src/sim/company/field';
 import { game } from '../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../src/sim/front/kinds';
-import { PLACES } from '../src/sim/front/places';
+import { MAPS } from '../src/sim/front/places';
 import { type Building, type Command, type Unit, war } from '../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const field = openField(
   raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
 );
+const { places: PLACES } = MAPS.brodna;
 const M = 1000;
 
 function set(supplies = 6000) {
@@ -241,6 +242,22 @@ describe('the Velna', () => {
     expect(w.holds[0].side).toBe(0);
     hold(8);
     expect(w.holds[0].side).toBe(1);
+  });
+
+  it('attacks from two sides at once, after gathering out of reach', () => {
+    const g = game(field, { seed: 2, computer: [null, 'hard'], host: 40 });
+    const w = g.war;
+    // The other side holds the works, and the computer has something to go for.
+    w.holds[2].side = 0;
+    const mind = g.minds[0];
+    let two = 0;
+    for (let i = 0; i < 20 * 200 && !two; i++) {
+      g.step();
+      w.events.length = 0;
+      const a = mind.state.attacks[0];
+      if (a?.stage === 'muster') two = a.columns.length;
+    }
+    expect(two).toBe(2);
   });
 
   it('is won when the last command post falls', () => {

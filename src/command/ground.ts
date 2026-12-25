@@ -192,7 +192,7 @@ export function ground(
 ): { group: THREE.Group; scars: Scars } {
   const group = new THREE.Group();
   const fine = paint(town, NEAR, 4096, 0, 0, true);
-  const wide = paint(town, WIDE / 2, 2048, (1024 - 1062) * 2, (1024 - 1112) * 2, false);
+  const wide = paint(town, WIDE / 2, 2048, town.mid.x, town.mid.z, false);
 
   // Scars: a small picture over the middle, blackened as shells fall. It is kept in plain numbers,
   // and only the patch round a new hole goes to the graphics card.
@@ -391,8 +391,8 @@ export function ground(
   const nor: number[] = [];
   const idx: number[] = [];
   const vert = new Map<number, number>();
-  const px = (i: number) => (i * 4 - 1062) * 2;
-  const pz = (j: number) => (j * 4 - 1112) * 2;
+  const px = (i: number) => i * 8 - 2048 + town.mid.x;
+  const pz = (j: number) => j * 8 - 2048 + town.mid.z;
   const v = (i: number, j: number): number => {
     const key = j * N + i;
     let q = vert.get(key);
@@ -561,8 +561,7 @@ function country(town: Town): THREE.Mesh {
   const g = new THREE.BufferGeometry();
   const p = new Float32Array(n * n * 3);
   const step = 18000 / (n - 1);
-  const cx = (1024 - 1062) * 2;
-  const cz = (1024 - 1112) * 2;
+  const { x: cx, z: cz } = town.mid;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
@@ -625,7 +624,7 @@ function river(town: Town): THREE.Group {
   const plane = new THREE.PlaneGeometry(WIDE, WIDE);
   plane.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(plane, m);
-  mesh.position.set((1024 - 1062) * 2, WATER, (1024 - 1112) * 2);
+  mesh.position.set(town.mid.x, WATER, town.mid.z);
   mesh.receiveShadow = true;
   g.add(mesh);
   for (const r of town.file.ponds) {

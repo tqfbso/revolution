@@ -10,7 +10,7 @@ import { cellOf, cellX, cellZ, type Field, H, HALF, N } from '../company/field';
 import { dir, downhill } from '../company/ways';
 import { openGround, OWN, type Road } from './ground';
 import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
-import { BASES, PLACES } from './places';
+import { type BattleMap, MAPS } from './places';
 
 /** ticks in a second */
 export const TPS = 20;
@@ -230,6 +230,8 @@ interface Hold {
 }
 
 export interface Options {
+  /** Brodna if not said */
+  map?: BattleMap;
   /** what each side has in store at the start, and how much of the going rate it earns, in % */
   supplies?: [number, number];
   fuel?: [number, number];
@@ -358,7 +360,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const chance = (p: number) => nextInt(rng, 10000) < p;
   const span = (a: number, b: number) => a + nextInt(rng, b - a + 1);
 
-  const g = openGround(f);
+  const map = opt.map ?? MAPS.brodna;
+  const { places: PLACES, bases: BASES } = map;
+  const g = openGround(f, PLACES[0]);
   const { at, place, hw } = g;
   const units: Unit[] = [];
   /** those still living, in the order they came */
@@ -3220,6 +3224,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const self = {
     field: f,
     ground: g,
+    map,
     units,
     buildings,
     holds,
