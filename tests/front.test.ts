@@ -243,6 +243,22 @@ describe('the Velna', () => {
     expect(w.holds[0].side).toBe(1);
   });
 
+  it('attacks from two sides at once, after gathering out of reach', () => {
+    const g = game(field, { seed: 2, computer: [null, 'hard'], host: 40 });
+    const w = g.war;
+    // The other side holds the works, and the computer has something to go for.
+    w.holds[2].side = 0;
+    const mind = g.minds[0];
+    let two = 0;
+    for (let i = 0; i < 20 * 200 && !two; i++) {
+      g.step();
+      w.events.length = 0;
+      const a = mind.state.attacks[0];
+      if (a?.stage === 'muster') two = a.columns.length;
+    }
+    expect(two).toBe(2);
+  });
+
   it('is won when the last command post falls', () => {
     const { w, run } = set();
     w.run({ k: 'scrap', side: 1, building: 1 });
