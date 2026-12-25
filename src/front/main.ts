@@ -260,7 +260,10 @@ async function start() {
     if (side !== p.me || unseen) return;
     const s = report(key);
     if (!s) return;
-    const bad = /^(gone|losing|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
+    const bad =
+      /^(gone|losing|convoyhit|lost|last|base|posthit|rocket|hit|pinned|down|fall|flank|gripped|slip|theirres)/.test(
+        key,
+      );
     const at = x || z ? { x: x / M, z: z / M } : undefined;
     if (at) {
       alerts.push({ ...at, until: performance.now() + 5000, bad });
@@ -473,6 +476,23 @@ async function start() {
     return best;
   };
 
+  /** grenades in the air */
+  const tossed: { a: P3; b: P3; t: number; long: number }[] = [];
+  const toss = (dt: number) => {
+    for (let i = tossed.length - 1; i >= 0; i--) {
+      const o = tossed[i];
+      o.t += dt / o.long;
+      if (o.t >= 1) {
+        tossed.splice(i, 1);
+        continue;
+      }
+      const [x, y, z] = [0, 1, 2].map((k) => o.a[k] + (o.b[k] - o.a[k]) * o.t);
+      const high = 4 * o.t * (1 - o.t) * (1 + Math.hypot(o.b[0] - o.a[0], o.b[2] - o.a[2]) * 0.16);
+      const small = { grow: 0, life: 0.05, alpha: 1, r: 0.07, g: 0.08, b: 0.06 };
+      fx.puff({ x, y: y + high, z, size: 0.16, ...small });
+    }
+  };
+
   /** One tick of the war, and everything it says happened. */
   const tock = () => {
     p.tick();
@@ -487,6 +507,8 @@ async function start() {
         if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
       } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
       else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
+      else if (e.t === 'grenade')
+        tossed.push({ a: m3(e.at), b: m3(e.to), t: 0, long: e.ticks * TICK });
       else if (e.t === 'howl') {
         const o = bodies.get(e.c);
         if (o && p.seen(e.c)) fire.howl(o);
@@ -582,7 +604,7 @@ async function start() {
     told.target = !!u.target;
     told.tall = u.cover > 80 && u.luck > 400;
     told.easy = u.luck > 500;
-    told.wave = u.luck % 9 === 0 && p.since(u.told) < 1.7;
+    told.wave = (u.luck % 9 === 0 && p.since(u.told) < 1.7) || p.since(u.threw) < 0.8;
     return told;
   };
   /** The parts a man carries: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on
@@ -813,6 +835,7 @@ async function start() {
   const draw = (a: number, dt: number) => {
     const w = p.war;
     men.length = things.length = engines.length = puts.length = 0;
+    if (dt) toss(dt);
     // The fallen and the wrecks too.
     for (const u of w.units) {
       if (u.gone) continue;

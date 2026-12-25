@@ -2,7 +2,7 @@
 // clock and the menu at the top, the round map bottom right, who is selected at the bottom, and what
 // a building can do in a fan round the building itself. Nothing else shows until it is of use.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
-import { type Building, FIRE, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
+import { type Building, FIRE, GRIP, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
 import { gives, GLYPH } from './glyphs';
 import { model } from './model/model';
 import { TICK, type Play } from './play';
@@ -121,6 +121,10 @@ export function hud(icon: (kind: string) => string | null) {
   const at = (id: string) => bar.querySelector<HTMLElement>(`[data-c=${id}]`)!;
   const cells = { supplies: at('supplies'), fuel: at('fuel'), army: at('army') };
   const time = bar.querySelector('time')!;
+  /** who has the town in his grip, and for how long yet */
+  const grip = div('grip', 'cap');
+  grip.innerHTML = '<i></i><b></b><span></span>';
+  grip.hidden = true;
   const idle = bar.querySelector<HTMLButtonElement>('.idle')!;
   idle.innerHTML = `<img src="${icon('engineer') ?? ''}" alt=""><b></b> idle`;
   const help = div('help');
@@ -156,7 +160,8 @@ export function hud(icon: (kind: string) => string | null) {
   const net = div('net', '');
   const say = div('say', '');
   const box = div('box', '');
-  for (const e of [fan, bar, help, menu, foot, hint, net, tip, say, box]) document.body.append(e);
+  for (const e of [fan, bar, grip, help, menu, foot, hint, net, tip, say, box])
+    document.body.append(e);
   // A button that keeps the focus would take the next Space or Tab for itself.
   for (const e of [bar, menu, foot, fan, hint])
     e.addEventListener('mousedown', (o) => o.preventDefault());
@@ -573,6 +578,35 @@ export function hud(icon: (kind: string) => string | null) {
     return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p>`;
   };
 
+  /** The town is about to be won or lost: by whom, when, and what to do about it. */
+  const hold = ({ grip: o, over: done }: Play['war'], me: 0 | 1) => {
+    const side = o.on[me] ? me : 1 - me;
+    // Broken: it stays in sight while it runs back.
+    grip.hidden = done !== null || (!o.on[side] && o.held[side] < 5);
+    document.body.classList.toggle('gripped', !grip.hidden);
+    if (grip.hidden) return;
+    const left = Math.max(0, o.need[side] - o.held[side]);
+    grip.dataset.by = side === me ? 'ours' : 'theirs';
+    grip.classList.toggle('soon', o.on[side] && left <= GRIP.warn);
+    const what = side === me ? 'The town is yours in' : 'The town is lost in';
+    put(grip.querySelector('b')!, `${what} ${clock(left)}`);
+    const hint = o.on[side]
+      ? side === me
+        ? `Keep ${o.places} places`
+        : 'Take back a place'
+      : side === me
+        ? `Get back to ${o.places} places`
+        : 'You broke their grip';
+    put(grip.querySelector('span')!, hint);
+    grip.querySelector('i')!.style.width = `${(100 * o.held[side]) / o.need[side]}%`;
+  };
+  hover(grip, () => {
+    if (!play) return '';
+    const { places } = play.war.grip;
+    const all = play.places.length;
+    return `<b>The grip on the town</b><p>Whoever holds ${places} of the ${all} places long enough wins the battle. Take one away and the time runs back.</p>`;
+  });
+
   // ---------------------------------------------------------------- a few times a second
   function refresh(p: Play) {
     play = p;
@@ -589,6 +623,7 @@ export function hud(icon: (kind: string) => string | null) {
     cells.supplies.classList.toggle('low', st.supplies < 60);
     cells.army.classList.toggle('low', many >= ROOM);
     put(time, clock(p.now));
+    hold(w, me);
     const free = w.live.filter(
       (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
     ).length;
@@ -946,7 +981,15 @@ export function hud(icon: (kind: string) => string | null) {
       ['Units lost', a.lost],
       ['Enemy units lost', b.lost],
     ];
-    s.innerHTML = `<div class="words"><h1 class="long">The town<br>is ${won ? 'yours' : 'theirs'}</h1><dl>${rows
+    s.innerHTML = `<div class="words"><h1 class="long">The town<br>is ${won ? 'yours' : 'theirs'}</h1><p class="soft">${
+      w.grip.won
+        ? won
+          ? 'You held it to the end.'
+          : 'They held it to the end.'
+        : won
+          ? 'Their command post is gone.'
+          : 'Your command post is gone.'
+    }</p><dl>${rows
       .map(([n, x]) => `<div><dd>${x}</dd><dt>${n}</dt></div>`)
       .join('')}</dl><div class="acts"><button class="go">Play again</button></div></div>`;
     document.body.append(s);

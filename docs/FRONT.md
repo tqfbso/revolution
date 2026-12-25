@@ -10,7 +10,7 @@ that answers both. It lives at `/front/` (`src/front/`, rules in `src/sim/front/
 Two armies, one on each bank of the Velna, with a real town between them. Each starts with a command
 post, a few engineers and riflemen. You take the places that matter, lorries bring in what they
 yield, engineers put up a base, the base raises an army, and you cross the river and flatten the
-enemy's command post before he does it to you. Twenty-five to forty minutes.
+enemy's command post before he does it to you. Twenty to forty minutes.
 
 ## What is new about the base
 
@@ -85,6 +85,18 @@ Normal and Hard it also
 - sends damaged vehicles and wounded back to be mended;
 - raises rockets against armour, machine guns and carriers against many on foot;
 - fights on a second front from 14 minutes on Normal; on Hard on two, and from 12 minutes on three.
+
+**What everybody does by himself**, on both sides, so that a person can look elsewhere for a while.
+
+- A man who is badly hurt or faces far more than are with him goes back 15 to 30 m, into a house if
+  one is near, and goes on after ten seconds or so. Not in the first seven seconds after an order, not
+  when told to run, and not from a spot he was told to keep.
+- Riflemen throw a grenade at whoever is within 30 m and in cover, now and then.
+- Men in the open who are shot at, or who have a tank close by and no rocket, get into a house.
+- A rocket team that lies unseen lets a tank come close and past before it shoots.
+- Tanks are thick in front (75% of the harm), thin at the side (125%) and thinnest behind (190%).
+  Standing still, they turn their front to whoever can hurt them most.
+- Men shot at from two sides at once have half the use of their cover and lose heart much faster.
 
 One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
 missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
@@ -184,7 +196,20 @@ What keeps hundreds of units fast; look here before raising `ROOM` or adding to 
 
 ## How it ends
 
-Whoever has no command post left has lost.
+There are two ways to win, so that a battle that is decided comes to an end, and one that is not has a
+moment when it is.
+
+- **The grip on the town.** Whoever holds seven of the nine places (three in four on another map) has
+  the town in his grip, from eight minutes on. A clock under the top bar runs down for both sides to
+  see, and at nought the battle is won. When the grip is broken the clock runs back at half the speed. A person needs four minutes; the computer eight on Easy, five on Normal and four on Hard.
+- **The command post.** Whoever has none left has lost.
+
+**The last reserves** come once to each side, when the enemy has had the town in his grip for twelve
+seconds or the last command post is below half: a column from behind the base. A person gets two tanks,
+two carriers and eighteen soldiers; the computer a carrier and nine soldiers on Easy, the same as a
+person on Normal, half as much again on Hard. When its last hour comes the computer throws in
+everything it has, on one front more, wherever a place is weakest. The numbers are in `GRIP` and
+`RESERVES` in `src/sim/front/war.ts` and in `PATIENCE` and `HELP` in `commander.ts`.
 
 ## What is on the screen
 

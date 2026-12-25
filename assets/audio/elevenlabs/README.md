@@ -71,6 +71,10 @@ which lines and where each begins.
 | voice-tank.mp3      | Tank crews                 | kVBPcEMsUF1nsAO1oNWw |
 | voice-carrier.mp3   | Crews of infantry carriers | rjKtzJx9xv9eARrF8yjv |
 
+Added on 25 December 2026, when Fabio approved more credits from a new month: `voice-brigade-climax`,
+`voice-brigade-places` (Brigade), `voice-first-more`, `voice-second-more`, `voice-third-more` and
+`voice-tank-more`, by the same voices, 1,290 credits together.
+
 The rest are `eleven_text_to_sound_v3`.
 
 | File         | Prompt                                                                                                                                                                                        |

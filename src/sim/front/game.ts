@@ -1,9 +1,9 @@
 // One game of the Velna: the war, whoever the computer plays, and the orders of everyone, carried
 // out at the start of the tick they are meant for.
 import type { Field } from '../company/field';
-import { commander, EARNS, type Level } from './commander';
+import { commander, EARNS, HELP, type Level, PATIENCE } from './commander';
 import { type MapKey, MAPS } from './places';
-import { type Command, type Side, START, war } from './war';
+import { type Command, GRIP, RESERVES, type Side, START, war } from './war';
 
 export interface Setup {
   seed: number;
@@ -22,9 +22,13 @@ export type Game = ReturnType<typeof game>;
 export function game(f: Field, { seed, map, computer, income, host }: Setup) {
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
   const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
+  const patience = (l: Level | null) => (l ? PATIENCE[l] : GRIP.seconds);
+  const help = (l: Level | null) => (l ? HELP[l] : RESERVES);
   const w = war(f, seed, {
     map: map && MAPS[map],
     host,
+    grip: [patience(computer[0]), patience(computer[1])],
+    reserves: [help(computer[0]), help(computer[1])],
     income: income ?? [earns(computer[0]), earns(computer[1])],
     // What it starts with, the computer has less of too.
     supplies: [begins(computer[0], income?.[0]), begins(computer[1], income?.[1])],

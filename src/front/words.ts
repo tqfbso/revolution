@@ -165,7 +165,7 @@ function one(keys: string[], text = ''): Said | null {
   heard.set(key, ++count);
   return { key, text: TEXT[key] };
 }
-const both = (k: string) => [k, `${k}:1`, `${k}:2`, `${k}:3`];
+const both = (k: string) => [k, ...[1, 2, 3, 4, 5].map((n) => `${k}:${n}`)];
 
 export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
 /** What the soldier or crew at the head of those chosen says to an order. */
@@ -185,8 +185,28 @@ export function report(key: string): Said | null {
       return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
     case 'gone':
       return one([`H:${key}`, `hq:${key}`], `They have taken ${PLACE[of]}.`);
+    case 'grip':
+      return one(both('hq:grip'), 'We have the town. Hold on to it.');
+    case 'gripped':
+      return one(both('hq:gripped'), 'They have most of the town. Take something back!');
+    case 'slipped':
+      return one(both('hq:slipped'), 'We have lost our grip on the town.');
+    case 'broke':
+      return one(both('hq:broke'), 'That broke their grip on the town.');
+    case 'nearly':
+      return one(both('hq:nearly'), 'One more minute. Hold on!');
+    case 'lastminute':
+      return one(both('hq:lastminute'), 'One minute left. Take a place back, now!');
+    case 'reserves':
+      return one(both('hq:reserves'), 'The last reserves are on the road to you.');
+    case 'theirreserves':
+      return one(both('hq:theirreserves'), 'They are sending in their last reserves.');
+    case 'held':
+      return one(both('hq:held'), 'The town is ours.');
+    case 'lostheld':
+      return one(both('hq:lostheld'), 'The town is theirs.');
     case 'losing':
-      return one([], `The enemy is taking ${PLACE[of]}!`);
+      return one([`hq:${key}`], `The enemy is taking ${PLACE[of]}!`);
     case 'built':
       if (laid(of as BuildingKind)) return null;
       return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
@@ -207,7 +227,11 @@ export function report(key: string): Said | null {
       return one(both(`${of}:${what}`));
     case 'rocket':
       return one(of === 'tank' ? ['C:rocket', 'ifv:rocket'] : ['ifv:rocket', 'B:rocket']);
+    case 'flanked':
+      return one(both('tank:flanked'));
     case 'contact':
+    case 'fallback':
+    case 'grenade':
     case 'pinned':
     case 'down':
       return one(SOLDIERS.flatMap((w) => both(`${w}:${what}`)));
