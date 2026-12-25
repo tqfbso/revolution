@@ -24,6 +24,7 @@ import {
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, grain, noise, slope, worleyNoise } from '../client/noisetex';
+import type { Plots } from './plots';
 import { LAND, NEAR, WATER, type Bridge, type Town } from './town';
 import { season, snow, snowed } from './weather';
 
@@ -35,7 +36,15 @@ const WIDE = 4096;
 
 /** Paints what lies on the ground. `base`: red asphalt, green bare earth, blue field (then green
  * is the way it is ploughed). `more`: red road paint, green flags and setts, blue shade. */
-function paint(town: Town, half: number, size: number, cx: number, cz: number, fine: boolean) {
+function paint(
+  town: Town,
+  half: number,
+  size: number,
+  cx: number,
+  cz: number,
+  fine: boolean,
+  plots?: Plots,
+) {
   const make = () => {
     const c = document.createElement('canvas');
     c.width = c.height = size;
@@ -82,6 +91,23 @@ function paint(town: Town, half: number, size: number, cx: number, cz: number, f
     }
     base.fill();
     base.restore();
+    for (const [x, z, a, b, turn] of plots?.beds ?? []) {
+      base.fillStyle = 'rgb(0,255,0)';
+      base.save();
+      base.translate(X(x), Z(z));
+      base.rotate(turn);
+      base.fillRect(-b * k, -a * k, 2 * b * k, 2 * a * k);
+      base.restore();
+    }
+    for (const { p, wide, paved } of plots?.paths ?? []) {
+      const g = paved ? more : base;
+      trace(g, p, false);
+      g.lineCap = 'butt';
+      g.strokeStyle = paved ? 'rgb(0,225,0)' : 'rgb(0,235,0)';
+      g.lineWidth = wide * k;
+      g.stroke();
+      g.lineCap = 'round';
+    }
   }
   function outline(
     g: CanvasRenderingContext2D,
@@ -196,9 +222,10 @@ export function trodden(small: F, mid: F): V3 {
 export function ground(
   town: Town,
   renderer: THREE.WebGPURenderer,
+  plots: Plots,
 ): { group: THREE.Group; scars: Scars } {
   const group = new THREE.Group();
-  const fine = paint(town, NEAR, 4096, 0, 0, true);
+  const fine = paint(town, NEAR, 4096, 0, 0, true, plots);
   const wide = paint(town, WIDE / 2, 2048, town.mid.x, town.mid.z, false);
 
   // Scars: a small picture over the middle, blackened as shells fall. It is kept in plain numbers,

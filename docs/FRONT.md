@@ -206,6 +206,24 @@ plain or hollow tiles, slate, seamed or corrugated metal). `Shell` packs both in
 sort of house, and `surface` in `src/command/houses.ts` draws them, all with one material and no
 pictures. Fine patterns fade with distance, or they would shimmer. Timber frames keep to a few streets.
 
+On 25 December 2026 he said they were gorgeous on snow but "they still look the same". What did it:
+one window at one spacing with one pale frame on every house, colours all from cream to pink, whole
+boxes, even snow on every roof, and bare ground all round. So now each house has a `face`
+(`src/command/fronts.ts`): the width, height, spacing and panes of its windows, their trim, the dress
+of its ground floor and a second colour. A house and a townhouse draw nine such looks each and keep
+the one least like what stands within 60 m. Some have a lower wing or a gable that breaks the eaves,
+and each roof keeps its own share of the snow (`kept`).
+
+`Shell` packs the face into two whole numbers a corner and `read` in `houses.ts` takes them apart.
+Read them once a material: WebGPU takes 16 values from corner to pixel, the way a face looks among
+them, and WebGL2, on which the cloud draws, does not complain. One too many and there are no houses
+on a Mac.
+
+`src/command/plots.ts` lays out the ground: yards grow until they meet, with fences, sheds, gardens
+and trees, and what is left over near houses becomes allotments, orchards and greens. The squares get
+stalls and a monument. `src/command/yards.ts` draws it. Vehicles, blasts and falling houses flatten
+what they touch, and a base building clears the ground it stands on. None of it is cover.
+
 All of this is only for the eye. Footprints, strength and sort of house come from `field.bin` as
 before, so a house may be drawn taller than the rules think but never lower.
 

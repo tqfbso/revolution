@@ -22,6 +22,7 @@ import {
   positionWorld,
   smoothstep,
   textureLoad,
+  uniformArray,
   varying,
   vec2,
   vec3,
@@ -29,6 +30,7 @@ import {
 } from 'three/tsl';
 import { fbm, noise } from '../client/noisetex';
 import { build } from './build';
+import { HIGHS, LOWS, SECOND, SILLS, TRIMS } from './fronts';
 import { looks, topOf } from './looks';
 import {
   ASHLAR,
@@ -42,7 +44,6 @@ import {
   GABLE,
   PAN,
   PANELS,
-  pitchOf,
   PLASTER,
   RIBS,
   ROOM,
@@ -59,17 +60,15 @@ import {
   BARN,
   CHURCH,
   CIVIC,
-  FLATS,
   GARAGES,
   HALL,
-  HOUSE,
   NEAR,
   SHED,
   TOWNHOUSE,
   type House,
   type Town,
 } from './town';
-import { snowed } from './weather';
+import { season, snowed } from './weather';
 
 type F = THREE.Node<'float'>;
 
@@ -79,21 +78,80 @@ const BX = -40;
 const BZ = -190;
 const HOLES = 7;
 
-function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | null) {
+type Told = ReturnType<typeof read>;
+/** What a house's corners say of it: whole numbers taken apart once a corner, and the same all over
+ * each triangle, so no pixel sees them drift. Read it once a material: a graphics card takes 15
+ * values from corner to pixel, and each reading counts again. */
+function read() {
+  const wall = attribute<'vec4'>('wall', 'vec4');
+  const info = attribute<'vec4'>('info', 'vec4');
+  /** the part of a number between two powers of two */
+  const cut = (n: F, from: number, size: number) => n.div(from).floor().mod(size);
+  const flat = <T extends THREE.Node>(n: T) => varying(n).setInterpolation('flat') as unknown as T;
+  const step = (l: readonly number[], i: F) =>
+    (uniformArray([...l], 'float') as unknown as { element(i: unknown): F }).element(int(i));
+  const what = info.x;
+  const face = wall.w.div(16).floor();
+  const sill = step(SILLS, cut(face, 512, 8));
+  const hue = uniformArray(
+    SECOND.map((c) => new THREE.Color(c)),
+    'color',
+  ) as unknown as { element(i: unknown): THREE.Node<'vec3'> };
+  const e = flat(vec4(info.z, info.w.mod(32), info.w.div(32).floor(), cut(what, 131072, 16)));
+  return {
+    // kind, sort of house, what its walls are made of, what its roof is covered with
+    a: flat(vec4(wall.w.mod(16), what.mod(16), cut(what, 16, 16), cut(what, 256, 8))),
+    // a bay's width, half a window's, its foot and its top
+    b: flat(
+      vec4(
+        cut(face, 1, 32).mul(0.15).add(1.5),
+        cut(face, 32, 16).mul(0.1).add(0.28),
+        sill,
+        sill.add(step(HIGHS, cut(face, 4096, 8))),
+      ),
+    ),
+    // panes, in pairs, rhythm, trim
+    c: flat(
+      vec4(cut(face, 32768, 4), cut(face, 131072, 2), cut(face, 262144, 4), cut(what, 2048, 8)),
+    ),
+    // ground floor, frames, shutters, seed
+    d: flat(
+      vec4(cut(what, 16384, 8), cut(what, 2097152, 4), cut(what, 8388608, 2), info.y.div(512)),
+    ),
+    // a floor's height, how many, the row of its holes, which second colour
+    e,
+    second: hue.element(int(e.w.add(0.5))),
+    wall: varying(wall.xyz),
+  };
+}
+
+/** How much snow a roof has kept. It slides off what is steep or of metal, and melts over a warm
+ * attic and round the ridge; next door, where nobody lives, it lies as it fell. */
+function kept({ a, d, wall }: Told): F {
+  const v = wall.y;
+  const pick = (k: number) => d.w.mul(k).fract();
+  const warm = pick(73);
+  const metal = a.w.greaterThanEqual(SEAMS).select(0.22, 0);
+  const steep = smoothstep(0.8, 0.58, normalWorldGeometry.y).mul(0.3);
+  const lies = float(1.12)
+    .sub(smoothstep(0.35, 0.95, warm).mul(0.95))
+    .sub(metal)
+    .sub(steep.mul(warm.add(0.3)))
+    // More of it is left low down, or on the side out of the sun.
+    .add(smoothstep(4, 0, v).mul(0.25))
+    .add(smoothstep(0.1, -0.5, normalWorldGeometry.x.mul(pick(5).sub(0.5).sign())).mul(0.3));
+  return a.x.equal(TILES).select(lies.clamp(-0.1, 1), 1) as F;
+}
+
+function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | null, told: Told) {
   const out = Fn(() => {
-    const wall = varying(attribute<'vec4'>('wall', 'vec4'));
-    const info = varying(attribute<'vec4'>('info', 'vec4'));
     const paint = varying(attribute<'vec3'>('color', 'vec3'));
-    const kind = wall.w.add(0.5).floor().toVar();
-    // The sort of house, what its walls are made of and what its roof is covered with, in one number.
-    const what = info.x.add(0.5).floor().toVar();
-    const style = what.mod(16).toVar();
-    const skin = what.div(16).floor().mod(16).toVar();
-    const cover = what.div(256).floor().toVar();
-    const seed = info.y.add(0.5).floor().div(512).toVar();
-    const fh = info.z.mul(20).add(0.5).floor().div(20).toVar();
-    const tag = info.w.add(0.5).floor().toVar();
-    const floors = tag.mod(32);
+    const { a, b, c: c_, d, e: e_, second, wall } = told;
+    const [kind, style, skin, cover] = [a.x, a.y, a.z, a.w];
+    const [pitch, half, sillAt, headAt] = [b.x, b.y, b.z, b.w];
+    const [panes, paired, rhythm, trim] = [c_.x, c_.y, c_.z, c_.w];
+    const [low, frame, shut, seed] = [d.x, d.y, d.z, d.w];
+    const [fh, floors] = [e_.x, e_.y];
     const p = positionWorld;
     const n = normalWorldGeometry;
     const c = vec3(0).toVar();
@@ -113,8 +171,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
     const pick = (k: number) => seed.mul(k).fract();
     const smart = style.equal(TOWNHOUSE).or(style.equal(CIVIC));
     const plaster = skin.equal(PLASTER);
-    const groove = smart.and(plaster).and(pick(23).lessThan(0.4));
-    const pale = mix(paint, vec3(0.53, 0.5, 0.43), 0.62).toVar();
+    const pale = mix(paint, vec3(0.57, 0.545, 0.48), 0.72).toVar();
     const brick = Fn(() => {
       const q = vec2(hv.x.div(0.3), hv.y.div(0.105));
       const r = q.y.floor();
@@ -128,27 +185,6 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       const b = mix(color(0x74503f), color(0x8d6a52), tone);
       return mix(color(0x8a8275), mix(b, color(0x6b5648), 0.25), mix(float(0.75), joint, near));
     })();
-    // One piece of wall: from its middle to where the next begins, and how far along and up it is.
-    const pitch = smart
-      .select(
-        pitchOf(TOWNHOUSE),
-        style.equal(FLATS).select(
-          pitchOf(FLATS),
-          style
-            .equal(HALL)
-            .or(style.equal(BARN))
-            .select(
-              pitchOf(HALL),
-              style
-                .equal(GARAGES)
-                .select(
-                  pitchOf(GARAGES),
-                  style.equal(CHURCH).select(pitchOf(CHURCH), pitchOf(HOUSE)),
-                ),
-            ),
-        ),
-      )
-      .toVar();
     const attic = kind.equal(GABLE).and(wall.y.greaterThan(floors.mul(fh)));
     const cols = attic.select(1, wall.z.div(pitch).floor().max(1)).toVar();
     const chance = (a: F, b: F) =>
@@ -270,35 +306,84 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         });
     };
     If(bareWall, () => {
-      const aged = mix(vec3(paint.dot(vec3(0.3, 0.6, 0.1))), paint, 0.86).mul(0.92);
+      const aged = mix(vec3(paint.dot(vec3(0.3, 0.6, 0.1))), paint, 0.94).mul(0.94);
       c.assign(aged.mul(grime.mul(0.24).add(fine.mul(0.1)).add(1)));
       material();
       const foot = smart.select(0.85, 0.5);
       If(windowed.and(skin.notEqual(CLAD)).and(skin.notEqual(BOARDS)), () => {
-        // The ground floor in courses of mock stone, corner stones, and a hard plinth.
-        const low = smoothstep(fh.add(0.02), fh.sub(0.02), wall.y).mul(groove.select(1, 0));
+        // The ground floor in a dress of its own.
+        const floor1 = smoothstep(fh.add(0.02), fh.sub(0.02), wall.y);
+        const toSill = smoothstep(sillAt.add(0.02), sillAt.sub(0.02), wall.y);
+        const coat = second.mul(grime.mul(0.24).add(fine.mul(0.1)).add(1));
+        const is = (k: number) => low.equal(k).select(1, 0);
         const line = smoothstep(0.05, 0.02, wall.y.div(0.42).fract().sub(0.5).abs());
-        c.assign(mix(c, mix(c, pale, 0.35).mul(line.mul(near).mul(0.35).oneMinus()), low));
+        c.assign(
+          mix(
+            c,
+            mix(c, pale, 0.6).mul(line.mul(near).mul(0.35).oneMinus()),
+            floor1.mul(is(LOWS.grooved)),
+          ),
+        );
+        c.assign(
+          mix(
+            c,
+            coat,
+            floor1
+              .mul(is(LOWS.painted))
+              .max(toSill.mul(is(LOWS.wainscot)))
+              .mul(0.92),
+          ),
+        );
+        c.assign(mix(c, brick.mul(0.92), floor1.mul(is(LOWS.brick))));
+        // Rough stones, each of its own grey.
+        const rubble = vec2(wall.x.div(0.52), wall.y.div(0.34)).toVar();
+        rubble.x.addAssign(chance(rubble.y.floor(), float(2)));
+        const stones = mix(
+          vec3(0.17, 0.16, 0.145),
+          vec3(0.33, 0.31, 0.275),
+          chance(rubble.x.floor(), rubble.y.floor()),
+        );
+        const gaps = smoothstep(0.02, 0.14, rubble.x.fract()).mul(
+          smoothstep(0.02, 0.18, rubble.y.fract()),
+        );
+        c.assign(
+          mix(
+            c,
+            stones.mul(mix(float(0.82), gaps.mul(0.45).add(0.55), near)),
+            smoothstep(sillAt.add(0.1), sillAt.add(0.05), wall.y).mul(is(LOWS.stone)),
+          ),
+        );
+        // Boards on the floors above it.
+        const board = wall.x.div(0.24);
+        const boards = second
+          .mul(chance(board.floor(), float(4)).mul(0.4).add(0.8))
+          .mul(smoothstep(0, 0.12, board.fract()).mul(0.5).mul(near).add(near.mul(-0.5)).add(1));
+        c.assign(mix(c, boards.mul(grime.mul(0.3).add(1)), floor1.oneMinus().mul(is(LOWS.boards))));
+        // Corner stones, or flat pillars between the bays, and a course at each floor.
         const edge = wall.x.min(wall.z.sub(wall.x));
         const stone = smoothstep(
           0.02,
           0.0,
           edge.sub(wall.y.div(0.84).fract().step(0.5).mul(0.22).add(0.38)),
-        );
-        c.assign(
-          mix(
-            c,
-            pale,
-            stone.mul(
-              smart
-                .and(plaster.or(skin.equal(BRICKS)))
-                .and(pick(41).lessThan(0.45))
-                .select(0.8, 0),
-            ),
-          ),
-        );
+        ).mul(trim.equal(TRIMS.corner).select(0.85, 0));
+        const bayEdge = wall.x
+          .div(wall.z.div(cols))
+          .add(0.5)
+          .fract()
+          .sub(0.5)
+          .abs()
+          .mul(wall.z.div(cols));
+        const eaves = floors.mul(fh);
+        const pillar = smoothstep(blur.add(0.2), float(0.2), bayEdge)
+          .mul(trim.equal(TRIMS.pilaster).select(0.8, 0))
+          .mul(floors.greaterThan(1).select(floor1.oneMinus(), 1))
+          .mul(smoothstep(eaves.add(0.1), eaves, wall.y));
+        const course = stripe(wall.y.div(fh).add(0.5).fract().sub(0.5).mul(fh), 0.24)
+          .mul(trim.equal(TRIMS.pilaster).or(trim.equal(TRIMS.hood)).select(0.8, 0))
+          .mul(wall.y.greaterThan(1).select(1, 0));
+        c.assign(mix(c, pale, stone.max(pillar).max(course)));
         const base = smoothstep(foot.add(0.02), foot, wall.y);
-        const tint = mix(vec3(0.2, 0.19, 0.17), paint.mul(0.5), pick(19).step(0.5));
+        const tint = mix(vec3(0.17, 0.16, 0.145), paint.mul(0.5), pick(19).step(0.5));
         c.assign(
           mix(c, tint.mul(fine.mul(0.2).add(1)), base.mul(style.equal(HALL).select(0.3, 0.85))),
         );
@@ -382,7 +467,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         ),
       );
       rough.assign(
-        mix(slate.select(0.5, 0.76), slate.select(0.75, 0.9), smoothstep(-0.3, 0.5, fine)),
+        mix(slate.select(0.68, 0.76), slate.select(0.78, 0.9), smoothstep(-0.3, 0.5, fine)),
       );
     });
     If(kind.equal(TRIM), () => {
@@ -411,7 +496,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       const dv = V.y.negate().div(vn).mul(depth);
       const ci = wall.x.div(cw).floor();
       const fi = wall.y.div(fh).floor();
-      const x = wall.x.sub(ci.add(0.5).mul(cw)).toVar();
+      const x0 = wall.x.sub(ci.add(0.5).mul(cw)).toVar();
       const y = wall.y.sub(fi.mul(fh)).toVar();
       const id = vec2(ci.add(seed.mul(91)), fi.add(seed.mul(37)));
       const rnd = id.dot(vec2(12.9898, 78.233)).sin().mul(43758.5453).fract().toVar();
@@ -424,13 +509,31 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         .or(style.equal(GARAGES).and(face));
       const shop = ground.and(isTown).and(face).and(pick(17).greaterThan(0.4)).and(door.not());
       const strip = skin.equal(STRIPS).and(top.not()).and(shop.not());
+      // A column of windows is wide, narrow or left out over all floors, as the rooms behind it are.
+      const plan = chance(ci, float(7));
+      const plainly = top.or(shop).or(strip).or(door);
+      const none = rhythm
+        .equal(2)
+        .and(plan.lessThan(0.24))
+        .and(plainly.not())
+        .and(cols.greaterThan(1));
+      const slim = rhythm
+        .equal(1)
+        .and(ci.mod(2).equal(pick(3).step(0.5)))
+        .or(rhythm.equal(2).and(plan.greaterThan(0.78)))
+        .and(plainly.not());
+      const wide_ = rhythm
+        .equal(3)
+        .and(ci.add(0.5).sub(cols.mul(0.5)).abs().lessThan(0.8))
+        .and(plainly.not());
       const has = fi
         .greaterThanEqual(0)
         .and(fi.lessThan(floors).or(top))
         .and(style.notEqual(GARAGES).or(face))
+        .and(none.not())
         .and(
           rnd
-            .greaterThan(big.select(0.45, church.select(-1, 0.07)))
+            .greaterThan(big.select(0.45, church.select(-1, 0.05)))
             .or(door)
             .or(strip)
             .or(top),
@@ -439,40 +542,37 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         .select(
           style.equal(GARAGES).select(1.2, big.select(1.5, 0.56)),
           shop.select(
-            cw.mul(0.38),
-            big.select(
-              1.1,
-              strip.select(
-                cw.mul(0.46),
-                style.equal(FLATS).select(0.8, church.select(0.75, top.select(0.45, 0.57))),
-              ),
+            cw.mul(0.4),
+            strip.select(
+              cw.mul(0.46),
+              top.select(0.42, half.mul(slim.select(0.55, wide_.select(1.6, 1))).min(cw.mul(0.46))),
             ),
           ),
         )
         .toVar();
-      const y0 = door
-        .select(
-          -0.05,
-          shop.select(
-            0.5,
-            big.select(skin.equal(BRICKS).select(1, 1.9), top.select(0.8, church.select(1.3, 0.9))),
-          ),
-        )
+      // Two close together, each as wide as said; two in many a gable, too.
+      const twin = paired
+        .equal(1)
+        .and(plainly.not())
+        .and(slim.not())
+        .or(top.and(pick(59).lessThan(0.45)).and(wall.z.greaterThan(5)))
+        .select(1, 0)
         .toVar();
+      const x = mix(x0, x0.abs().sub(hw.add(top.select(0.4, 0.13))), twin).toVar();
+      // Under the roof of an old house the rooms are lower.
+      const upper = isTown
+        .and(fi.equal(floors.sub(1)))
+        .and(floors.greaterThan(2))
+        .select(0.35, 0);
+      const y0 = door.select(-0.05, shop.select(0.45, top.select(0.8, sillAt))).toVar();
       const y1 = door
-        .select(
-          big.select(3.0, 2.2),
-          shop.select(
-            2.55,
-            big.select(3.1, top.select(1.95, church.select(4.3, isTown.select(2.6, 2.35)))),
-          ),
-        )
+        .select(big.select(3.0, 2.2), shop.select(2.55, top.select(1.95, headAt.sub(upper))))
         .toVar();
       const e = fwidth(wall.x).add(fwidth(wall.y)).mul(0.5).add(0.004);
       // Church windows and some shops and doors in town are round at the top.
       const arch = church
         .or(big.and(skin.equal(BRICKS)).and(door.not()))
-        .or(ground.and(isTown).and(strip.not()).and(pick(31).lessThan(0.45)))
+        .or(ground.and(isTown).and(strip.not()).and(hw.lessThan(0.8)).and(pick(31).lessThan(0.45)))
         .select(1, 0)
         .toVar();
       const inside = (a: F, b: F, m: number) => {
@@ -486,19 +586,14 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       const on = has.select(1, 0);
       const hole = inside(x, y, 0).mul(on).toVar();
       // the raised surround and the stone sill, and rain marks below its ends
+      const carved = trim.equal(TRIMS.carved);
+      const banded = trim.greaterThan(0).and(trim.lessThan(TRIMS.lintel));
       const frameAround = inside(x, y, 0.15)
         .mul(on)
-        .mul(isTown.select(0.95, pick(11).greaterThan(0.45).select(0.85, 0.25)))
-        .mul(plaster.select(1, skin.equal(BRICKS).select(0.55, 0.15)))
+        .mul(banded.select(carved.select(0.95, 0.9), 0))
         .mul(door.select(0.7, 1));
-      // Shutters folded back on cottages; a moulded hood over the windows of a smart front.
-      const wing = style
-        .equal(HOUSE)
-        .and(pick(13).lessThan(0.36))
-        .and(has)
-        .and(door.not())
-        .and(top.not())
-        .select(1, 0);
+      // Shutters folded back beside them; a moulded hood over those of a smart front.
+      const wing = shut.mul(has.and(door.not()).and(top.not()).and(shop.not()).select(1, 0));
       const across = x.abs().sub(hw).sub(0.3);
       const shutter = smoothstep(0.27, 0.27 - 0.02, across.abs())
         .mul(smoothstep(y0.sub(0.06), y0.sub(0.03), y))
@@ -508,13 +603,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         .mul(0.45)
         .add(0.6)
         .mul(smoothstep(0.2, 0.22, across.abs()).mul(0.35).add(0.85));
-      const hood = isTown
-        .and(has)
-        .and(door.not())
-        .and(shop.not())
-        .and(plaster.or(skin.equal(BRICKS)))
-        .and(pick(47).lessThan(0.6))
-        .select(1, 0);
+      const hood = trim.equal(TRIMS.hood).and(has).and(door.not()).and(shop.not()).select(1, 0);
       const over = y.sub(y1);
       const wide = smoothstep(hw.add(0.27), hw.add(0.25), x.abs()).mul(hood);
       const ledge = wide.mul(smoothstep(0.2, 0.21, over)).mul(smoothstep(0.34, 0.33, over));
@@ -531,25 +620,40 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
         .mul(door.select(0, 1));
       c.mulAssign(drip.mul(0.2).oneMinus());
       c.assign(
-        mix(c, mix(paint, vec3(0.56, 0.535, 0.47), 0.75).mul(grime.mul(0.1).add(1)), frameAround),
+        mix(
+          c,
+          carved
+            .select(second, mix(paint, vec3(0.6, 0.575, 0.51), 0.82))
+            .mul(grime.mul(0.1).add(1)),
+          frameAround,
+        ),
       );
+      // A shop has a front of its own round its panes.
+      c.assign(
+        mix(
+          c,
+          second.mul(grime.mul(0.1).add(1)),
+          shop.and(has).select(smoothstep(2.95, 2.93, y).mul(0.9), 0),
+        ),
+      );
+      // Only a flat arch of bricks over it.
+      const lintel = smoothstep(hw.add(0.2), hw.add(0.18), x.abs())
+        .mul(smoothstep(0, 0.02, y.sub(y1)))
+        .mul(smoothstep(0.27, 0.25, y.sub(y1)))
+        .mul(trim.equal(TRIMS.lintel).select(on, 0));
+      c.assign(mix(c, vec3(0.2, 0.11, 0.08), lintel.mul(0.8)));
       c.mulAssign(under.mul(0.35).oneMinus());
       c.assign(mix(c, vec3(0.55, 0.525, 0.46), ledge));
-      const green = mix(vec3(0.075, 0.12, 0.085), vec3(0.15, 0.085, 0.05), pick(43).step(0.5));
-      c.assign(mix(c, green.mul(mix(float(1), slat, near)), shutter));
+      c.assign(mix(c, second.mul(mix(float(1), slat, near)), shutter));
       c.assign(mix(c, vec3(0.42, 0.41, 0.38), sill));
       // what is in the opening
-      const gx = x.add(du).toVar();
+      const gx = x.add(du.mul(mix(float(1), x0.sign(), twin))).toVar();
       const gy = y.add(dv).toVar();
       const glass = inside(gx, gy, 0).toVar();
       const wood = mix(
-        mix(
-          vec3(0.5, 0.49, 0.46),
-          vec3(0.2, 0.13, 0.085),
-          seed.mul(7).fract().greaterThan(0.6).select(1, 0),
-        ),
-        vec3(0.17, 0.2, 0.17),
-        rnd2.greaterThan(0.93).select(1, 0),
+        mix(vec3(0.52, 0.51, 0.48), vec3(0.17, 0.1, 0.06), frame.equal(1).select(1, 0)),
+        mix(vec3(0.035, 0.037, 0.04), vec3(0.06, 0.12, 0.085), frame.equal(3).select(1, 0)),
+        frame.greaterThan(1).select(1, 0),
       );
       const bar = float(1)
         .sub(
@@ -558,13 +662,27 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
             .mul(smoothstep(0.075, 0.055, gy.sub(y0)).oneMinus())
             .mul(smoothstep(0.075, 0.055, y1.sub(gy)).oneMinus()),
         )
-        .max(smoothstep(0.04, 0.028, gx.abs()))
-        .max(smoothstep(0.035, 0.024, gy.sub(y0.add(y1.sub(y0).mul(0.68))).abs()))
+        // Two casements under a light, three sashes, or one sheet of glass.
+        .max(
+          smoothstep(
+            0.04,
+            0.028,
+            panes
+              .equal(2)
+              .select(gx.abs().sub(hw.mul(0.36)), gx)
+              .abs(),
+          ).mul(panes.equal(1).select(0, 1)),
+        )
+        .max(
+          smoothstep(0.035, 0.024, gy.sub(y0.add(y1.sub(y0).mul(0.68))).abs()).mul(
+            panes.equal(0).select(1, 0),
+          ),
+        )
         // Small panes in iron frames where people work.
         .max(
           smoothstep(0.02, 0.012, gx.div(0.37).add(0.5).fract().sub(0.5).abs().mul(0.37))
             .max(smoothstep(0.02, 0.012, gy.div(0.4).add(0.5).fract().sub(0.5).abs().mul(0.4)))
-            .mul(big.select(near, 0)),
+            .mul(big.or(panes.equal(3)).select(near, 0)),
         )
         .mul(near.mul(0.6).add(0.4));
       const curtain = smoothstep(0.35, 0.5, gx.abs().div(hw).add(rnd2.mul(0.5)).sub(0.25)).mul(
@@ -578,11 +696,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
       pane.assign(
         mix(pane, vec3(0.33, 0.31, 0.27).mul(gy.mul(22).sin().mul(0.12).add(0.9)), blind),
       );
-      const leaf = mix(
-        vec3(0.19, 0.13, 0.09),
-        vec3(0.16, 0.2, 0.19),
-        seed.mul(29).fract().greaterThan(0.5).select(1, 0),
-      )
+      const leaf = mix(vec3(0.17, 0.11, 0.07), second.mul(0.8), pick(29).step(0.6))
         .mul(smoothstep(0.0, 0.03, gx.mul(3.4).fract().sub(0.5).abs()).mul(0.4).add(0.6))
         .mul(fine.mul(0.2).add(1));
       const open = mix(pane, wood, bar).toVar();
@@ -601,7 +715,7 @@ function surface(m: THREE.MeshStandardNodeMaterial, holes: THREE.DataTexture | n
     });
 
     if (holes) {
-      const row = tag.div(32).floor();
+      const row = e_.z;
       const h0 = textureLoad(holes, ivec2(int(0), int(row)));
       const inside = frontFacing.not();
       If(inside.and(kind.notEqual(ROOM)), () => {
@@ -687,7 +801,8 @@ export function houses(town: Town, falls = false): Houses {
     h.floorH = look[i].floorH;
   });
   const whole = new THREE.MeshStandardNodeMaterial();
-  surface(whole, null);
+  const told = [read(), read()];
+  surface(whole, null, told[0]);
   const near = town.houses.filter(
     (h) => Math.hypot(h.x - BX, h.z - BZ) < BREAK && h.style !== SHED,
   );
@@ -719,9 +834,9 @@ export function houses(town: Town, falls = false): Houses {
     side: THREE.DoubleSide,
     shadowSide: THREE.DoubleSide,
   });
-  surface(broken, tex);
+  surface(broken, tex, told[1]);
   if (falls) for (const m of [whole, broken]) falling(m, tex);
-  for (const m of [whole, broken]) snowed(m);
+  [whole, broken].forEach((m, i) => snowed(m, season.snow ? kept(told[i]) : 1));
 
   const tiles = new Map<string, { s: Shell; open: boolean; from: [number, number][] }>();
   for (const h of town.houses) {

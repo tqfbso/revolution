@@ -1,5 +1,6 @@
 // Puts a house together from its look (looks.ts): walls, roof, and the things on and round it that
 // tell one sort of house from another. The wall next to a street gets the door and the shops.
+import { bayOf } from './fronts';
 import type { Look } from './looks';
 import {
   blend,
@@ -13,7 +14,6 @@ import {
   hash,
   type P,
   PLASTER,
-  pitchOf,
   ROOM,
   shade,
   type Shell,
@@ -54,12 +54,55 @@ interface Wall {
   joined: boolean;
 }
 
+/** What a house is drawn as: one building, or two where it has a wing, each on its part of the ground. */
+function pieces(h: House, k: Look): [House, Look][] {
+  if (!k.wing) return [[h, k]];
+  const { end, share, look } = k.wing;
+  const main = { ...k, wing: undefined };
+  const long = k.turned ? h.hw : h.hl;
+  const [ax, az] = k.turned ? [-h.s, h.c] : [h.c, h.s];
+  const piece = (part: number, side: number): House => {
+    const at = side * long * (1 - part);
+    const to = { ...h, x: h.x + ax * at, z: h.z + az * at };
+    return k.turned ? { ...to, hw: long * part } : { ...to, hl: long * part };
+  };
+  return [
+    [piece(1 - share, -end), main],
+    [piece(share, end), look],
+  ];
+}
+
+/** Where the front door is, and the way it opens, on the ground. */
+export function doorOf(h0: House, k0: Look): [at: [number, number], out: [number, number]] {
+  const [p, k] = pieces(h0, k0)[0];
+  const h = k.turned ? { ...p, hl: p.hw, hw: p.hl, c: -p.s, s: p.c } : p;
+  const { w, l } = k.front;
+  const long = w ? h.hl : h.hw;
+  const cols = Math.max(1, Math.floor((2 * long) / bayOf(k.face)));
+  const u = ((Math.floor(((coarse(h) * 53) % 1) * cols) + 0.5) * 2 * long) / cols;
+  const [x, z] = w
+    ? [w > 0 ? u - long : long - u, w * h.hw]
+    : [l * h.hl, l > 0 ? long - u : u - long];
+  const n = w ? [-h.s * w, h.c * w] : [h.c * l, h.s * l];
+  return [
+    [h.x + x * h.c - z * h.s, h.z + x * h.s + z * h.c],
+    [n[0], n[1]],
+  ];
+}
+
 /** `rooms`: with floors and inner walls, for a house that can be shot open. */
 export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
-  const h: House = k.turned ? { ...h0, hl: h0.hw, hw: h0.hl, c: -h0.s, s: h0.c } : h0;
+  if (k.wing) {
+    for (const [h, look] of pieces(h0, k)) build(o, h, look, rooms);
+    return;
+  }
+  const own = { ...h0, floors: k.floors, floorH: k.floorH };
+  const h: House = k.turned ? { ...own, hl: h0.hw, hw: h0.hl, c: -h0.s, s: h0.c } : own;
   o.at(h);
   o.skin = k.skin;
   o.cover = k.cover;
+  o.front = k.face;
+  const bay = bayOf(k.face);
   const { hl, hw, style } = h;
   const H = k.h;
   const R = k.roof;
@@ -120,7 +163,7 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
   const front = k.front.w ? long(k.front.w) : short(k.front.l);
   const back = k.front.w ? long(-k.front.w) : short(-k.front.l);
   const others = k.front.w ? [short(-1), short(1)] : [long(-1), long(1)];
-  const cols = (w: Wall) => Math.max(1, Math.floor(w.len / pitchOf(style)));
+  const cols = (w: Wall) => Math.max(1, Math.floor(w.len / bay));
   /** the window piece with the front door in it */
   const doorCol = Math.floor(((coarse(h) * 53) % 1) * cols(front));
 
@@ -679,6 +722,86 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
     } else pane(0, H + 0.6, 0.45, Math.min(1.25, R * 0.4));
   }
 
+  // A gable of its own over the middle of the front, or to one side, that breaks the eaves.
+  if (k.breaks && k.front.w && !front.joined && pitched && k.form !== 'mansard') {
+    const wide = Math.min(2.6, hl * 0.42);
+    const u = r(140) < 0.55 ? hl : hl * (r(141) < 0.5 ? 0.62 : 1.38);
+    const out = 0.22;
+    const lift = Math.min(1.1, R * 0.3);
+    const peak = Math.min(R * 0.94, lift + wide * 1.05);
+    /** a point over the front, its height above the eaves, and how far in from the wall */
+    const at = (v: number, y: number, back: number) => front.at(v, H + y, -back);
+    const inTo = (y: number) => (y / R) * hw;
+    const face = [
+      [u - wide, k.floors > 1 ? k.floorH : DOWN],
+      [u + wide, k.floors > 1 ? k.floorH : DOWN],
+      [u + wide, H + lift],
+      [u, H + peak],
+      [u - wide, H + lift],
+    ];
+    o.face(
+      face.map(([v, y]) => front.at(v, y, out)),
+      front.n,
+      paint,
+      BLANK,
+      face,
+      front.len,
+    );
+    for (const e of ends) {
+      // its sides, and its half of the roof
+      const side = [front.n[2] * e, 0, -front.n[0] * e];
+      const v = u + e * wide;
+      o.quad(
+        [
+          front.at(v, face[0][1], out),
+          front.at(v, face[0][1], 0),
+          front.at(v, H, 0),
+          front.at(v, H + lift, out),
+        ],
+        side,
+        paint,
+        BLANK,
+      );
+      o.quad(
+        [front.at(v, H, 0), at(v, lift, inTo(lift)), front.at(v, H + lift, out)],
+        side,
+        paint,
+        BLANK,
+      );
+      const w = u + e * (wide + 0.25);
+      const y = lift - (0.25 * (peak - lift)) / wide;
+      const run = Math.hypot(wide, peak - lift);
+      o.quad(
+        [
+          at(w, y + 0.12, -out - 0.3),
+          at(u, peak + 0.12, -out - 0.3),
+          at(u, peak + 0.12, inTo(peak) + 0.15),
+          at(w, y + 0.12, inTo(Math.max(0, y)) + 0.1),
+        ],
+        [side[0], 1, side[2]],
+        tile,
+        TILES,
+        [
+          [0, 0],
+          [0, run],
+          [inTo(peak), run],
+          [inTo(peak), 0],
+        ],
+        run,
+      );
+    }
+    // Its windows: one above, and one or two on the floor below.
+    const pane = (v: number, y: number, a: number, t: number) => {
+      front.box(v - a - 0.14, y - 0.14, out, v + a + 0.14, y + t + 0.14, out + 0.03, pale);
+      front.box(v - a, y, out, v + a, y + t, out + 0.05, GLASS);
+      if (close) front.box(v - 0.03, y, out + 0.04, v + 0.03, y + t, out + 0.07, pale);
+    };
+    pane(u, H + lift - 0.5, 0.45, Math.min(1.3, (peak - lift) * 0.6 + 0.4));
+    for (let f = k.floors > 1 ? 1 : 0; f < k.floors; f++)
+      for (const e of wide > 1.7 ? ends : [0])
+        pane(u + e * wide * 0.48, f * k.floorH + 0.9, 0.48, Math.min(1.45, k.floorH - 1.2));
+  }
+
   // The wall between two town houses comes up through the tiles.
   if (k.form === 'gable' && old && jl1 && r(13) < 0.55)
     for (const s of ends) {
@@ -857,7 +980,7 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
     const inset = (hw * 0.24 * (0.35 + t)) / (R * 0.66);
     for (const s of ends) {
       if (joinedSide(s)) continue;
-      const m = Math.max(1, Math.floor(hl / pitchOf(style)));
+      const m = Math.max(1, Math.floor(hl / bay));
       for (let i = 0; i < m; i++) {
         const l = -hl + ((i + 0.5) * 2 * hl) / m;
         if (Math.abs(l) > hl - 1.5) continue;
@@ -1126,7 +1249,7 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
             balcony(
               front,
               (i + 0.5) * cw,
-              make === 'cube' ? cw * 0.48 : 0.95,
+              make === 'cube' ? cw * 0.48 : Math.min(0.95, cw * 0.46),
               f * k.floorH + 0.05,
               make === 'cube' ? accent : 0x35383a,
             );
