@@ -94,7 +94,11 @@ try {
     guest,
     () => !!window.front?.team && !document.querySelector('#sheet'),
   );
-  await until('the guest is on the same map', guest, () => window.front.p.war.map.key === 'strazna');
+  await until(
+    'the guest is on the same map',
+    guest,
+    () => window.front.p.war.map.key === 'strazna',
+  );
   await until('the guest follows', guest, () => window.front.p.war.tick > 20);
   await until('the panel shows who is here', guest, text, '#party .who');
 

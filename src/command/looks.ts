@@ -6,7 +6,23 @@
 // A town file can name its own landmarks, as pairs of a building's number in the file and one of
 // the makes below: "landmarks": [[12, "keep", 30], [40, "townhall"]]. A tower's height in metres, up
 // to its battlements or eaves, may follow.
-import { blend, hash } from './shell';
+import {
+  ASHLAR,
+  blend,
+  BOARDS,
+  BRICKS,
+  CLAD,
+  hash,
+  PAN,
+  PANELS,
+  PLAIN,
+  PLASTER,
+  RIBS,
+  SEAMS,
+  SLATES,
+  STRIPS,
+  TIMBER,
+} from './shell';
 import {
   BARN,
   CHURCH,
@@ -86,6 +102,9 @@ export interface Look {
   gable: 'plain' | 'steps' | 'curve' | 'clip';
   paint: number;
   tile: number;
+  /** what the walls are made of and the roof is covered with, as shell.ts numbers them */
+  skin: number;
+  cover: number;
   /** a second colour: balconies, bands, doors, signs */
   accent: number;
   /** a factory chimney */
@@ -777,8 +796,67 @@ function choose(town: Town): Look[] {
         roof = make === 'keep' ? 4.5 : 6;
         break;
     }
+    // ---------------------------------------------------------------- what it is made of
+    const brick = REDBRICK.includes(paint);
+    let skin = brick ? BRICKS : PLASTER;
+    switch (make) {
+      case 'row':
+      case 'gabled':
+        // Timber frames keep together: some streets of the old town have many, most have none.
+        if (r(100) < (taste > 0.62 ? 0.45 : 0.06) && gable !== 'curve' && gable !== 'steps') {
+          skin = TIMBER;
+          paint = of([...WHITE, ...CREAM, 0xa98f58], r(90));
+        } else if (r(100) > 0.9) {
+          skin = BRICKS;
+          paint = of(REDBRICK, r(90));
+        }
+        break;
+      case 'cottage':
+        if (!brick && r(100) < (taste < 0.2 ? 0.4 : 0.07)) skin = TIMBER;
+        break;
+      case 'hut':
+      case 'barn':
+        skin = make === 'barn' && EARTH.includes(paint) ? PLASTER : BOARDS;
+        break;
+      case 'panel':
+        if (PANEL.includes(paint)) skin = PANELS;
+        break;
+      case 'garages':
+      case 'silo':
+      case 'watertower':
+        skin = PANELS;
+        break;
+      case 'school':
+      case 'office':
+      case 'infill':
+        if (!brick) skin = STRIPS;
+        break;
+      case 'market':
+      case 'works':
+      case 'monitor':
+      case 'vault':
+      case 'saw':
+      case 'sports':
+        if (!brick) skin = g(100) < 0.7 ? CLAD : PLASTER;
+        break;
+      case 'keep':
+      case 'round':
+        skin = ASHLAR;
+        break;
+    }
+    const metal = SHEET.includes(tile) || COPPER.includes(tile);
+    const cover = SLATE.includes(tile)
+      ? SLATES
+      : metal || TAR.includes(tile)
+        ? h.style === HALL || h.style === BARN || h.style === SHED
+          ? RIBS
+          : SEAMS
+        : r(101) < 0.5
+          ? PAN
+          : PLAIN;
+
     // A street keeps some of its own colour, so that one differs from the next.
-    if (h.style === HOUSE || h.style === TOWNHOUSE)
+    if ((h.style === HOUSE || h.style === TOWNHOUSE) && skin === PLASTER)
       paint = blend(paint, of([...PASTEL, ...OCHRE, ...WHITE], hash(taste, 3)), 0.22);
     return {
       make,
@@ -793,6 +871,8 @@ function choose(town: Town): Look[] {
       gable,
       paint,
       tile,
+      skin,
+      cover,
       accent,
       stack: stacks.has(h.id),
       kin,
