@@ -129,12 +129,21 @@ async function open(admit: Host['admit']): Promise<string> {
  */
 export function friendsBox(
   sheet: HTMLElement,
-  o: { seed: number; map: MapKey; level: Level; again: boolean; onHost: (h: Host) => void },
+  o: {
+    seed: number;
+    map: MapKey;
+    level: Level;
+    again: boolean;
+    kept: boolean;
+    onHost: (h: Host) => void;
+  },
 ) {
   const box = el('div', '', 'friends');
   const ask = el('button', 'Play with friends', 'ask');
   box.append(ask);
   sheet.querySelector('.acts')!.append(box);
+  /** whether it is the saved battle they are invited to */
+  const same = () => sheet.classList.contains('same');
   const go = async () => {
     box.classList.add('open');
     const field = nameField((v) => (h.name = v));
@@ -180,18 +189,45 @@ export function friendsBox(
         el(
           'p',
           n > 1
-            ? 'Everyone here? Start the battle.'
+            ? `Everyone here? ${same() ? 'Continue' : 'Start'} the battle.`
             : 'Waiting for friends. They can also join later.',
           'soft',
         ),
       );
+      if (!sheet.querySelector('.kept .on')) return;
+      const other = el(
+        'button',
+        same() ? 'Start a new battle' : 'Continue the saved battle',
+        'other',
+      );
+      other.addEventListener('click', () => {
+        sheet.classList.toggle('same');
+        paint();
+      });
+      list.append(other);
     };
     h.onChange = paint;
     paint();
     o.onHost(h);
   };
-  ask.addEventListener('click', () => void go());
+  ask.addEventListener('click', () => {
+    sheet.classList.remove('same');
+    void go();
+  });
+  sheet.classList.toggle('same', o.kept);
   if (o.again) void go();
+  /** Opens the box for the saved battle, unless it is open; says whether it was not. */
+  return () => {
+    if (box.classList.contains('open')) return false;
+    sheet.classList.add('same');
+    void go();
+    return true;
+  };
+}
+/** The next page goes straight into the room again: the friend has begun another battle there. */
+export function comeBack() {
+  keep(sessionStorage, 'velna.in', new URLSearchParams(location.search).get('join') ?? '');
+  location.reload();
 }
 
 /** The sheet of somebody who opened an invitation. */
@@ -262,7 +298,7 @@ export function guestSheet(room: string, map: MapKey, onRoom: (g: Guesting, r: J
           u.searchParams.set('map', g.room.map);
           return location.replace(u);
         }
-        if (g.room?.live && !in_) {
+        if (g.room && g.ready && !in_) {
           in_ = true;
           onRoom(g, g.room);
         }

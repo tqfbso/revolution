@@ -101,6 +101,14 @@ export function steps(tips: Scene['tips'], show: (text: string, card?: Card) => 
   /** for how long he has been told about drones, in seconds */
   let told = 0;
   return {
+    /** How far somebody is with them, and to go on from there. */
+    get at() {
+      return { i, did: [...did] };
+    },
+    from(o: { i: number; did: readonly string[] }) {
+      i = Math.max(0, Number(o.i) || 0);
+      for (const d of o.did) did.add(String(d));
+    },
     did: (what: string) => void did.add(what),
     quiet(on: boolean) {
       quiet = on;

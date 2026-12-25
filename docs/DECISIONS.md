@@ -210,3 +210,16 @@ Fabio's roadmap asked for battles that link up, so that what is won or lost chan
   the same houses lie in ruins.
 - Three battles on two maps. A battle differs by its goal and by who holds what at the start.
 - The progress belongs to the browser of whoever hosts.
+
+## 016 A saved battle is its state, and lives in the browser
+
+On 25 December 2026 the coordinator of Fabio's project asked for long matches that can be left and gone
+on with, alone or with friends.
+
+- The state is saved and not the orders. Orders would be smaller, but the live page changes several
+  times a day, and every change of a rule would turn an old list of orders into another battle.
+- Only the browser keeps it. There is no server and no account, so a battle does not follow a player to
+  another computer, and clearing the browser's data deletes it.
+- With friends the host has the only copy. Two copies could go on separately and never meet again.
+- An older battle goes on whenever it can be read: new fields get their first value. That holds only
+  while `keep` in each file of the rules is looked after; the saved battles in `tests/saves/` watch it.

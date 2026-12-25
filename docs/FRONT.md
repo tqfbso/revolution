@@ -336,6 +336,23 @@ orders, because the live page changes often and old orders would play out differ
   a field goes or changes its meaning, raise `SAVED` in `keep.ts`: older battles are then turned down
   politely. The battles in `tests/saves/` were written down by earlier versions and have to go on.
 
+On the page (`src/front/saves.ts`):
+
+- The battle is saved every 30 seconds of play, when the page is hidden and as it is closed, once it
+  is a minute old. Nothing has to be pressed; the menu says "Save and leave". A battle that is over is
+  deleted before the last sheet shows.
+- The first sheet opens on the map of the latest battle and offers "Continue"; up to three older ones
+  stand small under it. They live in this browser only: IndexedDB `velna`, and the one that was being
+  closed also in `localStorage`, because that is written before the page is gone.
+- What the battle did to the town is a short list of its own (`past.ts`). It happens once more, unseen,
+  when the battle is gone on with, so whatever leaves something behind has to be in `LASTS` there.
+- A battle of another build is tried for five seconds that nobody sees (`goesOn`). If it does not work,
+  the sheet says so in one line and takes it off the list.
+- With friends the host keeps the battle. "Continue" opens the same invitation link, and pressed again
+  sends the saved battle to everybody in pieces, then the orders since. Friends whose page is still
+  open come back by themselves. A guest's page saves only once it plays on alone.
+- `node tools/front/savecheck.mjs` tries all of it in a browser, `coopcheck.mjs` the part with friends.
+
 ## Models of the base
 
 Built by scripts in `art/front/`, in the way of `art/command/` (same `lib.py`, same true scale, same

@@ -10,6 +10,10 @@ export const PLAYERS = 4;
 export const NAME = 16;
 /** More does not fit in one message of the line (PeerJS takes 16,300 bytes). */
 const FULL = 9000;
+/** A saved battle goes in pieces; a quotation mark in it takes twice the room. */
+const PIECE = 7000;
+/** The longest battle that was measured makes 40 of them. */
+const PIECES = 400;
 
 /** An order and the tick it is carried out on. */
 export type Entry = [tick: number, o: Order];
@@ -39,7 +43,10 @@ export type Msg =
       live: boolean;
       you: number;
       seats: Seat[];
+      /** a battle gone on with: so many pieces of it follow, for whoever has none of it yet */
+      saved: number;
     }
+  | { t: 'saved'; i: number; s: string }
   /** host: every order up to tick `to`, and now and then what the war adds up to at that tick */
   | { t: 'f'; to: number; l: Entry[]; hash?: number }
   /** guest: an order */
@@ -119,15 +126,18 @@ export function parse(v: unknown): Msg | null {
     case 'no':
       return m.why === 'build' || m.why === 'full' ? { t: 'no', why: m.why } : null;
     case 'room': {
-      const { match, seed, map, level, live, you, seats } = m;
+      const { match, seed, map, level, live, you, seats, saved } = m;
       if (!text(match, 40) || !int(seed, 0, TICKS) || typeof live !== 'boolean') return null;
       if (typeof map !== 'string' || !Object.hasOwn(MAPS, map)) return null;
       if (level !== 'easy' && level !== 'normal' && level !== 'hard') return null;
       if (!Array.isArray(seats) || seats.length > PLAYERS || !int(you, 0, seats.length - 1))
         return null;
+      if (!int(saved, 0, PIECES)) return null;
       const all = seats.map((s: Any | null) => ({ name: clean(s?.name), here: s?.here === true }));
-      return { t: 'room', match, seed, map: map as MapKey, level, live, you, seats: all };
+      return { t: 'room', match, seed, map: map as MapKey, level, live, you, seats: all, saved };
     }
+    case 'saved':
+      return int(m.i, 0, PIECES - 1) && text(m.s, PIECE) ? { t: 'saved', i: m.i, s: m.s } : null;
     case 'f': {
       if (!int(m.to, 0, TICKS) || !Array.isArray(m.l)) return null;
       const l: Entry[] = [];
@@ -178,4 +188,11 @@ export function pack(l: readonly Entry[], to: number, hash?: number): Msg[] {
   }
   out.push({ t: 'f', to, l: part, ...(hash !== undefined && { hash }) });
   return out;
+}
+
+export function pieces(text: string): string[] {
+  const l: string[] = [];
+  for (let i = 0; i < text.length; i += PIECE) l.push(text.slice(i, i + PIECE));
+  if (l.length > PIECES) throw new Error('too long to send');
+  return l;
 }

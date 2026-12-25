@@ -2,12 +2,13 @@
 // same war from them. The host's war is the clock. He says which orders went in on which tick; a
 // guest plays exactly those ticks with exactly those orders. A guest's own orders go to the host
 // first and come back like everybody else's. The host keeps every order of the battle, so somebody
-// who comes late, or lost the line, is sent what they miss and plays it through.
+// who comes late, or lost the line, is sent what they miss and plays it through. A battle that is
+// gone on with has no orders from before: its saved text goes to everybody first.
 import type { Level } from '../../sim/front/commander';
 import type { MapKey } from '../../sim/front/places';
 import type { Order } from '../play';
 import type { Link } from './link';
-import { type Entry, type Look, type Msg, pack, PLAYERS, type Seat } from './wire';
+import { type Entry, type Look, type Msg, pack, pieces, PLAYERS, type Seat } from './wire';
 
 /** ticks between two comparisons of the war */
 const CHECK = 100;
@@ -79,6 +80,8 @@ export function hosting(o: {
   const log: Entry[] = [];
   const looks: (Look | null)[] = [];
   let waiting: Order[] = [];
+  /** the battle that is gone on with, in pieces */
+  let saved: string[] = [];
   /** entries of the log everybody has been sent */
   let sent = 0;
   let live = false;
@@ -104,10 +107,12 @@ export function hosting(o: {
         live,
         you: i + 1,
         seats: seats(),
+        saved: saved.length,
       }),
     );
     self.onChange();
   };
+  const hand = (link: Link) => saved.forEach((s, i) => link.send({ t: 'saved', i, s }));
   const lose = (g: Guest) => {
     g.link = null;
     const i = guests.indexOf(g);
@@ -156,9 +161,13 @@ export function hosting(o: {
       level = l;
       tell();
     },
-    start() {
+    /** The battle begins, or goes on from `text`, as it was at tick `at`. */
+    start(text = '', at = 0) {
+      saved = pieces(text);
       live = true;
+      tick = told = at;
       tell();
+      for (const g of guests) if (g.link) hand(g.link);
     },
     /** Somebody has opened the invitation. */
     admit(link: Link) {
@@ -186,6 +195,7 @@ export function hosting(o: {
         tell();
         if (!live) return;
         const from = m.match === o.match ? m.from : 0;
+        if (!from) hand(link);
         // The rest of the log goes to everybody with the next message.
         const missed = log.slice(0, sent).filter((e) => e[0] >= from);
         for (const p of pack(missed, told)) link.send(p);
@@ -246,6 +256,8 @@ export interface Joined {
   map: MapKey;
   level: Level;
   live: boolean;
+  /** the battle that is gone on with, or '' for a new one */
+  saved: string;
 }
 
 export type Guesting = ReturnType<typeof guesting>;
@@ -263,10 +275,13 @@ export function guesting(o: {
   let heard = 0;
   let now = 0;
   let room: Joined | null = null;
+  let parts: string[] = [];
   let seats: Seat[] = [];
   let you = 0;
   /** every order of the ticks before this one is here */
   let known = 0;
+  /** pieces of the saved battle there are */
+  let wanted = 0;
   let orders: Entry[] = [];
   let read = 0;
   let mine: Order[] = [];
@@ -301,9 +316,19 @@ export function guesting(o: {
       line = 'open';
       // The host has begun another battle.
       if (begun && room && m.match !== room.match) return self.onOther();
-      const { match, seed, map, level, live } = m;
-      room = { match, seed, map, level, live };
+      const { match, seed, map, level, live, saved } = m;
+      if (match !== room?.match) {
+        // What there is of another battle must not get into this one.
+        [parts, orders, read, known] = [[], [], 0, 0];
+        hashes.clear();
+      }
+      wanted = saved;
+      room = { match, seed, map, level, live, saved: parts.join('') };
       ({ seats, you } = m);
+      self.onChange();
+    } else if (m.t === 'saved') {
+      parts[m.i] = m.s;
+      if (room && self.ready) room.saved = parts.join('');
       self.onChange();
     } else if (m.t === 'f') {
       // After a line was lost, what comes twice is left out.
@@ -328,7 +353,7 @@ export function guesting(o: {
         id: o.id,
         name: o.name,
         match: room?.match ?? '',
-        from: known,
+        from: self.ready ? known : 0,
       });
     } catch {
       next = now + (o.again ?? 2500);
@@ -356,6 +381,12 @@ export function guesting(o: {
     },
     get room() {
       return room;
+    },
+    /** The battle is under way, and all that is needed to begin it is here. */
+    get ready() {
+      if (!room?.live) return false;
+      for (let i = 0; i < wanted; i++) if (parts[i] === undefined) return false;
+      return true;
     },
     /** why the host would not have us */
     get refused() {
