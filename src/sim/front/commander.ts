@@ -674,7 +674,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (w.holds[i].side !== foe) return;
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
       const back = nerve.sharp && w.tick - lost[i] < TPS * 120 ? 90000 : 0;
-      const sees = p.sees ? 90000 : 0;
+      const sees = p.sees || w.goal.places.includes(i) ? 90000 : 0;
       // The town is slipping away, or nearly its own: a place is worth more than anything.
       const now = w.grip.on[foe] || short() ? 160000 : 0;
       put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back - now - sees);
