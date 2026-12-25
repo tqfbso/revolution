@@ -306,7 +306,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   /** A bridge of its own once the bridges of the town have cost it an attack: a few looks a time. */
   const across = () => {
-    if (!nerve.guns || !beaten || !w.afford(side, w.price('pontoon', false))) return false;
+    if (!g.wet || !nerve.guns || !beaten || !w.afford(side, w.price('pontoon', false)))
+      return false;
     const mine = w.buildings.filter((b) => b.side === side && !b.dead);
     if (mine.filter((b) => b.kind === 'pontoon').length >= Math.min(2, beaten)) return false;
     const from = mine.filter((b) => BUILDINGS[b.kind].zone > 0 && w.standing(b));
@@ -506,7 +507,13 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (dist(p.x - far.x, p.z - far.z) < 170000) return;
       const t = threat(p.x, p.z, 80000);
       if (t > 70) return;
-      const v = d + (h.side === foe ? 60000 : 0) + t * 1500 - p.fuel * 1200 + roll(30000);
+      const v =
+        d +
+        (h.side === foe ? 60000 : 0) +
+        t * 1500 -
+        p.fuel * 1200 -
+        (p.sees ? 90000 : 0) +
+        roll(30000);
       if (v < bv) [best, bv] = [i, v];
     });
     if (best < 0) return;
@@ -552,7 +559,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     PLACES.forEach((p, i) => {
       if (w.holds[i].side !== foe) return;
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
-      put(p.x, p.z, null, threat(p.x, p.z, 70000) * 250);
+      put(p.x, p.z, null, threat(p.x, p.z, 70000) * 250 - (p.sees ? 90000 : 0));
     });
     // It has the town and an army: now the heart of them, and nothing else.
     if (winning()) {

@@ -22,6 +22,8 @@ export interface TownFile {
   origin?: [number, number];
   /** which lengths of `bridges` make up each bridge: from, to */
   spans?: [number, number][];
+  /** where the streets are furnished: a point in metres, and how far round it */
+  heart?: [x: number, z: number, r: number];
 }
 
 export const HOUSE = 1;

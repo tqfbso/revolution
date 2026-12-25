@@ -8,6 +8,7 @@ import {
   If,
   mix,
   normalLocal,
+  normalWorldGeometry,
   positionLocal,
   positionWorld,
   smoothstep,
@@ -21,6 +22,7 @@ import { fbm } from '../client/noisetex';
 import { Crowd, pack } from '../command/crowd';
 import { trodden } from '../command/ground';
 import { model, picture } from '../command/models';
+import { season, snow } from '../command/weather';
 import { type BuildingKind, BUILDINGS, laid } from '../sim/front/kinds';
 
 type G = THREE.BufferGeometry;
@@ -310,6 +312,18 @@ export async function baseView() {
         });
         const f = fbm(q.xz.mul(0.8).add(q.yy.mul(0.7)));
         const char = mix(vec3(0.026, 0.023, 0.021), vec3(0.12, 0.095, 0.075), f.mul(0.5).add(0.5));
+        // Roofs, sacks and crates that somebody has only half swept.
+        if (season.snow)
+          base.assign(
+            mix(
+              base,
+              snow(f),
+              smoothstep(0.5, 0.75, normalWorldGeometry.y)
+                .mul(smoothstep(-0.3, 0.1, f))
+                .mul(floor.mul(0.6).oneMinus())
+                .mul(0.85),
+            ),
+          );
         if (ruin) base.assign(mix(base, char, soot.mul(0.92)));
         else {
           const burn = smoothstep(-0.35, 0.5, f.add(hurt.mul(1.5)).sub(0.7)).mul(hurt);
@@ -410,7 +424,10 @@ export async function baseView() {
       })();
       m.colorNode = Fn(() => {
         const q = positionWorld.xz;
-        return trodden(fbm(q.mul(0.9)), fbm(q.mul(0.13))).mul(0.74);
+        const small = fbm(q.mul(0.9));
+        const c = trodden(small, fbm(q.mul(0.13))).mul(0.74);
+        // Snow that has slid and been trodden: none by the walls, more toward the foot of the bank.
+        return season.snow ? mix(c, snow(small), smoothstep(-0.9, 0.6, small).mul(0.7)) : c;
       })();
       return m;
     },

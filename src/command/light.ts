@@ -31,6 +31,7 @@ import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { fbm } from '../client/noisetex';
 import { SHADOW_ONLY } from './crowd';
+import { season } from './weather';
 
 SunLight.registerNode(SunLightNode as Parameters<typeof SunLight.registerNode>[0]);
 
@@ -50,6 +51,7 @@ function air(d: THREE.Node<'vec3'>) {
     0,
     1,
   ).pow(3);
+  if (season.snow) return mix(color(0xb4bbc1), color(0xc6c3bd), k);
   return mix(color(HAZE), color(HAZE_SUN), k);
 }
 
@@ -57,8 +59,8 @@ function haze(at: THREE.Node<'vec3'>) {
   return Fn(() => {
     const v = at.sub(cameraPosition);
     const d = v.length();
-    const y0 = cameraPosition.y;
-    const y1 = at.y;
+    const y0 = cameraPosition.y.sub(season.floor);
+    const y1 = at.y.sub(season.floor);
     // The air's own density, falling with height, along the whole line of sight.
     const mid = y0.add(y1).mul(0.5);
     const thin = exp(clamp(mid, 0, 400).div(-150));
@@ -91,7 +93,8 @@ function skyLight(): THREE.DataTexture {
   const c = new THREE.Color();
   const zenith = new THREE.Color(0.5, 0.58, 0.68);
   const rim = new THREE.Color(0.78, 0.8, 0.82);
-  const earth = new THREE.Color(0.11, 0.1, 0.085);
+  // Snow throws the light back up.
+  const earth = season.snow ? new THREE.Color(0.25, 0.27, 0.3) : new THREE.Color(0.11, 0.1, 0.085);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const th = ((y + 0.5) / h) * Math.PI;
@@ -174,7 +177,7 @@ export function light(
   o: { shadow: number; samples: number },
 ): Light {
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.8;
+  renderer.toneMappingExposure = season.snow ? 1.32 : 1.8;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 

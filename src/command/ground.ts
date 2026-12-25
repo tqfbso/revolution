@@ -25,6 +25,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, grain, noise, slope, worleyNoise } from '../client/noisetex';
 import { LAND, NEAR, WATER, type Bridge, type Town } from './town';
+import { season, snow, snowed } from './weather';
 
 type F = THREE.Node<'float'>;
 type V2 = THREE.Node<'vec2'>;
@@ -260,7 +261,8 @@ export function ground(
     const leaf = smoothstep(0.1, 0.05, w)
       .mul(drift)
       .mul(close.mul(0.75).add(0.1))
-      .mul(b.b.lessThan(0.3).select(1, 0));
+      .mul(b.b.lessThan(0.3).select(1, 0))
+      .toVar();
 
     const field = smoothstep(0.35, 0.5, b.b);
     const bare = b.g.mul(field.oneMinus());
@@ -305,6 +307,25 @@ export function ground(
     );
     c.assign(mix(c, sett, flags));
 
+    if (season.snow) {
+      // It lies on everything, thin on ploughed ridges and where the wind has been, grey under
+      // trees and gone at the foot of the walls.
+      const thin = mid.mul(0.5).add(small.mul(0.55)).add(big.mul(0.35));
+      const under = smoothstep(0.42, 0.47, b.g)
+        .mul(smoothstep(0.53, 0.48, b.g))
+        .mul(field.oneMinus());
+      // Each field its own: smooth over winter wheat, clods and stubble coming through elsewhere.
+      const rough = which.mul(1.7).add(0.6).sin().mul(0.2).add(0.24).mul(field);
+      const lies = smoothstep(-0.95, -0.5, thin.add(furrow.mul(field).mul(0.2)).sub(rough))
+        .mul(mud.mul(field.oneMinus()).mul(0.5).oneMinus())
+        .mul(under.mul(smoothstep(-0.35, 0.35, thin).mul(0.55)).oneMinus())
+        .mul(flags.mul(0.7).oneMinus())
+        .mul(smoothstep(0.35, 0.85, m.b).mul(0.7).oneMinus());
+      const white = snow(mid.mul(0.6).add(big.mul(0.5)).add(furrow.mul(field).mul(0.35)));
+      c.assign(mix(c, white.mul(grit.mul(0.05).add(1)), lies.mul(0.95)));
+      leaf.mulAssign(0.12);
+    }
+
     // Asphalt: old, patched, wet in the hollows, muddy at the edges.
     const road = smoothstep(0.4, 0.6, b.r);
     const patch = smoothstep(0.2, 0.5, wide_.r);
@@ -326,6 +347,17 @@ export function ground(
       .add(smoothstep(0.35, 0.9, mid).mul(0.55))
       .clamp(0, 1);
     tar.assign(mix(tar, wetEarth.mul(1.15), dirt.mul(0.55)));
+    if (season.snow)
+      // Slush pushed to the sides, and left between the wheel tracks.
+      tar.assign(
+        mix(
+          tar,
+          color(0x8d9298).mul(small.mul(0.16).add(1)),
+          smoothstep(0.96, 0.66, b.r)
+            .mul(0.85)
+            .max(smoothstep(0.05, 0.75, mid.add(small.mul(0.5))).mul(0.5)),
+        ),
+      );
     c.assign(mix(c, tar, road));
     c.assign(
       mix(c, mix(color(0x6a4a27), color(0x80602f), fleck.r.mul(0.5).add(0.5)), leaf.mul(0.85)),
@@ -587,6 +619,7 @@ function country(town: Town): THREE.Mesh {
     const f = worleyNoise(q.mul(0.0042).add(noise(q.mul(0.004)).mul(0.3))).x;
     const c = mix(color(0x62603f), color(0x7a6d4b), smoothstep(0.1, 0.5, f));
     const wood = smoothstep(0.05, 0.25, fbm(q.mul(0.0014)));
+    if (season.snow) return mix(snow(f.mul(2).sub(1)), color(0x3c4540), wood);
     return mix(c, color(0x333a2c), wood);
   })();
   return new THREE.Mesh(g, m);
@@ -658,6 +691,7 @@ export function plain(): THREE.MeshStandardNodeMaterial {
       .mul(grime.mul(0.16).add(1))
       .mul(top.mul(0.1).add(0.95));
   })();
+  snowed(m, 0.75);
   return (plainMat = m);
 }
 

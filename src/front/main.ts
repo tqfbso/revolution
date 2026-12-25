@@ -39,6 +39,7 @@ import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
 import { SCENES } from './maps';
+import { season } from '../command/weather';
 import { gives } from './glyphs';
 import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
@@ -157,12 +158,14 @@ async function start() {
   }
   let begin: (() => void) | null = null;
 
-  const key: MapKey = 'brodna';
+  const key: MapKey = q.get('map') === 'strazna' ? 'strazna' : 'brodna';
   const scene_ = SCENES[key];
   const [file, field] = await Promise.all([
     fetch(`${BASE}${scene_.town}`).then((r) => r.json()) as Promise<TownFile>,
     loadField(scene_.field),
   ]);
+  season.snow = !!scene_.snow;
+  season.floor = scene_.floor ?? 0;
   const town = openTown(file);
   const roads = ways(town);
   const snd = sound({

@@ -34,6 +34,8 @@ export interface Field {
   tracks: Uint8Array;
   /** how much a man lying or kneeling here is hidden, 0 to 100 */
   cover: Uint8Array;
+  /** 1 where trees stand close enough to hide in; null for a place without this */
+  wood: Uint8Array | null;
   houses: Int32Array;
 }
 
@@ -57,6 +59,7 @@ export function openField(b: ArrayBuffer): Field {
     foot: take(Uint8Array, n),
     tracks: take(Uint8Array, n),
     cover: take(Uint8Array, n),
+    wood: at < b.byteLength ? take(Uint8Array, n) : null,
   };
 }
 
