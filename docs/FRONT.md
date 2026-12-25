@@ -240,6 +240,30 @@ person on Normal, half as much again on Hard. When its last hour comes the compu
 everything it has, on one front more, wherever a place is weakest. The numbers are in `GRIP` and
 `RESERVES` in `src/sim/front/war.ts` and in `PATIENCE` and `HELP` in `commander.ts`.
 
+## The campaign
+
+Three battles that link up. Each is an ordinary battle with a goal of its own, and what comes of it
+goes into the next. Nobody has to win to go on: whoever loses goes on with less.
+
+1. **Everyone out** (Brodna). We hold the town and cannot keep it. People wait at the square, the old
+   bridge and the bridgehead; the lorries that serve a place take ten of them at a time to the command
+   post. Enough of them within 18 minutes is a win. When a lorry is hit its passengers walk back, so
+   nobody is lost, only time.
+2. **The voice on the hill** (Strazna, winter). The enemy has the castle. Hold it for five minutes in
+   all, on Easy, while its transmitter calls the country. Losing it stops the clock, it does not turn back.
+3. **Home** (Brodna). Our base is where theirs was, and theirs where ours was. An ordinary battle, but
+   the enemy has dug in.
+
+What is handed on: up to `COMES` of those still standing (half of that after a defeat) and what is left
+in store; one volunteer for every 20 people brought out; the houses that fell in the first battle, which
+lie in ruins in the third, with more that fell in the winter; and if the call went out, two places of
+the town rise and are ours when the third begins. Before each battle one of three helpers may come along.
+
+`src/sim/front/missions.ts` holds all of it. A `Mission` is plain data in the `Setup` of a game; it can
+be saved and sent, and `optionsOf` turns it into the options of `war`. `Goal` in `war.ts` knows two sorts
+of goal. In a battle with a goal only the enemy can win by the grip on the town. Try it with
+`npx vite-node tools/front/campaign.ts easy 1`, or one battle: `... easy 1 castle`.
+
 ## What is on the screen
 
 Direction "The model", which Fabio picked on 24 December 2026 over two others: minimal, light, and small.

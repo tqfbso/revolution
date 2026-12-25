@@ -197,3 +197,16 @@ On 25 December 2026 Fabio asked for the game to be pushed as far as it goes; a s
 - Changing the map loads the page again. It costs a second, and saves clearing a battlefield away.
 - A campaign can later link battles by handing `war` its options (map, supplies, reserves) and reading
   its tally. Nothing for that is built.
+
+## 015 The campaign is three battles, each a mission in the setup of an ordinary one
+
+Fabio's roadmap asked for battles that link up, so that what is won or lost changes the next. Started on
+25 December 2026, when he asked for the game to be finished as far as it goes.
+
+- A mission is plain data in `Setup`. Saving, friends and the tools need to know nothing else about it.
+- Defeat never ends the campaign. It is played with family, and half an army and an empty town that did
+  not rise are punishment enough.
+- What one battle leaves is seen in the next and not only counted: the same people stand at the base,
+  the same houses lie in ruins.
+- Three battles on two maps. A battle differs by its goal and by who holds what at the start.
+- The progress belongs to the browser of whoever hosts.

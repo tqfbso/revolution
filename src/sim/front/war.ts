@@ -16,6 +16,8 @@ import { type BattleMap, MAPS } from './places';
 export const TPS = 20;
 const s = (seconds: number) => Math.round(seconds * TPS);
 const NEVER = -100000;
+/** for what is said once in a battle */
+const NEVER_AGAIN = 1 << 29;
 const DEG = 182;
 
 export type Side = 0 | 1;
@@ -112,6 +114,8 @@ export interface Unit {
   fuel: number;
   haul: number;
   home: boolean;
+  /** townspeople on a lorry */
+  people: number;
 }
 
 export interface Training {
@@ -176,6 +180,7 @@ export type Event =
   | { t: 'built'; b: Building }
   | { t: 'raised'; u: Unit; from: Building | null }
   | { t: 'unloaded'; u: Unit; supplies: number; fuel: number }
+  | { t: 'arrived'; u: Unit; people: number }
   | { t: 'say'; side: Side; key: string; x: number; z: number };
 
 /** An order, as a player or the computer gives it. Units and buildings go by their numbers. */
@@ -247,7 +252,25 @@ export interface Options {
   grip?: [number, number];
   /** who comes to help each side once, when it is about to lose */
   reserves?: [Reserves, Reserves];
+  /** what the battle is about, if not only about the town and the command posts */
+  goal?: Goal;
+  /** who comes along with each side besides what it always starts with */
+  bring?: [Reserves, Reserves];
+  /** more in store for a person's side */
+  gift?: { supplies: number; fuel: number };
+  /** places that are held from the start, by whom, and whether a bunker stands there */
+  held?: { place: string; side: Side; men: Reserves; bunker: boolean }[];
+  /** houses that are down already */
+  ruins?: number[];
+  /** and of those this near to some places, so many in a hundred */
+  shelled?: { places: string[]; reach: number; share: number };
 }
+/** What side 0 has to do, by the names of places. Its command post must stand all the while.
+ * `people`: lorries bring the townspeople who wait at places to the command post, `load` at a time;
+ * `need` of them within the time win it. `stay`: hold one place for so long, all told. */
+export type Goal =
+  | { k: 'people'; from: string[]; each: number[]; load: number; need: number; seconds: number }
+  | { k: 'stay'; place: string; seconds: number };
 export type Reserves = Partial<Record<UnitKind, number>>;
 
 /** Whoever holds this share of the places has the town in his grip: keep it so for some minutes and
@@ -445,6 +468,27 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const called = [false, false];
   let groups = 0;
 
+  /** how the goal stands: people brought out or seconds held, and what it takes; the people who
+   * still wait at each place */
+  const { goal: quest } = opt;
+  const goal = {
+    k: quest?.k ?? null,
+    done: 0,
+    need: quest ? (quest.k === 'people' ? quest.need : quest.seconds) : 0,
+    /** seconds the whole battle may take, 0 for as long as you like */
+    seconds: quest?.k === 'people' ? quest.seconds : 0,
+    waiting: PLACES.map((p) => {
+      const i = quest?.k === 'people' ? quest.from.indexOf(p.key) : -1;
+      return i < 0 || quest?.k !== 'people' ? 0 : quest.each[i];
+    }),
+    /** the places it is about, by their numbers */
+    places: PLACES.flatMap((p, i) =>
+      (quest?.k === 'people' ? quest.from.includes(p.key) : quest?.place === p.key) ? [i] : [],
+    ),
+    /** it is what decided the battle */
+    won: false,
+  };
+
   const said = new Map<string, number>();
   const say = (side: Side, key: string, x: number, z: number, every: number) => {
     const k = `${side}${key}`;
@@ -612,6 +656,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       fuel: 0,
       haul: -1,
       home: false,
+      people: 0,
     };
     units.push(u);
     live.push(u);
@@ -1051,6 +1096,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const down = (u: Unit) => {
     u.dead = tick || 1;
     u.speed = 0;
+    // Its passengers get out and walk back to where they came from.
+    if (u.people) goal.waiting[u.haul] += u.people;
+    u.people = 0;
     fallen = true;
     quit(u);
     if (u.house >= 0) {
@@ -2861,11 +2909,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     buildings.filter(
       (b) => b.side === side && standing(b) && (b.kind === 'depot' || b.kind === 'command'),
     );
-  const nearestStore = (side: Side, x: number, z: number): Building | null => {
+  /** `post`: only a command post will do. */
+  const nearestStore = (side: Side, x: number, z: number, post = false): Building | null => {
     let best: Building | null = null;
     let bd = 1 << 30;
     const r = placeRoads.findIndex((_, i) => PLACES[i].x === x && PLACES[i].z === z);
     for (const b of stores(side)) {
+      if (post && b.kind !== 'command') continue;
       // By road, where that is known already.
       const w = r >= 0 && placeRoads[r] ? g.along(placeRoads[r]!, b.x, b.z) : -1;
       const d = w >= 0 ? w : dist(b.x - x, b.z - z) * 2;
@@ -2883,7 +2933,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   };
   const toStore = (c: Unit): boolean => {
     const p = PLACES[c.haul];
-    const b = nearestStore(c.side, p.x, p.z);
+    const b = nearestStore(c.side, p.x, p.z, c.people > 0);
     if (!b) return false;
     const r = roadToStore(b);
     c.home = true;
@@ -2953,7 +3003,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       } else toPlace(u);
       return;
     }
-    if (h.supplies + h.fuel < 60) return;
+    const wait = u.side === 0 && quest?.k === 'people' ? goal.waiting[u.haul] : 0;
+    if (!wait && h.supplies + h.fuel < 60) return;
+    if (wait && quest?.k === 'people') {
+      u.people = Math.min(quest.load, wait);
+      goal.waiting[u.haul] -= u.people;
+    }
     u.load = Math.min(LOAD, h.supplies);
     u.fuel = Math.min(LOAD - u.load, h.fuel);
     // Where there is fuel, it comes first.
@@ -2974,6 +3029,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     events.push({ t: 'unloaded', u, supplies: u.load, fuel: u.fuel });
     if (u.load + u.fuel) events.push({ t: 'say', side: u.side, key: 'brought', x: u.x, z: u.z });
     u.load = u.fuel = 0;
+    if (!u.people) return;
+    goal.done += u.people;
+    events.push({ t: 'arrived', u, people: u.people });
+    u.people = 0;
   };
 
   /**
@@ -3011,13 +3070,42 @@ export function war(f: Field, seed: number, opt: Options = {}) {
 
   const end = (winner: Side) => {
     over = winner;
-    say(other(winner), grip.won ? 'lostheld' : 'lostwar', 0, 0, 0);
-    say(winner, grip.won ? 'held' : 'won', 0, 0, 0);
+    const how = goal.won ? `:${goal.k}` : '';
+    say(other(winner), how ? `lostgoal${how}` : grip.won ? 'lostheld' : 'lostwar', 0, 0, 0);
+    say(winner, how ? `wongoal${how}` : grip.won ? 'held' : 'won', 0, 0, 0);
+  };
+  /** Once a second: how far side 0 has come with its goal, and what the other does about it. */
+  const pursue = () => {
+    if (!quest || over !== null) return;
+    if (quest.k === 'people') {
+      const t = idiv(tick, TPS);
+      if (goal.done >= goal.need) say(0, 'enough', 0, 0, NEVER_AGAIN);
+      if (t >= goal.seconds - 120) say(0, 'lasttrips', 0, 0, NEVER_AGAIN);
+      if (t * 2 >= goal.seconds) relieve(1);
+      const left =
+        goal.waiting.some((n) => n > 0) ||
+        live.some((u) => u.kind === 'lorry' && u.people > 0 && !u.dead && !u.gone);
+      if (t < goal.seconds && left) return;
+      goal.won = true;
+      return end(goal.done >= goal.need ? 0 : 1);
+    }
+    const h = holds[goal.places[0]];
+    if (h.side !== 0) return;
+    if (!goal.done++) say(0, 'onair', 0, 0, NEVER_AGAIN);
+    if (goal.done * 2 >= goal.need) {
+      say(0, 'halfway', 0, 0, NEVER_AGAIN);
+      relieve(1);
+    }
+    if (goal.done < goal.need) return;
+    goal.won = true;
+    end(0);
   };
   /** Once a second: who has the town in his grip, and for how long. */
   const press = () => {
     if (over !== null) return;
     for (const side of [0, 1] as Side[]) {
+      // Whoever has something else to do does not win by holding the town.
+      if (quest && side === 0) continue;
       const has_ = holds.reduce((n, h) => n + (h.side === side ? 1 : 0), 0) >= grip.places;
       const on = has_ && tick >= GRIP.from;
       const foe = other(side);
@@ -3525,10 +3613,66 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const k = kind === 'ifv' && i % 10 === 9 ? 'tank' : kind;
       raise(side, k, ...out(((i % 30) - 15) * 5000, 30000 + idiv(i, 30) * 6000), o.yaw, i);
     }
-    tally[side].raised = 0;
+    // In rows ahead of the base: the men first, the vehicles behind them.
+    let row = 0;
+    const come_ = opt.bring?.[side];
+    if (come_)
+      for (const foot of [true, false]) {
+        const list = (Object.keys(UNITS) as UnitKind[])
+          .filter((k) => UNITS[k].foot === foot)
+          .flatMap((k) => Array.from({ length: come_[k] ?? 0 }, () => k));
+        const [wide, gap] = foot ? [12, 2200] : [5, 9000];
+        list.forEach((k, i) => {
+          const across = ((i % wide) * 2 - wide + 1) * idiv(gap, 2);
+          raise(side, k, ...out(across, 30000 + row + idiv(i, wide) * gap), o.yaw, i);
+        });
+        row += (idiv(list.length + wide - 1, wide) + 1) * gap;
+      }
   }
+  for (const h of opt.ruins ?? []) if (h < g.nHouses && !g.fallen[h]) g.fell(h);
+  if (opt.shelled)
+    for (const p of PLACES)
+      if (opt.shelled.places.includes(p.key))
+        for (const h of g.housesBy(p.x, p.z, opt.shelled.reach))
+          if (
+            (h * 7919) % 100 < opt.shelled.share &&
+            dist(hw(h, H.x) - p.x, hw(h, H.z) - p.z) < opt.shelled.reach
+          )
+            g.fell(h);
+  if (opt.gift) {
+    store[0].supplies += opt.gift.supplies;
+    store[0].fuel += opt.gift.fuel;
+  }
+  for (const o of opt.held ?? []) {
+    const i = PLACES.findIndex((p) => p.key === o.place);
+    if (i < 0) continue;
+    const p = PLACES[i];
+    holds[i].side = o.side;
+    const base = BASES[other(o.side)];
+    const yaw = angle(base.x - p.x, base.z - p.z);
+    let n = 0;
+    for (const kind of Object.keys(UNITS) as UnitKind[])
+      for (let j = 0; j < (o.men[kind] ?? 0); j++, n++) {
+        const a = (n * 24000) & 65535;
+        const r = 7000 + n * 700;
+        const [x, z] = [p.x + idiv(isin(a) * r, TRIG_ONE), p.z + idiv(icos(a) * r, TRIG_ONE)];
+        raise(o.side, kind, x, z, yaw, n);
+      }
+    // The nearest ground that takes one, looking the way the others will come.
+    for (let j = 0, done = !o.bunker; !done && j < 200; j++) {
+      const a = (yaw + j * 24000) & 65535;
+      const r = 6000 + j * 160;
+      const [x, z] = [p.x + idiv(isin(a) * r, TRIG_ONE), p.z + idiv(icos(a) * r, TRIG_ONE)];
+      if (!g.spot('bunker', x, z, yaw)) continue;
+      const b = found_(o.side, 'bunker', x, z, yaw, -1);
+      b.done = b.need;
+      b.hp = b.full;
+      done = true;
+    }
+  }
+  tally[0].raised = tally[1].raised = 0;
   PLACES.forEach((_, i) => roadToPlace(i));
-  for (const b of buildings) roadToStore(b);
+  for (const b of buildings) if (b.kind === 'command') roadToStore(b);
   sort();
   review();
 
@@ -3578,6 +3722,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     ready,
     holdsMen,
     grip,
+    goal,
     called,
     dist,
     run,
@@ -3610,6 +3755,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       if (tick % 20 === 7) {
         claim();
         press();
+        pursue();
       }
       if (tick % 100 === 11) watch(0);
       if (tick % 100 === 61) watch(1);
@@ -3683,6 +3829,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       for (const p of holds) h = hashNum(h, (p.side + 1) * 65536 + p.supplies);
       h = hashNum(h, fleet[0] * 65536 + fleet[1]);
       h = hashNum(h, grip.held[0] * 65536 + grip.held[1]);
+      if (quest) h = hashNum(h, goal.done);
       return h;
     },
   };
