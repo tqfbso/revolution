@@ -2,7 +2,7 @@
 // and prints what the self-test measured. For the "Mac" workflow, whose machines have an Apple
 // graphics chip behind them: times there compare two versions with each other, not with a real Mac.
 //   node tools/front/mac.mjs OUT safari|chrome "name=front/?bench&host=300" ...
-/* global process, console, fetch, setTimeout, document, navigator, innerWidth, innerHeight, devicePixelRatio, Buffer */
+/* global process, console, fetch, setTimeout, requestAnimationFrame, document, navigator, innerWidth, innerHeight, devicePixelRatio */
 import { execSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -25,6 +25,24 @@ const look = () => ({
   size: `window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, canvas ${document.querySelector('canvas')?.width} x ${document.querySelector('canvas')?.height}, ${document.visibilityState}`,
 });
 
+/** The canvas as Safari has it, small, taken right after a frame is drawn; empty if it is blank. */
+const peek = (tell) => {
+  const from = document.querySelector('canvas');
+  const c = document.createElement('canvas');
+  c.width = 900;
+  c.height = Math.round((900 * from.height) / from.width);
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      try {
+        c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+        tell(c.toDataURL('image/jpeg', 0.55).split(',')[1]);
+      } catch (e) {
+        tell(`failed: ${e.message}`);
+      }
+    }),
+  );
+};
+
 async function safari() {
   spawn('safaridriver', ['-p', '4444'], { stdio: 'inherit' });
   await wait(2000);
@@ -46,7 +64,16 @@ async function safari() {
   return {
     go: (url) => call('POST', `${at}/url`, { url }),
     ask: () => call('POST', `${at}/execute/sync`, { script: `return (${look})()`, args: [] }),
-    shot: async () => Buffer.from(await call('GET', `${at}/screenshot`), 'base64'),
+    // Safari's own screenshot holds nothing but the window's paper on these machines.
+    shot: () => {
+      execSync('screencapture -x /tmp/screen.png');
+      return readFileSync('/tmp/screen.png');
+    },
+    peek: () =>
+      call('POST', `${at}/execute/async`, {
+        script: `(${peek})(arguments[arguments.length - 1])`,
+        args: [],
+      }),
     end: () => call('DELETE', at),
   };
 }
@@ -75,10 +102,12 @@ for (const page of pages) {
   const [name, path] = [`${which}-${page.slice(0, cut)}`, page.slice(cut + 1)];
   if (page.includes('only=') && !page.includes(`only=${which}`)) continue;
   const t = Date.now();
+  // A page that is played has no end of its own: a minute is enough to see it.
+  const most = /still|bench|go=/.test(path) ? 240000 : 60000;
   let said = { done: false, text: 'nothing' };
   try {
     await b.go(SITE + path);
-    while (!said.done && Date.now() - t < 240000) {
+    while (!said.done && Date.now() - t < most) {
       await wait(1000);
       said = await b.ask();
     }
@@ -88,6 +117,7 @@ for (const page of pages) {
       `sips -Z 900 -s format jpeg -s formatOptions 55 ${out}/${name}.png --out ${out}/${name}.jpg`,
     );
     console.log(`PICTURE ${name} ${readFileSync(`${out}/${name}.jpg`).toString('base64')}`);
+    if (b.peek) console.log(`PICTURE ${name}-canvas ${await b.peek()}`);
   } catch (e) {
     said.text += `\n${e.message}`;
   }
