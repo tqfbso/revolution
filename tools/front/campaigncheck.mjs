@@ -55,9 +55,19 @@ try {
   await until('the helper chosen has come', guest, () =>
     window.front.p.war.units.some((u) => u.kind === 'howitzer' && u.side === 0),
   );
-  const end = await host.evaluate(() => Math.floor(window.front.p.war.tick / 20) + 12);
+  // Both change it at the same tick, a little ahead of them: the guest runs behind the host, and
+  // wars compared in between would differ.
+  const at = (await host.evaluate(() => window.front.p.war.tick)) + 60;
   for (const p of [host, guest])
-    await p.evaluate((s) => Object.assign(window.front.p.war.goal, { seconds: s, done: 130 }), end);
+    await p.evaluate((at) => {
+      const { war } = window.front.p;
+      const { step } = war;
+      war.step = () => {
+        if (war.tick === at) Object.assign(war.goal, { seconds: at / 20 + 9, done: 130 });
+        step();
+      };
+      if (war.tick >= at) throw new Error('too late to change the battle on both sides');
+    }, at);
   const over = () => /got out/.test(document.querySelector('#sheet h1')?.textContent ?? '');
   for (const p of [host, guest]) await until('it is won, and told', p, over);
   if ((await guest.evaluate(() => window.front.team.odd)) >= 0) throw new Error('out of step');
