@@ -4,6 +4,7 @@
 // fight again. The rest of what the computer does is in commander.ts.
 import { iatan2, icos, idiv, isin, TRIG_ONE } from '../fixed';
 import type { Road } from './ground';
+import { refill } from './keep';
 import { type Building, type Command, type Side, TPS, type Unit, type War } from './war';
 
 const DEG = 182;
@@ -255,6 +256,11 @@ export function attacks(m: Mind) {
   };
 
   return {
+    keep: () => ({ list, base }),
+    put(o: { list: Attack[]; base: Road | null }) {
+      refill(list, o.list);
+      ({ base } = o);
+    },
     list,
     begin,
     end,
