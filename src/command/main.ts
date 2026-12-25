@@ -16,7 +16,8 @@ import { menView, type Figure } from './men';
 import { BASE } from './models';
 import { loadField, M, places, play, TICK, TURN, type Car, type Man, type Who } from './play';
 import { gunfire } from './gunfire';
-import { kickBarrel, kickHull, moveHull, moveMan, type Lean, type Told } from './motion';
+import { type Body, body, ride } from './hull';
+import { figure, kickBarrel, kickHull, moveMan, settleMan, type Told } from './motion';
 import { NAMES, PLACE } from './radio';
 import { sound } from './sound';
 import { plots } from './plots';
@@ -165,7 +166,7 @@ async function start() {
 
   // ---------------------------------------------------------------- what the battle does to the world
   const figures = new Map<Man, Figure>();
-  const bodies = new Map<Car, Machine & Lean & { level: THREE.Quaternion; shot: number }>();
+  const bodies = new Map<Car, Body>();
   paper.onChoice = () => {
     if (going) return;
     p = set();
@@ -340,13 +341,8 @@ async function start() {
   };
   const list: Figure[] = [];
   const things: Machine[] = [];
-  const up = new THREE.Vector3();
-  const flat = new THREE.Quaternion();
-  const turn = new THREE.Quaternion();
-  const tilt = new THREE.Euler();
-  const Y = new THREE.Vector3(0, 1, 0);
   const seenBy = (o: { side: 0 | 1; seen: number }) => o.side === 0 || p.since(o.seen) < 14;
-  const spotAt = { x: 0, z: 0, yaw: 0, turned: 0 };
+  const spotAt = { x: 0, z: 0, yaw: 0, turned: 0, speed: 0 };
   /** what can be heard running */
   const engines: { x: number; z: number; speed: number; dead: number; kind: string }[] = [];
 
@@ -355,32 +351,11 @@ async function start() {
     for (const m of b.men) {
       if (m.gone) continue;
       let f = figures.get(m);
-      if (!f)
-        figures.set(
-          m,
-          (f = {
-            side: m.side,
-            x: 0,
-            y: 0,
-            z: 0,
-            yaw: m.yaw * TURN,
-            pose: 'idle',
-            at: m.luck * 0.004,
-            from: 0,
-            since: 9,
-            kit: 0,
-            seed: m.luck / 1000,
-            hidden: false,
-            vx: 0,
-            vz: 0,
-            fresh: true,
-            fade: 0.2,
-          }),
-        );
+      if (!f) figures.set(m, (f = figure(m.side, m.yaw * TURN, m.luck)));
       if (m.fired !== f.fired && f.pose.startsWith('fire')) f.at = 0;
       f.fired = m.fired;
       moveMan(f, tell(m, a), dt, people.clips, people.frame);
-      f.y = town.height(f.x, f.z);
+      settleMan(f, dt, town.height);
       f.kit = kit(m);
       f.hidden = m.house >= 0 || (!m.down && !seenBy(m));
       list.push(f);
@@ -396,63 +371,20 @@ async function start() {
       let o = bodies.get(c);
       if (!o) {
         const make = c.kind === 'lorry' ? 'lorry' : c.side ? (`${c.kind}_e` as const) : c.kind;
-        bodies.set(
-          c,
-          (o = {
-            make,
-            x: 0,
-            y: 0,
-            z: 0,
-            q: new THREE.Quaternion(),
-            turret: 0,
-            lift: 0,
-            kick: 0,
-            runL: c.id * 3,
-            runR: c.id * 2,
-            burnt: 0,
-            level: new THREE.Quaternion(),
-            pace: c.speed / M,
-            pitch: 0,
-            roll: 0,
-            dp: 0,
-            dr: 0,
-            back: 0,
-            db: 0,
-            shot: c.fired,
-          }),
-        );
+        bodies.set(c, (o = body(make, c.id, c.fired)));
       }
       p.carAt(c, a, spotAt);
-      o.x = spotAt.x;
-      o.z = spotAt.z;
-      const yaw = spotAt.yaw;
-      const speed = c.speed / M;
-      const s = Math.sin(yaw);
-      const k = Math.cos(yaw);
-      const hf = town.height(o.x + s * 2.4, o.z + k * 2.4);
-      const hb = town.height(o.x - s * 2.4, o.z - k * 2.4);
-      const hl = town.height(o.x + k * 1.3, o.z - s * 1.3);
-      const hr = town.height(o.x - k * 1.3, o.z + s * 1.3);
-      const pitch = (hf - hb) / 4.8;
-      const roll = (hl - hr) / 2.6;
-      up.set(-pitch * s - roll * k, 1, -pitch * k + roll * s).normalize();
-      flat.setFromUnitVectors(Y, up).multiply(turn.setFromAxisAngle(Y, yaw));
-      if (o.y === 0) o.level.copy(flat);
-      else o.level.slerp(flat, Math.min(1, dt * 7));
+      spotAt.speed = c.speed / M;
       if (c.fired !== o.shot) {
         o.shot = c.fired;
         kickHull(o, o.turret, c.kind === 'tank' ? 0.34 : 0.05);
       }
-      moveHull(o, speed, dt, c.kind === 'tank' ? 0.8 : 1);
-      o.x -= Math.sin(yaw + o.turret) * o.back;
-      o.z -= Math.cos(yaw + o.turret) * o.back;
-      o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
-      const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
-      o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
-      const spin = (spotAt.turned / TICK) * dt * 1.4;
-      o.runL += speed * dt - spin;
-      o.runR += speed * dt + spin;
-      const off = c.turret * TURN - o.turret;
+      const paved = w.road[cell(spotAt.x, spotAt.z)] === 1;
+      ride(o, spotAt, dt, town.height, paved, c.kind === 'tank' ? 0.8 : 1);
+      const speed = o.pace;
+      const s = Math.sin(o.yaw);
+      const k = Math.cos(o.yaw);
+      const off = c.turret * TURN + spotAt.yaw - o.yaw - o.turret;
       o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
       const at = c.dead ? null : c.target;
       const lift = at
@@ -467,10 +399,13 @@ async function start() {
       if (c.dead) o.burnt = Math.min(1, o.burnt + dt * 0.4);
       else if (
         speed > 1.2 &&
-        Math.random() < dt * 5 &&
-        Math.hypot(o.x - view.look.x, o.z - view.look.z) < 400
-      )
-        fx.wake(o.x - s * 3, o.z - k * 3, speed, w.road[cell(o.x, o.z)] === 1);
+        Math.random() < dt * 8 &&
+        Math.hypot(o.x - view.look.x, o.z - view.look.z) < 300
+      ) {
+        // From under one track or the other.
+        const under = Math.random() < 0.5 ? 1.3 : -1.3;
+        fx.wake(o.x - s * 2.8 + k * under, o.z - k * 2.8 - s * under, speed, paved);
+      }
       if (!c.dead && !seenBy(c)) continue;
       things.push(o);
       engines.push({ x: o.x, z: o.z, speed, dead: c.dead, kind: c.kind });
@@ -495,8 +430,8 @@ async function start() {
         }
       for (const c of b.cars)
         if (c.co === co.id && b.alive(c)) {
-          p.carAt(c, a, spotAt);
-          put(spotAt.x, spotAt.z, 4.4);
+          const o = bodies.get(c);
+          if (o) put(o.x, o.z, 4.4);
         }
       rings.instanceMatrix.needsUpdate = true;
     }

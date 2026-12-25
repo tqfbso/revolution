@@ -2945,6 +2945,45 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     return steered;
   };
   const wrecks: Unit[] = [];
+  /**
+   * No hull stands in another. A hull is three rounds in a row; where one has got into somebody
+   * else's, it is eased out the shortest way, at no more than a walk, as far as there is room.
+   */
+  const HULL = { round: 1650, apart: 2000, most: 110 } as const;
+  const ROUNDS = [-HULL.apart, 0, HULL.apart];
+  const apart = (c: Unit) => {
+    if ((tick + c.id) & 1) return;
+    const [sn, cs] = [isin(c.yaw), icos(c.yaw)];
+    let px = 0;
+    let pz = 0;
+    carsBy(c.x, c.z, 7500, (e) => {
+      if (e === c) return;
+      const [se, ce] = [isin(e.yaw), icos(e.yaw)];
+      let deep = 0;
+      let bx = 0;
+      let bz = 0;
+      for (const i of ROUNDS)
+        for (const j of ROUNDS) {
+          const x = c.x - e.x + idiv(sn * i - se * j, TRIG_ONE);
+          const z = c.z - e.z + idiv(cs * i - ce * j, TRIG_ONE);
+          const d = dist(x, z);
+          const k = 2 * HULL.round - d;
+          if (k > deep) [deep, bx, bz] = [k, idiv(x * 1024, d || 1), idiv(z * 1024, d || 1)];
+        }
+      if (!deep) return;
+      // Right on top of each other: each to its own side.
+      if (!bx && !bz) bx = c.id > e.id ? 1024 : -1024;
+      const by = Math.min(HULL.most, idiv(deep, 6) + 10);
+      px += idiv(bx * by, 1024);
+      pz += idiv(bz * by, 1024);
+    });
+    if (!px && !pz) return;
+    if (g.free(c.x + px, c.z + pz, g.tracks)) {
+      c.x += px;
+      c.z += pz;
+    } else if (g.free(c.x + px, c.z, g.tracks)) c.x += px;
+    else if (g.free(c.x, c.z + pz, g.tracks)) c.z += pz;
+  };
   /** Whether a vehicle has known mines right before it. */
   const before = (c: Unit, a: number): boolean => {
     const [sn, cs] = [isin(a), icos(a)];
@@ -3313,6 +3352,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         if (!wedged) c.speed = Math.min(c.speed, 500);
       }
     }
+    apart(c);
     if (c.kind === 'plough') return clear(c);
     if (Math.abs(c.speed) > 200 && (tick + c.id) % 3 === 0) tread(c);
     if (c.dead || lorry) return;
