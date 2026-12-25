@@ -1,0 +1,49 @@
+<!doctype html><title>gpu</title>
+<body style="background: #dde">
+  <canvas width="800" height="500"></canvas>
+  <p id="build">gpu</p>
+  <script type="module">
+    const say = (t) => (document.getElementById('build').textContent += ' | ' + t);
+    try {
+      const a = await navigator.gpu.requestAdapter();
+      say(
+        JSON.stringify({
+          v: a.info?.vendor,
+          ar: a.info?.architecture,
+          d: a.info?.description,
+          buf: a.limits.maxBufferSize,
+          tex: a.limits.maxTextureDimension2D,
+        }),
+      );
+      const d = await a.requestDevice();
+      d.lost.then((l) => say('lost ' + l.reason + ' ' + l.message));
+      d.onuncapturederror = (e) => say(e.error.message.slice(0, 200));
+      const c = document.querySelector('canvas').getContext('webgpu');
+      c.configure({ device: d, format: navigator.gpu.getPreferredCanvasFormat() });
+      let n = 0;
+      const f = () => {
+        const e = d.createCommandEncoder();
+        e.beginRenderPass({
+          colorAttachments: [
+            {
+              view: c.getCurrentTexture().createView(),
+              clearValue: { r: 0.8, g: 0.2, b: 0.1, a: 1 },
+              loadOp: 'clear',
+              storeOp: 'store',
+            },
+          ],
+        }).end();
+        d.queue.submit([e.finish()]);
+        if (++n === 60) {
+          say('60 frames');
+          document.title = 'ready';
+        }
+        requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    } catch (e) {
+      say('failed ' + e.message);
+      document.title = 'ready';
+    }
+  </script>
+</body>

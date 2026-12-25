@@ -1,0 +1,14 @@
+<!doctype html><title>two</title>
+<body style="background: #dde">
+  <canvas width="800" height="500"></canvas>
+  <p id="build">2d canvas</p>
+  <script>
+    const g = document.querySelector('canvas').getContext('2d');
+    g.fillStyle = '#c33';
+    g.fillRect(0, 0, 400, 500);
+    g.font = '60px sans-serif';
+    g.fillStyle = '#000';
+    g.fillText('drawn', 420, 200);
+    setTimeout(() => (document.title = 'ready'), 2000);
+  </script>
+</body>

@@ -69,6 +69,19 @@ async function safari() {
       execSync('screencapture -x /tmp/screen.png');
       return readFileSync('/tmp/screen.png');
     },
+    /** Does the page's graphics device still live, and what lies on top in the middle? */
+    lost: () =>
+      call('POST', `${at}/execute/async`, {
+        script: `const tell = arguments[arguments.length - 1];
+          const d = window.front?.renderer?.backend?.device;
+          const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          const top = e ? e.tagName + '#' + e.id + ' ' + getComputedStyle(e).opacity + ' ' + getComputedStyle(e).visibility : 'none';
+          const two = document.createElement('canvas'); two.width = two.height = 8;
+          const small = two.getContext('2d') ? two.toDataURL().length : 'no 2d';
+          Promise.race([d ? d.lost.then((l) => 'lost ' + l.reason + ' ' + l.message) : 'none', new Promise((r) => setTimeout(() => r('alive'), 300))])
+            .then((x) => tell(x + ' | top ' + top + ' | 2d ' + small + ' | body ' + document.body.className));`,
+        args: [],
+      }),
     peek: () =>
       call('POST', `${at}/execute/async`, {
         script: `(${peek})(arguments[arguments.length - 1])`,
@@ -111,6 +124,7 @@ for (const page of pages) {
       await wait(1000);
       said = await b.ask();
     }
+    if (b.lost) console.log(`  device: ${await b.lost()}`);
     writeFileSync(`${out}/${name}.png`, await b.shot());
     // Small, as text, for whoever can read the log but not fetch the files.
     execSync(
