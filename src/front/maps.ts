@@ -14,6 +14,8 @@ export interface Scene {
   /** the base from above, and where the way down to it starts */
   base: Look;
   over: Look;
+  /** the same for whoever starts from the other base, and what the tips call the ground there */
+  far?: { base: Look; over: Look; tips: Scene['tips'] };
   /** no river: nothing to bridge */
   dry?: boolean;
   /** from the middle to the edge of the small map, and how far the eye goes west, east, north and
@@ -39,6 +41,11 @@ export const SCENES: Record<MapKey, Scene> = {
     field: 'field.bin',
     base: [-186, 226, 125, 0.05],
     over: [-150, 120, 430, -0.5],
+    far: {
+      base: [92, -440, 125, 3.1],
+      over: [70, -330, 430, 2.6],
+      tips: { near: 'the station', where: 'north-west', tanks: 'by the crossroads' },
+    },
   },
   strazna: {
     name: 'Strazna',

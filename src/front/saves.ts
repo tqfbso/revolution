@@ -2,6 +2,7 @@
 // down every half minute into IndexedDB, and once more into localStorage as the page goes away,
 // because that is finished before the page is. Campaign progress is not here (src/front/campaign).
 import type { Saved } from '../sim/front/game';
+import { BATTLES, readMission } from '../sim/front/missions';
 import type { Row } from './past';
 
 /** seconds between two savings, and before a battle is worth keeping */
@@ -31,6 +32,9 @@ export interface Match {
   played: number;
   /** played with friends */
   friends: boolean;
+  /** a battle of the campaign: whose, and which */
+  run?: string;
+  battle?: string;
   data: string;
 }
 
@@ -48,6 +52,12 @@ export function received(text: string, map: string): Kept {
   if (!Number.isSafeInteger(seed) || !Array.isArray(computer) || computer.length !== 2)
     throw new Error('not a setup');
   if (!computer.every((l) => levels.includes(l as string | null))) throw new Error('not a level');
+  const { mission } = war.setup as Record<string, unknown>;
+  if (mission !== undefined) {
+    const m = readMission(mission);
+    if (!m || BATTLES[m.battle].map !== map) throw new Error('not a mission');
+    (war.setup as Record<string, unknown>).mission = m;
+  }
   if (!Array.isArray(past) || past.length > 50000) throw new Error('not a past');
   if (!Array.isArray(view) || view.length !== 4 || !view.every(Number.isFinite))
     throw new Error('not a view');

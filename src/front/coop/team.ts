@@ -5,6 +5,7 @@
 // who comes late, or lost the line, is sent what they miss and plays it through. A battle that is
 // gone on with has no orders from before: its saved text goes to everybody first.
 import type { Level } from '../../sim/front/commander';
+import type { Mission } from '../../sim/front/missions';
 import type { MapKey } from '../../sim/front/places';
 import type { Order } from '../play';
 import type { Link } from './link';
@@ -74,6 +75,7 @@ export function hosting(o: {
   match: string;
   seed: number;
   map: MapKey;
+  mission?: Mission | null;
   name: string;
 }) {
   const guests: Guest[] = [];
@@ -87,6 +89,7 @@ export function hosting(o: {
   let live = false;
   let level: Level = 'easy';
   let name = o.name;
+  let mission = o.mission ?? null;
   let tick = 0;
   let now = 0;
   const seats = (): Seat[] => [
@@ -105,6 +108,7 @@ export function hosting(o: {
         map: o.map,
         level,
         live,
+        ...(mission && { mission }),
         you: i + 1,
         seats: seats(),
         saved: saved.length,
@@ -159,6 +163,12 @@ export function hosting(o: {
     set level(l: Level) {
       if (live || l === level) return;
       level = l;
+      tell();
+    },
+    /** The battle of the campaign, with whoever the host has picked to come along. */
+    set mission(m: Mission | null) {
+      if (live) return;
+      mission = m;
       tell();
     },
     /** The battle begins, or goes on from `text`, as it was at tick `at`. */
@@ -256,6 +266,7 @@ export interface Joined {
   map: MapKey;
   level: Level;
   live: boolean;
+  mission?: Mission;
   /** the battle that is gone on with, or '' for a new one */
   saved: string;
 }
@@ -316,14 +327,14 @@ export function guesting(o: {
       line = 'open';
       // The host has begun another battle.
       if (begun && room && m.match !== room.match) return self.onOther();
-      const { match, seed, map, level, live, saved } = m;
+      const { match, seed, map, level, live, mission, saved } = m;
       if (match !== room?.match) {
         // What there is of another battle must not get into this one.
         [parts, orders, read, known] = [[], [], 0, 0];
         hashes.clear();
       }
       wanted = saved;
-      room = { match, seed, map, level, live, saved: parts.join('') };
+      room = { match, seed, map, level, live, mission, saved: parts.join('') };
       ({ seats, you } = m);
       self.onChange();
     } else if (m.t === 'saved') {

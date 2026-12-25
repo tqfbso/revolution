@@ -1,7 +1,9 @@
 // Playing with friends, as the player sees it: the invitation on the first sheet, the sheet of
 // somebody who was invited, and in the battle who is here, where they look and what they point at.
 import type { Level } from '../../sim/front/commander';
+import type { Mission } from '../../sim/front/missions';
 import type { MapKey } from '../../sim/front/places';
+import { plain, STORY } from '../campaign/story';
 import { model } from '../model/model';
 import { joinRoom, openRoom } from './link';
 import {
@@ -133,6 +135,7 @@ export function friendsBox(
     seed: number;
     map: MapKey;
     level: Level;
+    mission: () => Mission | null;
     again: boolean;
     kept: boolean;
     onHost: (h: Host) => void;
@@ -152,6 +155,7 @@ export function friendsBox(
       match: random(12),
       seed: o.seed,
       map: o.map,
+      mission: o.mission(),
       name: clean(field.input.value),
     });
     h.level = o.level;
@@ -285,7 +289,8 @@ export function guestSheet(room: string, map: MapKey, onRoom: (g: Guesting, r: J
         status.textContent = 'Your friend needs to have the game open. This page keeps trying.';
       } else {
         roster(list, g);
-        status.textContent = '';
+        const b = g.room?.mission?.battle;
+        status.textContent = b ? `Campaign: ${plain(STORY[b].title)}` : '';
         go.textContent = g.room?.live
           ? 'Loading the battlefield'
           : `Waiting for ${called(g.seats, 0)} to start`;
