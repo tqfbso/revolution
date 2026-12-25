@@ -4,6 +4,7 @@ import type { Look } from './looks';
 import {
   blend,
   BLANK,
+  BOARDS,
   BRICK,
   coarse,
   FLAT,
@@ -11,6 +12,7 @@ import {
   GABLE,
   hash,
   type P,
+  PLASTER,
   pitchOf,
   ROOM,
   shade,
@@ -56,6 +58,8 @@ interface Wall {
 export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
   const h: House = k.turned ? { ...h0, hl: h0.hw, hw: h0.hl, c: -h0.s, s: h0.c } : h0;
   o.at(h);
+  o.skin = k.skin;
+  o.cover = k.cover;
   const { hl, hw, style } = h;
   const H = k.h;
   const R = k.roof;
@@ -706,6 +710,7 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
 
   // ------------------------------------------------------------------ on the roof
   const chimney = (l: number, w: number, y: number, top: number) => {
+    o.skin = PLASTER;
     o.box(
       l - 0.42,
       y - 0.5,
@@ -716,6 +721,7 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
       paint,
       r(27 + l) < 0.7 ? BRICK : BLANK,
     );
+    o.skin = k.skin;
     o.box(l - 0.5, top, w - 0.38, l + 0.5, top + 0.12, w + 0.38, 0x77736b);
     for (const e of close ? [-0.2, 0.2] : [])
       o.box(l + e - 0.11, top + 0.12, w - 0.11, l + e + 0.11, top + 0.42, w + 0.11, 0x7a4a35);
@@ -968,12 +974,13 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
   if (make === 'chalet') {
     // The upper floor and the gables in dark boards.
     const y = k.floors > 1 ? k.floorH : H - 0.2;
+    o.skin = BOARDS;
     if (k.floors > 1) {
       const e = 0.07;
       for (const s of ends) {
-        o.box(-hl - e, y, s * hw, hl + e, y + 0.95, s * (hw + e), accent);
-        o.box(-hl - e, H - 0.5, s * hw, hl + e, H, s * (hw + e), accent);
-        o.box(s * hl, y, -hw - e, s * (hl + e), y + 0.95, hw + e, accent);
+        o.box(-hl - e, y, s * hw, hl + e, y + 0.95, s * (hw + e), accent, BLANK);
+        o.box(-hl - e, H - 0.5, s * hw, hl + e, H, s * (hw + e), accent, BLANK);
+        o.box(s * hl, y, -hw - e, s * (hl + e), y + 0.95, hw + e, accent, BLANK);
       }
     }
     for (const s of ends)
@@ -986,7 +993,14 @@ export function build(o: Shell, h0: House, k: Look, rooms: boolean) {
           ],
           [s, 0, 0],
           accent,
+          BLANK,
+          [
+            [0, H],
+            [2 * hw, H],
+            [hw, H + R],
+          ],
         );
+    o.skin = k.skin;
     // A balcony under the gable.
     const w = short(k.front.l || 1);
     if (!w.joined && k.floors > 1) {
