@@ -15,7 +15,10 @@ by `tools/command/town.ts`):
 - Heights: Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/), whose own sources
   are listed at https://github.com/tilezen/joerd/blob/master/docs/attribution.md.
 
-Its radio voices and some of its sounds were generated with ElevenLabs
+The castle village of The Velna (`public/models/command/strazna.json`, made by
+`tools/command/survey.py`) is a real Czech place too, renamed, from the same two sources.
+
+The bridge battle's radio voices and some of its sounds were generated with ElevenLabs
 (`assets/audio/elevenlabs/README.md`).
 
 ## Lettering

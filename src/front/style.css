@@ -911,6 +911,12 @@ b {
   transform: translateY(-47%);
   pointer-events: none;
 }
+/* another place has been chosen */
+.sheet.swap > canvas,
+.sheet.swap .model {
+  opacity: 0 !important;
+  transition: opacity 0.2s;
+}
 .model.live {
   visibility: hidden;
 }
@@ -967,6 +973,9 @@ b {
 }
 .seg + .soft {
   margin: 10px 0 0 20px;
+}
+.soft + .seg {
+  margin-top: 22px;
 }
 .acts {
   display: flex;

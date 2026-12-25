@@ -1,6 +1,8 @@
+diff --git a/src/command/light.ts b/src/command/light.ts
+index f2226c2..5086274 100644
 --- a/src/command/light.ts
 +++ b/src/command/light.ts
-@@ -22,6 +22,8 @@
+@@ -22,6 +22,8 @@ import {
    smoothstep,
    time,
    uniform,
@@ -9,20 +11,18 @@
    varying,
    vec2,
    vec3,
-@@ -201,17 +203,29 @@
-   const veil = uniform(0);
-   const scenePass = pass(scene, camera, { samples: o.samples });
+@@ -210,17 +212,27 @@ export function light(
+     storeMultisampledDepthBuffer: false,
+   });
    const pipeline = new THREE.RenderPipeline(renderer);
 +  const DQ = new URLSearchParams(location.search).get('dio')!.split(',').map(Number);
 +  scene.fogNode = null as never; dome.visible = false;
-+  (window as any).S = scene;
 +  const pInv = uniform(new THREE.Matrix4()); const wM = uniform(new THREE.Matrix4());
-+  (window as any).upd = () => { pInv.value.copy(camera.projectionMatrixInverse); wM.value.copy(camera.matrixWorld); };
    pipeline.outputColorTransform = false;
    pipeline.outputNode = Fn(() => {
 +    const dep = scenePass.getTextureNode('depth').r;
 +    const vp = getViewPosition(screenUV, dep, pInv as never);
-+    const wp = (wM as any).mul(vec4(vp, 1)).xyz;
++    const wp = (wM as any).mul(vec4(vp, 1)).xyz.sub(vec3(0, DQ[3], 0));
 +    const inside = wp.x.sub(DQ[0]).abs().lessThan(DQ[2]).and(wp.z.sub(DQ[1]).abs().lessThan(DQ[2]));
      const c = renderOutput(vec4(scenePass.getTextureNode().rgb, 1)).rgb.toVar();
      const l = luminance(c);
@@ -33,16 +33,16 @@
 -    const r = screenUV.sub(0.5).length().mul(1.3);
 -    c.mulAssign(float(1).sub(r.pow(3).mul(0.16)));
 -    return vec4(mix(c, vec3(0.87, 0.865, 0.83), veil), 1);
-+        c.assign(mix(c, vec3(0.47, 0.56, 0.6), float(1).sub(smoothstep(-0.76, -0.66, wp.y)).mul(0.72)));
++    if (!DQ[3]) c.assign(mix(c, vec3(0.47, 0.56, 0.6), float(1).sub(smoothstep(-0.76, -0.66, wp.y)).mul(0.72)));
 +    if (new URLSearchParams(location.search).has('ht')) {
-+      const t = clamp(wp.y.add(4).div(64), 0, 0.9999).mul(255);
++      const t = clamp(wp.y.add(14).div(64), 0, 0.9999).mul(255);
 +      return vec4(select(inside, vec3(t.floor().div(255), t.fract(), 1), vec3(0, 0, 0)), 1);
 +    }
 +    return vec4(select(inside, c, vec3(1, 0, 1)), 1);
    })();
  
    // The shadows are drawn on every other frame: a man walks two centimetres between them.
-@@ -235,10 +249,10 @@
+@@ -244,9 +256,10 @@ export function light(
        camera.getWorldDirection(fwd);
        const high = Math.max(camera.position.y, 2);
        const reach = fwd.y < -0.04 ? high / -fwd.y : 500;
@@ -50,8 +50,20 @@
 +      sun.shadow.camera.far = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1600);
        dome.position.copy(camera.position);
        if (self.shadowsEvery && turn++ % self.shadowsEvery === 0) sun.shadow.needsUpdate = true;
--      pipeline.render();
-+      (window as any).upd(); pipeline.render();
++      pInv.value.copy(camera.projectionMatrixInverse); wM.value.copy(camera.matrixWorld);
+       pipeline.render();
        if (!queue) return;
        unfinished++;
-       sent = performance.now();
+diff --git a/src/front/main.ts b/src/front/main.ts
+index dcc8cad..227c572 100644
+--- a/src/front/main.ts
++++ b/src/front/main.ts
+@@ -54,7 +54,7 @@ declare const __BUILD__: string;
+ 
+ const q = new URLSearchParams(location.search);
+ /** the most pixels worth drawing: a laptop driving a 5K screen would drown in more */
+-const PIXELS = 4.6e6;
++const PIXELS = 4e7;
+ /** ms a still frame may take before the fight adds smoke and men to it */
+ const ROOM = 10;
+ /** the least of the full size it may be drawn at: under this, men turn to mush */

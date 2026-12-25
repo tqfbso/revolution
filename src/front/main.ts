@@ -40,6 +40,7 @@ import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
 import { SCENES } from './maps';
+import { season } from '../command/weather';
 import { gives } from './glyphs';
 import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
@@ -90,7 +91,6 @@ const NONE: ReadonlyMap<number, readonly Unit[]> = new Map();
 /** what the war says that leaves something behind */
 const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 /** metres from the middle of the small map to its edge */
-const EDGE = 640;
 const MAKES: Make[] = [
   ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
   ...(['howitzer', 'howitzer_e', 'plough', 'plough_e', 'lorry'] as const),
@@ -115,7 +115,9 @@ const icons = new Set<string>([
 ]);
 
 async function start() {
-  const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null));
+  const key = (q.get('map') ?? '') in SCENES ? (q.get('map') as MapKey) : 'brodna';
+  const scene_ = SCENES[key];
+  const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null), scene_.dry);
   let level = (q.get('level') ?? 'easy') as Level;
   ui.level = level;
   let seed = Number(q.get('seed') ?? Date.now() % 9973);
@@ -126,13 +128,13 @@ async function start() {
   const loaded =
     q.has('go') || q.has('bench') || invited
       ? null
-      : ui.start(level, (l) => {
+      : ui.start(level, key, (l) => {
           ui.level = level = l;
           chosen = true;
           begin?.();
         });
   if (invited)
-    ui.sheet = guestSheet(invited, (g, r) => {
+    ui.sheet = guestSheet(invited, key, (g, r) => {
       ({ seed } = r);
       ui.level = level = r.level;
       team = g;
@@ -144,6 +146,7 @@ async function start() {
     const host: { it: Host | null } = { it: null };
     friendsBox(sheet, {
       seed,
+      map: key,
       level,
       again: q.has('friends'),
       onHost(h) {
@@ -161,12 +164,12 @@ async function start() {
   }
   let begin: (() => void) | null = null;
 
-  const key: MapKey = 'brodna';
-  const scene_ = SCENES[key];
   const [file, field] = await Promise.all([
     fetch(`${BASE}${scene_.town}`).then((r) => r.json()) as Promise<TownFile>,
     loadField(scene_.field),
   ]);
+  season.snow = !!scene_.snow;
+  season.floor = scene_.floor ?? 0;
   const town = openTown(file);
   const roads = ways(town);
   const snd = sound({
@@ -194,6 +197,7 @@ async function start() {
   document.body.append(build);
   const canvas = renderer.domElement;
   const view = eye(canvas, town.height);
+  view.reach = scene_.reach;
   const size = () => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
@@ -244,6 +248,8 @@ async function start() {
   const mini = miniMap(
     town,
     p.places,
+    scene_.wide,
+    !!field.wood,
     (x, z) => view.to(x, z),
     (x, z) => hand?.order(x, z, null),
     ui.spot,
@@ -284,7 +290,7 @@ async function start() {
     latest = n.at ?? latest;
     quiet = snd.radio(n.key, n.text, n.rate) + 0.5;
   };
-  const guide = steps((text, card) => ui.hint(text, card));
+  const guide = steps(scene_.tips, (text, card) => ui.hint(text, card));
   ui.onTips = (on) => guide.quiet(!on);
   ui.onLook = (x, z) => view.to(x, z, Math.min(view.dist, 160));
   ui.onSound = () => snd.mute();
@@ -1176,8 +1182,8 @@ async function start() {
         else if (mini.el.contains(e.target as Node)) {
           const r = mini.el.getBoundingClientRect();
           at = {
-            x: ((e.clientX - r.left) / r.width) * 2 * EDGE - EDGE,
-            z: ((e.clientY - r.top) / r.height) * 2 * EDGE - EDGE,
+            x: ((e.clientX - r.left) / r.width) * 2 * scene_.wide - scene_.wide,
+            z: ((e.clientY - r.top) / r.height) * 2 * scene_.wide - scene_.wide,
           };
         }
         if (!at) return;
@@ -1321,7 +1327,7 @@ async function start() {
       if (going) guide.step(p, tick);
       tick = 0;
       glass();
-      party?.step(EDGE);
+      party?.step(scene_.wide);
       if (p.war.over !== null && !ended) {
         ended = true;
         setTimeout(() => ui.end(p), 6000);
@@ -1483,7 +1489,7 @@ async function start() {
         labels: spots,
       },
       views: [
-        ['base', -186, 226, 125, 0.05],
+        ['base', ...scene_.base],
         ['bridge', 0, 20, 160, 0.4],
         ['among the men', -20, 20, 24, 0.4],
         ['from high', 0, -40, 400, 0.1],

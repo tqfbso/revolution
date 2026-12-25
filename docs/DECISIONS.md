@@ -185,3 +185,15 @@ at 15 minutes and then dragged on for ten more until somebody found the last com
 - Each side gets one column of reserves when it is about to lose. That is the climax, and a chance.
 - Destroying the command post still wins at once. The computer needs longer than a person to win by the
   clock on Easy and Normal.
+
+## 014 A map is data, and choosing another one opens another page
+
+On 25 December 2026 Fabio asked for the game to be pushed as far as it goes; a second map was next.
+
+- What the rules know of a map is one entry in `src/sim/front/places.ts` and one packed ground file;
+  what the picture knows is one entry in `src/front/maps.ts`. Rules never ask which map it is, only
+  what it has: water, woods, a place that sees far. A new idea for a map becomes such a property.
+- The season is set before anything is drawn, so the shaders of one map never carry another's.
+- Changing the map loads the page again. It costs a second, and saves clearing a battlefield away.
+- A campaign can later link battles by handing `war` its options (map, supplies, reserves) and reading
+  its tally. Nothing for that is built.

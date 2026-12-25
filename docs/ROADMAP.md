@@ -12,7 +12,8 @@ armies of 500 a side, co-op, and new models for the large base buildings.
 
 Finished on 25 December and not yet judged by him: varied town buildings, which he asked for on 24
 December. About 35 makes of house, landmarks, walls and roofs of different materials, and rubble that
-matches what fell.
+matches what fell. And a second map, Strazna: a village round a castle hill in winter, chosen on the
+start sheet, alone or with friends.
 
 ## Next
 
@@ -21,9 +22,7 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
 1. **Fabio's full match** with all of the above. What is not fun is fixed first. To watch: the black
    flash on zoom, sharpness after ten minutes, heat on his Mac.
 2. **Co-op with one family member.** Two real homes have never been connected.
-3. **A second map** with another landscape, its own building types and another kind of fight. Waits until
-   a match on the Velna is fun.
-4. **A campaign** of linked battles. Parked by Fabio on 23 December 2026 in favour of single matches.
+3. **A campaign** of linked battles. Parked by Fabio on 23 December 2026 in favour of single matches.
 
 ## Later (no order, no promise)
 

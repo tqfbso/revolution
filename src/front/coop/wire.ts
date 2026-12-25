@@ -2,6 +2,7 @@
 // browser is never trusted to send something the rules can read.
 import { BUILDINGS, UNITS } from '../../sim/front/kinds';
 import type { Level } from '../../sim/front/commander';
+import { type MapKey, MAPS } from '../../sim/front/places';
 import type { Order } from '../play';
 
 /** players on one side, the host included */
@@ -33,6 +34,7 @@ export type Msg =
       t: 'room';
       match: string;
       seed: number;
+      map: MapKey;
       level: Level;
       live: boolean;
       you: number;
@@ -117,13 +119,14 @@ export function parse(v: unknown): Msg | null {
     case 'no':
       return m.why === 'build' || m.why === 'full' ? { t: 'no', why: m.why } : null;
     case 'room': {
-      const { match, seed, level, live, you, seats } = m;
+      const { match, seed, map, level, live, you, seats } = m;
       if (!text(match, 40) || !int(seed, 0, TICKS) || typeof live !== 'boolean') return null;
+      if (typeof map !== 'string' || !Object.hasOwn(MAPS, map)) return null;
       if (level !== 'easy' && level !== 'normal' && level !== 'hard') return null;
       if (!Array.isArray(seats) || seats.length > PLAYERS || !int(you, 0, seats.length - 1))
         return null;
       const all = seats.map((s: Any | null) => ({ name: clean(s?.name), here: s?.here === true }));
-      return { t: 'room', match, seed, level, live, you, seats: all };
+      return { t: 'room', match, seed, map: map as MapKey, level, live, you, seats: all };
     }
     case 'f': {
       if (!int(m.to, 0, TICKS) || !Array.isArray(m.l)) return null;

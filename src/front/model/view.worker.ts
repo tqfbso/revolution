@@ -20,14 +20,6 @@ const [SWAY, LEAN] = [0.075, 0.05];
 const TURN = 34;
 /** seconds it takes to fly in */
 const DIVE = 1.1;
-/** where the flags of whoever won stand */
-const FLAGS = [
-  [111, 9, -115],
-  [-53, 29, -166],
-  [122, 14, -46],
-  [38, 3.5, -128],
-  [-44, 4, -52],
-];
 /** the corners of a cloth of eight strips */
 const CLOTH = Array.from({ length: 8 }, (_, i) =>
   [0, 1, 2, 2, 1, 3].map((k) => 4 + i * 2 + k),
@@ -216,7 +208,7 @@ async function begin(m: Extract<Say, { k: 'begin' }>) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tri, gl.STATIC_DRAW);
   const poles = gl.createVertexArray();
-  const corners = FLAGS.flatMap((f) => [0, 1, 2, 2, 1, 3, ...CLOTH].flatMap((k) => [...f, k]));
+  const corners = m.spots.flatMap((f) => [0, 1, 2, 2, 1, 3, ...CLOTH].flatMap((k) => [...f, k]));
   if (flag) {
     gl.bindVertexArray(poles);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());

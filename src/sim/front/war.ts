@@ -359,6 +359,10 @@ export const NEAR = 130000;
 export const GROUND = 75000;
 /** seconds somebody has to stand alone in a place of the other side's to take it */
 export const TAKE = 15;
+/** Woods: so much of them between two hides one from the other, a line this high over the ground
+ * goes over the tops, people among them are seen from no further than this (standing, running), and
+ * vehicles make so much of their speed, in %. */
+const WOOD = { deep: 38000, tops: 13000, still: 60000, runs: 110000, cars: 170000, pace: 50 };
 /** how much farther out than other things a floating bridge may start */
 const BRIDGE = 110000;
 /** buckets of units: small ones for who stands next to whom, large ones for who is in sight */
@@ -927,11 +931,14 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     const dy = b[1] - a[1];
     const l = dist(dx, dz);
     const n = idiv(l, 1900) + 1;
+    let trees = 0;
     for (let i = 1; i < n; i++) {
       const k = cellOf(a[0] + idiv(dx * i, n), a[2] + idiv(dz * i, n));
       const id = g.house[k];
       if (id >= 0 && id !== ha && id !== hb) return 0;
-      if (g.height[k] * 10 > a[1] + idiv(dy * i, n) + 300) return 0;
+      const y = a[1] + idiv(dy * i, n) - g.height[k] * 10;
+      if (y < -300) return 0;
+      if (g.wood?.[k] && y < WOOD.tops && (trees += 1900) > WOOD.deep) return 0;
     }
     let clear = 100;
     for (const q of screens) {
@@ -945,11 +952,46 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     return clear;
   };
 
+  const wooded = (t: Target) => !!g.wood?.[cellOf(t.x, t.z)];
+  /** Whether a lookout that the other side holds sees something: over the roofs, not into woods or
+   * houses, and not behind a hill. */
+  const watched = (t: Target): boolean => {
+    for (let i = 0; i < PLACES.length; i++) {
+      const p = PLACES[i];
+      if (!p.sees || holds[i].side !== other(t.side)) continue;
+      const [dx, dz] = [t.x - p.x, t.z - p.z];
+      const l = dist(dx, dz);
+      if (l > p.sees) continue;
+      const y = up(p.x, p.z) + p.tower!;
+      const dy = up(t.x, t.z) + 1200 - y;
+      const n = idiv(l, 3000) + 1;
+      let clear = true;
+      // What stands round the foot of the tower is not in its way.
+      for (let k = idiv(60000, 3000); k < n && clear; k++) {
+        const c = cellOf(p.x + idiv(dx * k, n), p.z + idiv(dz * k, n));
+        const h = g.house[c];
+        const top =
+          h >= 0 && h < OWN
+            ? hw(h, H.base) + hw(h, H.h)
+            : g.height[c] * 10 + (g.wood?.[c] ? 9000 : 0);
+        if (top > y + idiv(dy * k, n)) clear = false;
+      }
+      if (clear) return true;
+    }
+    return false;
+  };
   /** Whether anyone of the other side sees something, from no further than r. */
   const spotted = (t: Target, r: number): boolean => {
     const side = other(t.side);
+    const hid = wooded(t) && (isBuilding(t) || t.foot);
+    if (!hid && t.house < 0 && watched(t)) return true;
     for (const e of eyes)
-      if (e.side === side && Math.abs(e.x - t.x) < EYES.wide && Math.abs(e.z - t.z) < EYES.wide)
+      if (
+        e.side === side &&
+        !hid &&
+        Math.abs(e.x - t.x) < EYES.wide &&
+        Math.abs(e.z - t.z) < EYES.wide
+      )
         if (dist(e.x - t.x, e.z - t.z) < EYES.wide && (isBuilding(t) || t.house < 0)) return true;
     // The nearest few that could: if none of them does, call it hidden for now.
     let n = 0;
@@ -981,7 +1023,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const lookOut = () => {
     for (const u of live) {
       if ((u.id + tick) % 10 || tick - u.seen < s(3)) continue;
-      const r = !u.foot
+      const trees = u.house < 0 && wooded(u);
+      let r = !u.foot
         ? Math.abs(u.speed) > 600
           ? 380000
           : 260000
@@ -992,6 +1035,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
             : u.cover > 50 || u.low
               ? 90000
               : 150000;
+      if (trees) r = Math.min(r, !u.foot ? WOOD.cars : u.speed > 600 ? WOOD.runs : WOOD.still);
       if (spotted(u, r)) u.seen = tick;
     }
     for (const b of buildings)
@@ -2700,6 +2744,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         }
       }
     }
+    if (g.wood?.[cellOf(c.x, c.z)]) want = idiv(want * WOOD.pace, 100);
     const lift = want - c.speed;
     c.speed += lift > 90 ? 90 : lift < -260 ? -260 : lift;
     if (Math.abs(c.speed) > 20) {

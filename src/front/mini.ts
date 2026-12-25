@@ -1,15 +1,14 @@
 // The small round map in the corner: a pale plan of the town, who holds what, and where the eye is.
 import { laid } from '../sim/front/kinds';
 import type * as THREE from 'three/webgpu';
-import type { Town } from '../command/town';
+import { LAND as LAND_, type Town } from '../command/town';
 import { M, type Play } from './play';
 import { EYES } from '../sim/front/war';
 
-/** metres from the middle to the edge */
-const HALF = 640;
 const PX = 520;
 const LAND = '#dfe1da';
 const PARK: Record<number, string> = { 1: '#d3d9cb', 2: '#cbd2c3' };
+const WOODS: number[] = [LAND_.wood, LAND_.grove];
 
 export interface Alert {
   x: number;
@@ -21,6 +20,10 @@ export interface Alert {
 export function miniMap(
   town: Town,
   places: Play['places'],
+  /** metres from the middle to the edge */
+  HALF: number,
+  /** the woods hide people here, so they are plain to see */
+  woods: boolean,
   onLook: (x: number, z: number) => void,
   onOrder: (x: number, z: number) => void,
   /** the pointer is on a place, or on none of them: -1 */
@@ -49,7 +52,7 @@ export function miniMap(
     g.fillStyle = LAND;
     g.fillRect(0, 0, PX, PX);
     for (const r of town.file.land) {
-      const c = PARK[r[0]];
+      const c = woods && WOODS.includes(r[0]) ? '#b3c0ae' : PARK[r[0]];
       if (!c) continue;
       trace(town.line(r, 3), true);
       g.fillStyle = c;

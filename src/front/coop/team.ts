@@ -4,6 +4,7 @@
 // first and come back like everybody else's. The host keeps every order of the battle, so somebody
 // who comes late, or lost the line, is sent what they miss and plays it through.
 import type { Level } from '../../sim/front/commander';
+import type { MapKey } from '../../sim/front/places';
 import type { Order } from '../play';
 import type { Link } from './link';
 import { type Entry, type Look, type Msg, pack, PLAYERS, type Seat } from './wire';
@@ -67,7 +68,13 @@ interface Guest {
 }
 
 export type Host = ReturnType<typeof hosting>;
-export function hosting(o: { build: string; match: string; seed: number; name: string }) {
+export function hosting(o: {
+  build: string;
+  match: string;
+  seed: number;
+  map: MapKey;
+  name: string;
+}) {
   const guests: Guest[] = [];
   const log: Entry[] = [];
   const looks: (Look | null)[] = [];
@@ -92,6 +99,7 @@ export function hosting(o: { build: string; match: string; seed: number; name: s
         t: 'room',
         match: o.match,
         seed: o.seed,
+        map: o.map,
         level,
         live,
         you: i + 1,
@@ -235,6 +243,7 @@ export function hosting(o: { build: string; match: string; seed: number; name: s
 export interface Joined {
   match: string;
   seed: number;
+  map: MapKey;
   level: Level;
   live: boolean;
 }
@@ -292,8 +301,8 @@ export function guesting(o: {
       line = 'open';
       // The host has begun another battle.
       if (begun && room && m.match !== room.match) return self.onOther();
-      const { match, seed, level, live } = m;
-      room = { match, seed, level, live };
+      const { match, seed, map, level, live } = m;
+      room = { match, seed, map, level, live };
       ({ seats, you } = m);
       self.onChange();
     } else if (m.t === 'f') {
