@@ -3,7 +3,7 @@
 // times there jump by several ms from run to run. Not for Safari: on those machines it shows an
 // empty window even for a page of plain words.
 //   node tools/front/mac.mjs OUT "name=front/?bench&host=300" ...
-/* global process, console, fetch, setTimeout, document, navigator, innerWidth, innerHeight, devicePixelRatio, Buffer */
+/* global process, console, setTimeout, document, navigator, innerWidth, innerHeight, devicePixelRatio */
 import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
