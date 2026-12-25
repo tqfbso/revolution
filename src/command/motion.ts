@@ -4,6 +4,33 @@
 // never speaks back to them.
 import type { Clip, Figure, Pose } from './men';
 
+/** Somebody not drawn before. `luck`: 0 to 999. */
+export const figure = (side: number, yaw: number, luck: number): Figure => ({
+  side,
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw,
+  vx: 0,
+  vz: 0,
+  leanX: 0,
+  leanZ: 0,
+  lying: 0,
+  slopeX: 0,
+  slopeZ: 0,
+  restX: 1e9,
+  restZ: 1e9,
+  fresh: true,
+  pose: 'idle',
+  at: luck * 0.004,
+  from: 0,
+  since: 9,
+  fade: 0.2,
+  kit: 0,
+  seed: luck / 1000,
+  hidden: false,
+});
+
 /** What the rules say of a man this frame, in metres and seconds. */
 export interface Told {
   x: number;
@@ -61,6 +88,9 @@ const VIA: Partial<Record<string, Pose>> = {
 };
 /** how sharply he answers a change of pace */
 const GRIP = 11;
+/** how far he throws his weight into it: metres his head goes, for each metre of height and m/s2 */
+const THROW = 0.022;
+const MOST = 0.2;
 
 function want(f: Figure, t: Told, v: number, off: number): Pose {
   if (t.down) return t.onBack ? 'back' : 'fall';
@@ -94,6 +124,7 @@ export function moveMan(
   clips: Record<Pose, Clip>,
   frame: (f: Figure) => number,
 ): void {
+  const [wx, wz] = [f.vx, f.vz];
   const gone = Math.abs(t.x - f.x) + Math.abs(t.z - f.z) > 4;
   if (f.fresh || gone) {
     f.x = t.x;
@@ -114,6 +145,14 @@ export function moveMan(
     f.z = t.z + (dz + kz) * e;
   }
   const v = Math.hypot(f.vx, f.vz);
+  // He leans the way he is being driven: ahead to set off, back to stop, into a bend.
+  const upright = HIGH[f.pose] === 2 && !gone && dt > 0;
+  const ax = upright ? ((f.vx - wx) / dt) * THROW : 0;
+  const az = upright ? ((f.vz - wz) / dt) * THROW : 0;
+  const less = Math.min(1, MOST / (Math.hypot(ax, az) || 1));
+  const quick = Math.min(1, dt * 9);
+  f.leanX += (ax * less - f.leanX) * quick;
+  f.leanZ += (az * less - f.leanZ) * quick;
 
   const to = t.yaw - f.yaw;
   const off = Math.atan2(Math.sin(to), Math.cos(to));
@@ -126,6 +165,9 @@ export function moveMan(
   const busy = f.pose in WAY && f.at < (pass.n - 1) / pass.fps;
   if (HIGH[now] >= 0 && !f.fresh) {
     if (busy) now = f.pose;
+    // One change of pace at a time: a second in the middle of the first would make him jump.
+    else if (clips[f.pose].speed && HIGH[f.pose] === 2 && HIGH[now] === 2 && f.since < f.fade)
+      now = f.pose;
     else if (!(f.pose in WAY)) now = VIA[`${high}${HIGH[now]}`] ?? now;
   }
   if (now !== f.pose) {
@@ -153,6 +195,20 @@ export function moveMan(
 }
 const WAY: Partial<Record<Pose, true>> = { drop: true, getup: true, kdrop: true, kget: true };
 
+/** Sets him on the ground, and whoever lies down along the slope of it. */
+export function settleMan(f: Figure, dt: number, height: (x: number, z: number) => number): void {
+  f.y = height(f.x, f.z);
+  const flat = HIGH[f.pose] <= 0 ? 1 : 0;
+  f.lying += (flat - f.lying) * Math.min(1, dt * 5);
+  // Not asked again for one who lies still: the fallen are many.
+  if (!flat || Math.abs(f.x - f.restX) + Math.abs(f.z - f.restZ) < 0.15) return;
+  f.restX = f.x;
+  f.restZ = f.z;
+  const most = (v: number) => Math.max(-0.6, Math.min(0.6, v / 1.4));
+  f.slopeX = most(height(f.x + 0.7, f.z) - height(f.x - 0.7, f.z));
+  f.slopeZ = most(height(f.x, f.z + 0.7) - height(f.x, f.z - 0.7));
+}
+
 /** The lean of a hull on its springs, in radians, and how fast it is going over. */
 export interface Lean {
   pace: number;
@@ -165,16 +221,18 @@ export interface Lean {
   db: number;
 }
 
-/** Brakes throw the nose down, the throttle lifts it, and it rocks before it settles. */
-export function moveHull(o: Lean, speed: number, dt: number, soft: number): void {
+/** Brakes throw the nose down, the throttle lifts it, a bend leans it outward, and it rocks before
+ * it settles. `turning`: radians a second, to its left. */
+export function moveHull(o: Lean, speed: number, dt: number, soft: number, turning = 0): void {
   const push = Math.max(-5, Math.min(3, (speed - o.pace) / Math.max(dt, 0.001)));
   o.pace = speed;
-  const aim = -push * 0.011 * soft;
+  const aim = -push * 0.014 * soft;
+  const over = Math.max(-0.07, Math.min(0.07, speed * turning * 0.011 * soft));
   // Small steps: a spring this stiff would leap about on a long frame.
   for (let left = Math.min(dt, 0.2); left > 0; left -= 0.02) {
     const h = Math.min(left, 0.02);
     o.dp += ((aim - o.pitch) * 52 - o.dp * 4.6) * h;
-    o.dr += (-o.roll * 60 - o.dr * 5) * h;
+    o.dr += ((over - o.roll) * 60 - o.dr * 5) * h;
     o.pitch += o.dp * h;
     o.roll += o.dr * h;
     o.db -= (o.back * 90 + o.db * 19) * h;

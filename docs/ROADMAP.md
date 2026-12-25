@@ -16,7 +16,8 @@ matches what fell. They still looked the same to him, so the same day each house
 a ground floor and a yard unlike its neighbour's, and the ground between them allotments, greens and
 market squares. And a second map, Strazna: a village round a castle hill in winter, chosen on the
 start sheet, alone or with friends. And saving: a match, alone or with friends, saves itself and goes on
-another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015).
+another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015). And
+soldiers and vehicles that move with more weight.
 
 ## Next
 
@@ -34,8 +35,7 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
   heavy rain; better models for the small base posts (forward post, mortar pit, drone post, jammer,
   gun pit, bunker).
 - **Units:** supply and rescue robot, heavy bomber drone, cable-guided drones that no jammer stops (all
-  three offered to Fabio and not picked); air strikes on call and perhaps helicopters, with a new model;
-  smoother movement of soldiers and tanks.
+  three offered to Fabio and not picked); air strikes on call and perhaps helicopters, with a new model.
 - **Fuel:** too hard to come by for whoever builds many vehicles (Fabio, 25 December, after playing:
   leave it as it is for now, think about it). Either it is what keeps vehicles rare, or there should be
   a way to earn more of it.

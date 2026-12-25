@@ -241,6 +241,11 @@ What keeps hundreds of units fast; look here before adding to what each one does
   48 m, nearest first. Asking every unit about every other is what breaks first.
 - **Traffic.** Whoever is further along the way has right of way, parked vehicles make room, and no
   two get the same spot at the end. `tests/front.test.ts` sends 210 over the river in one order.
+- **Weight.** The rules start, stop and turn everybody dead from one tick to the next. The picture
+  follows a fifth of a second behind on a spring: men in `src/command/motion.ts` (they lean into
+  every change of pace), vehicles in `src/command/hull.ts` (dip, lean out of bends, rock over rough
+  ground, steer their front wheels). Hulls that got into one another are eased apart by `apart` in
+  `war.ts`. `tools/front/film.mjs` films it a tick at a time, for a machine with no graphics card.
 - **Drawing.** Each soldier and vehicle has three models; the plainest (`X_tiny.glb`, from
   `tools/command/tiny.mjs`) serves beyond 170 and 320 m and throws the shadow of the middle one.
   With `&host=400` the page has that many more a side from the start. 400 a side in view add about a

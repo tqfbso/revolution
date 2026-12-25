@@ -15,7 +15,8 @@ import { looks, stuffOf } from '../command/looks';
 import { light } from '../command/light';
 import { menView, type Figure } from '../command/men';
 import { BASE } from '../command/models';
-import { kickBarrel, kickHull, type Lean, moveHull, moveMan, type Told } from '../command/motion';
+import { type Body, body, ride } from '../command/hull';
+import { figure, kickBarrel, kickHull, moveMan, settleMan, type Told } from '../command/motion';
 import { loadField } from '../command/play';
 import { sound } from '../command/sound';
 import { plots } from '../command/plots';
@@ -409,7 +410,6 @@ async function start() {
   ui.onSound = () => snd.mute();
 
   // ---------------------------------------------------------------- what the war does to the world
-  type Body = Machine & Lean & { level: THREE.Quaternion; shot: number };
   const figures = new Map<Unit, Figure>();
   const bodies = new Map<Unit, Body>();
   const feet = new Map<Building, number>();
@@ -732,7 +732,7 @@ async function start() {
     easy: false,
     wave: false,
   };
-  const spot = { x: 0, z: 0, yaw: 0, turned: 0 };
+  const spot = { x: 0, z: 0, yaw: 0, turned: 0, speed: 0 };
   const tell = (u: Unit, a: number): Told => {
     p.at(u, a, spot);
     told.x = spot.x;
@@ -770,36 +770,11 @@ async function start() {
   const things: Machine[] = [];
   const puts: Put[] = [];
   const engines: { x: number; z: number; speed: number; dead: number; kind: string }[] = [];
-  const up = new THREE.Vector3();
-  const flat = new THREE.Quaternion();
-  const turn = new THREE.Quaternion();
-  const tilt = new THREE.Euler();
   const Y = new THREE.Vector3(0, 1, 0);
 
   const drawMan = (u: Unit, a: number, dt: number) => {
     let f = figures.get(u);
-    if (!f)
-      figures.set(
-        u,
-        (f = {
-          side: u.side,
-          x: 0,
-          y: 0,
-          z: 0,
-          yaw: u.yaw * TURN,
-          pose: 'idle',
-          at: u.luck * 0.004,
-          from: 0,
-          since: 9,
-          kit: 0,
-          seed: u.luck / 1000,
-          hidden: false,
-          vx: 0,
-          vz: 0,
-          fresh: true,
-          fade: 0.2,
-        }),
-      );
+    if (!f) figures.set(u, (f = figure(u.side, u.yaw * TURN, u.luck)));
     // Each round of a burst is felt.
     if (u.fired !== f.fired && f.pose.startsWith('fire')) f.at = 0;
     f.fired = u.fired;
@@ -807,7 +782,7 @@ async function start() {
     moveMan(f, tell(u, a), dt, people.clips, people.frame);
     // He fell before this picture began: he lies there already.
     if (fell) f.at = 99;
-    f.y = p.height(f.x, f.z);
+    settleMan(f, dt, p.height);
     f.kit = kit(u);
     f.hidden = u.house >= 0 || !p.seen(u);
     men.push(f);
@@ -817,67 +792,26 @@ async function start() {
     if (!o) {
       const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry';
       const make = kind === 'lorry' || !u.side ? kind : (`${kind}_e` as const);
-      bodies.set(
-        u,
-        (o = {
-          make,
-          x: 0,
-          y: 0,
-          z: 0,
-          q: new THREE.Quaternion(),
-          turret: 0,
-          lift: 0,
-          kick: 0,
-          runL: u.id * 3,
-          runR: u.id * 2,
-          burnt: u.dead && p.since(u.dead) > 4 ? 1 : 0,
-          level: new THREE.Quaternion(),
-          pace: u.speed / M,
-          pitch: 0,
-          roll: 0,
-          dp: 0,
-          dr: 0,
-          back: 0,
-          db: 0,
-          shot: u.fired,
-        }),
-      );
+      const burnt = u.dead && p.since(u.dead) > 4 ? 1 : 0;
+      bodies.set(u, (o = body(make, u.id, u.fired, burnt)));
     }
     const tank = u.kind === 'tank';
     const lobs = u.kind === 'howitzer';
     p.at(u, a, spot);
-    o.x = spot.x;
-    o.z = spot.z;
-    const { yaw } = spot;
-    const speed = u.speed / M;
-    const s = Math.sin(yaw);
-    const k = Math.cos(yaw);
-    // Fences and hedges give way.
-    if (speed > 0.4 && p.seen(u)) plot.crush(o.x, o.z, 2.3);
-    const hf = p.height(o.x + s * 2.4, o.z + k * 2.4);
-    const hb = p.height(o.x - s * 2.4, o.z - k * 2.4);
-    const hl = p.height(o.x + k * 1.3, o.z - s * 1.3);
-    const hr = p.height(o.x - k * 1.3, o.z + s * 1.3);
-    const pitch = (hf - hb) / 4.8;
-    const roll = (hl - hr) / 2.6;
-    up.set(-pitch * s - roll * k, 1, -pitch * k + roll * s).normalize();
-    flat.setFromUnitVectors(Y, up).multiply(turn.setFromAxisAngle(Y, yaw));
-    if (o.y === 0) o.level.copy(flat);
-    else o.level.slerp(flat, Math.min(1, dt * 7));
+    spot.speed = u.speed / M;
     if (u.fired !== o.shot) {
       o.shot = u.fired;
       kickHull(o, o.turret, tank ? 0.34 : lobs ? 0.42 : 0.05);
     }
-    moveHull(o, speed, dt, tank || lobs ? 0.8 : 1);
-    o.x -= Math.sin(yaw + o.turret) * o.back;
-    o.z -= Math.cos(yaw + o.turret) * o.back;
-    o.q.copy(o.level).multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
-    const y = Math.max((hf + hb) / 2, (hl + hr) / 2 - 0.1);
-    o.y = o.y === 0 ? y : o.y + (y - o.y) * Math.min(1, dt * 9);
-    const spin = (spot.turned / TICK) * dt * 1.4;
-    o.runL += speed * dt - spin;
-    o.runR += speed * dt + spin;
-    const off = u.turret * TURN - o.turret;
+    const paved = roads.road[cell(spot.x, spot.z)] === 1;
+    ride(o, spot, dt, p.height, paved, tank || lobs ? 0.8 : 1);
+    const speed = o.pace;
+    const s = Math.sin(o.yaw);
+    const k = Math.cos(o.yaw);
+    // Fences and hedges give way.
+    if (speed > 0.4 && p.seen(u)) plot.crush(o.x, o.z, 2.3);
+    // The hull comes round a little late; the gun stays on what it is laid on.
+    const off = u.turret * TURN + spot.yaw - o.yaw - o.turret;
     o.turret += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 12);
     const sky = u.sky && !u.sky.done ? u.sky : null;
     const at = u.dead ? null : (sky ?? u.target);
@@ -916,11 +850,31 @@ async function start() {
     else if (
       see &&
       speed > 1.2 &&
-      Math.random() < dt * 5 &&
-      Math.hypot(o.x - view.look.x, o.z - view.look.z) < 400
-    )
-      fx.wake(o.x - s * 3, o.z - k * 3, speed, roads.road[cell(o.x, o.z)] === 1);
+      Math.random() < dt * 8 &&
+      Math.hypot(o.x - view.look.x, o.z - view.look.z) < 300
+    ) {
+      // From under one track or the other.
+      const under = Math.random() < 0.5 ? 1.3 : -1.3;
+      fx.wake(o.x - s * 2.8 + k * under, o.z - k * 2.8 - s * under, speed, paved);
+    }
     if (!see) return;
+    // A heavy diesel coughs when it has to get all that weight moving.
+    if (!u.dead && o.push > 1 && speed < 3.5 && speed > 0.1 && Math.random() < dt * 5)
+      fx.wisp({
+        x: o.x - s * 3.1 + k * 1.1,
+        y: o.y + 1.5,
+        z: o.z - k * 3.1 - s * 1.1,
+        vx: -s * 1.2,
+        vy: 0.9,
+        vz: -k * 1.2,
+        size: 0.25,
+        grow: 0.7,
+        life: 0.9 + Math.random() * 0.8,
+        alpha: 0.13,
+        r: 0.05,
+        g: 0.048,
+        b: 0.045,
+      });
     things.push(o);
     engines.push({ x: o.x, z: o.z, speed, dead: u.dead, kind: u.kind });
   };

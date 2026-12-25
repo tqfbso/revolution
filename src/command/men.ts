@@ -66,6 +66,15 @@ export interface Figure {
   /** metres a second, as drawn */
   vx: number;
   vz: number;
+  /** how far he leans, to the world's x and z, for each metre of height */
+  leanX: number;
+  leanZ: number;
+  /** 1 when he lies down, and the rise of the ground under him to x and z, measured at `rest` */
+  lying: number;
+  slopeX: number;
+  slopeZ: number;
+  restX: number;
+  restZ: number;
   /** not drawn yet */
   fresh: boolean;
   pose: Pose;
@@ -128,7 +137,7 @@ export async function menView(): Promise<MenView> {
   poses.needsUpdate = true;
 
   const look = (side: number, near: boolean) => (s: THREE.Node<'vec4'>[]) => {
-    const [a, b, c] = s;
+    const [a, b, c, e] = s;
     const m = new THREE.MeshStandardNodeMaterial();
     const extra = attribute<'vec4'>('extra', 'vec4');
     const place = Fn(() => {
@@ -155,7 +164,10 @@ export async function menView(): Promise<MenView> {
       };
       const n = turn(vec4(normalLocal, 0)).toVar();
       normalLocal.assign(n);
-      return turn(vec4(positionLocal, 1)).mul(on).add(a.xyz);
+      const o = turn(vec4(positionLocal, 1)).toVar();
+      // The higher up, the further over; and on a slope he lies along it.
+      const over = vec3(o.y.mul(e.x), o.x.mul(e.z).add(o.z.mul(e.w)), o.y.mul(e.y));
+      return o.add(over).mul(on).add(a.xyz);
     });
     m.positionNode = place();
     const seed = varying(c.y);
@@ -185,7 +197,7 @@ export async function menView(): Promise<MenView> {
     return pack(geo, ['_part', '_bones']);
   });
   shapes.forEach((geo, i) => {
-    const c = new Crowd(geo, look(i % 2, i < 2), MOST[i >> 1], 3);
+    const c = new Crowd(geo, look(i % 2, i < 2), MOST[i >> 1], 4);
     const rm = geo.getAttribute('_rm');
     c.mesh.geometry.setAttribute('_rm', rm);
     c.mesh.castShadow = c.mesh.receiveShadow = true;
@@ -248,6 +260,10 @@ export async function menView(): Promise<MenView> {
         d[k + 9] = f.seed;
         d[k + 10] = f.kit;
         d[k + 11] = 0;
+        d[k + 12] = f.leanX;
+        d[k + 13] = f.leanZ;
+        d[k + 14] = f.slopeX * f.lying;
+        d[k + 15] = f.slopeZ * f.lying;
       }
       for (const c of crowds) c.end();
     },
