@@ -56,6 +56,8 @@ export interface More {
   voices: string;
   lines: string[];
   building: string;
+  /** no river runs here: wind, instead of the recorded morning with its water */
+  dry?: boolean;
 }
 
 export function sound(more?: More): Sound {
@@ -199,9 +201,34 @@ export function sound(more?: More): Sound {
     const bed = ctx.createGain();
     bed.gain.value = 0.3;
     bed.connect(mix.master);
-    void load('command/morning')
-      .then((b) => loop(b, bed))
-      .catch(() => {});
+    if (more?.dry) {
+      // Winter wind over open ground, in slow gusts that never fall into step.
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 340;
+      const gust = ctx.createGain();
+      gust.gain.value = 1;
+      for (const [f, much, tone] of [
+        [0.07, 0.4, 90],
+        [0.113, 0.3, 60],
+      ]) {
+        const o = ctx.createOscillator();
+        o.frequency.value = f;
+        const [a, b] = [ctx.createGain(), ctx.createGain()];
+        [a.gain.value, b.gain.value] = [much, tone];
+        o.connect(a).connect(gust.gain);
+        o.connect(b).connect(low.frequency);
+        o.start();
+      }
+      low.connect(gust).connect(bed);
+      loop(
+        make(9, () => Math.random() * 2 - 1),
+        low,
+      );
+    } else
+      void load('command/morning')
+        .then((b) => loop(b, bed))
+        .catch(() => {});
     burn = ctx.createGain();
     burn.gain.value = 0;
     burn.connect(mix.master);

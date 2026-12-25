@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { SCENES } from '../src/front/maps';
+import { report } from '../src/front/words';
 import { cellOf, openField } from '../src/sim/company/field';
 import { type MapKey, MAPS } from '../src/sim/front/places';
 import { type Unit, war } from '../src/sim/front/war';
@@ -109,5 +110,28 @@ describe('the maps', () => {
       run(1);
       expect(two.seen > 0, `${d} m`).toBe(seen);
     }
+  });
+
+  it('says nothing on the radio about a river where there is none', () => {
+    const wet = /river|bridge|bank|crossing|crossroads|square|station/i;
+    for (const p of MAPS.strazna.places)
+      for (const what of ['took', 'gone', 'losing'])
+        for (let i = 0; i < 3; i++) expect(report(`${what}:${p.key}`)!.text).not.toMatch(wet);
+    // Four men of the enemy near the command post: a warning, but not that they are over a river.
+    const w = war(load('strazna'), 3, { map: MAPS.strazna });
+    const men = w.live.filter((u) => u.side === 1 && u.kind === 'rifle').slice(0, 5);
+    const post = w.buildings.find((b) => b.side === 0 && b.kind === 'command')!;
+    const said: string[] = [];
+    for (let i = 0; i < 400; i++) {
+      men.forEach((u, k) => {
+        [u.x, u.z] = [post.x + (45 + k * 2) * M, post.z];
+      });
+      w.step();
+      for (const e of w.events) if (e.t === 'say' && e.side === 0) said.push(e.key);
+      w.events.length = 0;
+    }
+    expect(said).toContain('close');
+    expect(said).not.toContain('crossing');
+    expect(report('close')!.text).not.toMatch(wet);
   });
 });
