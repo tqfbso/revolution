@@ -60,6 +60,8 @@ export interface Machine {
   turret: number;
   lift: number;
   kick: number;
+  /** how far the front wheels are turned to its left, on one that has no tracks */
+  steer: number;
   /** metres each track has run */
   runL: number;
   runR: number;
@@ -124,11 +126,24 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
       const X = geo.getAttribute('extra');
       let low = 1e9;
       let sense = 1;
-      for (let i = 0; i < P.count; i++)
-        if (Math.round(X.getX(i)) === 3 && P.getY(i) < low) {
-          low = P.getY(i);
-          sense = Math.cos(X.getZ(i)) > 0 ? 1 : -1;
+      let tracks = false;
+      /** how far out each axle's wheels are */
+      const out = sh.axles.map(() => 0);
+      const count = sh.axles.map(() => 0);
+      for (let i = 0; i < P.count; i++) {
+        const part = Math.round(X.getX(i));
+        const n = sh.axles.findIndex((x) => x[0] + 10 === part);
+        if (n >= 0) {
+          out[n] += Math.abs(P.getX(i));
+          count[n]++;
         }
+        if (part !== 3) continue;
+        tracks = true;
+        if (P.getY(i) >= low) continue;
+        low = P.getY(i);
+        sense = Math.cos(X.getZ(i)) > 0 ? 1 : -1;
+      }
+      const front = Math.max(...sh.axles.map((x) => x[2]));
       m.positionNode = Fn(() => {
         const part = extra.x.add(0.5).floor().toVar();
         const p = positionLocal.toVar() as V3;
@@ -145,14 +160,22 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
             .mul(sh.pitch * sense);
           p.addAssign(vec3(0, extra.z.sin().mul(o), extra.z.cos().mul(o).negate()));
         });
-        for (const [k, ay, az, r] of sh.axles)
+        sh.axles.forEach(([k, ay, az, r], i) => {
           If(part.equal(10 + k), () => {
             const ang = run.div(r);
             const c = ang.cos().toVar();
             const w = ang.sin().toVar();
             p.assign(spin(p.sub(vec3(0, ay, az)), c, w).add(vec3(0, ay, az)));
             n.assign(spin(n, c, w));
+            // Those ahead of the middle steer, the foremost most.
+            if (tracks || az <= 0 || !count[i]) return;
+            const by = e.z.mul(az / front);
+            const hub = vec3(p.x.sign().mul(out[i] / count[i]), 0, az);
+            const [cs, sn] = [by.cos().toVar(), by.sin().toVar()];
+            p.assign(swing(p.sub(hub), cs, sn).add(hub));
+            n.assign(swing(n, cs, sn));
           });
+        });
         If(part.equal(2), () => {
           const c = t.y.cos().toVar();
           const w = t.y.sin().negate().toVar();
@@ -180,7 +203,7 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
       let paint: V3 = vec3(1);
       PAINTS.forEach((p, i) => {
         const k = new THREE.Color(p).multiplyScalar(1 / 0.56);
-        paint = e.z.greaterThan(i / PAINTS.length - 0.001).select(vec3(k.r, k.g, k.b), paint) as V3;
+        paint = e.w.greaterThan(i / PAINTS.length - 0.001).select(vec3(k.r, k.g, k.b), paint) as V3;
       });
       const car = varying(extra.y.add(0.005).floor().equal(SPRAYED).select(paint, vec3(1)));
       m.colorNode = Fn(() => {
@@ -264,8 +287,8 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
             o.runR,
             o.kick,
             (i * 0.618) % 1,
+            o.steer,
             o.paint ?? 0,
-            0,
           ],
           k,
         );

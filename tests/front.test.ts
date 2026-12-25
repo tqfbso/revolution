@@ -571,6 +571,23 @@ describe('the Velna', () => {
     expect(w.run({ k: 'train', side: 0, building: b.id, kind: 'engineer' })).toBe(false);
   });
 
+  it('eases vehicles out of one another, also when they stand on the same spot', () => {
+    const w = game(field, { seed: 3, computer: [null, null], host: 60 }).war;
+    const list = w.live.filter((u) => u.side === 0 && u.kind === 'ifv').slice(0, 3);
+    for (const u of w.live) if (!list.includes(u)) [u.dead, u.gone] = [1, true];
+    list.forEach((u, i) => {
+      [u.x, u.z] = [u.slotX, u.slotZ] = [(-100 + (i >> 1) * 2) * M, 238 * M];
+      u.yaw = 0;
+    });
+    for (let i = 0; i < 200; i++) w.step();
+    for (const a of list)
+      for (const b of list)
+        if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(3200);
+    // And then they stand still.
+    const at = list.map((u) => [u.x, u.z]);
+    for (let i = 0; i < 60; i++) w.step();
+    expect(list.map((u) => [u.x, u.z])).toEqual(at);
+  });
   it('blows vehicles up on mines, stops them there, and lets a mine-clearing tank open the way', () => {
     /** A belt on the way north from the base of the south, laid by the other side. */
     const drive = (what: string[], side: 0 | 1 = 1) => {
@@ -613,14 +630,17 @@ describe('the Velna', () => {
     };
     const over = (u: Unit) => u.z < 190 * M;
 
-    const tanks = drive(['tank', 'tank', 'rifle', 'rifle']);
+    const tanks = drive(['tank', 'tank']);
     tanks.run(60);
-    const [a, b, ...men] = tanks.list;
+    const [a, b] = tanks.list;
     expect(a.hp + b.hp).toBeLessThan(2 * UNITS.tank.hp - 100);
     expect(a.dead || b.dead).toBeFalsy();
     expect([a, b].some(over)).toBe(false);
-    expect(men.every((u) => over(u) && u.hp === 100)).toBe(true);
     expect(tanks.belt.some((q) => q.known)).toBe(true);
+    // By themselves: beside a tank that sets one off they would be hurt.
+    const men = drive(['rifle', 'rifle']);
+    men.run(60);
+    expect(men.list.every((u) => over(u) && u.hp === 100)).toBe(true);
 
     const helped = drive(['plough', 'tank', 'tank']);
     helped.run(90);
