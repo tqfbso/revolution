@@ -74,4 +74,5 @@ jobs:
           sleep 5
           node tools/coopcheck.mjs 60
           node tools/front/coopcheck.mjs
+          node tools/front/campaigncheck.mjs
           node tools/front/savecheck.mjs

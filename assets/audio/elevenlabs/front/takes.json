@@ -365,5 +365,21 @@
       "hq:losing:farm": "They are at the farm."
     },
     "starts": [0.239, 3.205, 5.925, 8.885, 11.445, 13.173, 15.505, 17.253, 19.365]
+  },
+  "voice-brigade-campaign": {
+    "lines": {
+      "hq:open:leave": "Hold the town, and get its people over the river.",
+      "hq:enough": "That is enough of them. Every one more helps.",
+      "hq:lasttrips": "Two minutes left. Last trips now.",
+      "hq:wongoal:people": "They are out. Fall back to the hills.",
+      "hq:lostgoal": "Time is up. We could not get them all out.",
+      "hq:open:castle": "Take the castle, and hold it. The country has to hear us.",
+      "hq:onair": "The castle is ours. We are on the air.",
+      "hq:halfway": "Half of it is out. They have heard it too.",
+      "hq:wongoal:stay": "The whole country has heard it.",
+      "hq:open:risen": "The town has risen for you. Go and bring it home.",
+      "hq:open:home": "This is our town. Take it back."
+    },
+    "starts": [0, 4.09, 8.08, 11.33, 14.47, 17.87, 22.26, 25.67, 28.63, 31.27, 35.32]
   }
 }

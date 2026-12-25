@@ -1,6 +1,7 @@
 // The first steps of somebody new, one line at a time. A step goes when it has been done, whether
 // or not it was asked for yet.
 import type { Card } from './hud';
+import type { BattleKey } from '../sim/front/missions';
 import type { Scene } from './maps';
 import type { Play } from './play';
 
@@ -81,6 +82,67 @@ const steps_ = (tips: Scene['tips']): Step[] => [
   },
 ];
 
+/** What a battle of the campaign wants, for somebody who has played the first one or none. */
+const LOOK = (tips: Scene['tips']) => steps_(tips).slice(0, 2);
+const CAMPAIGN: Partial<Record<BattleKey, (tips: Scene['tips']) => Step[]>> = {
+  leave: (tips) => [
+    ...LOOK(tips),
+    {
+      text: 'People wait at the square, the old bridge and the bridgehead. Lorries bring them to you while you hold those places.',
+      done: (p) => p.war.goal.done > 0,
+    },
+    {
+      text: 'Buy a lorry. Each one more brings people out faster.',
+      card: { t: 'train', kind: 'lorry' },
+      done: (_, did) => did.has('train:lorry'),
+    },
+    {
+      text: 'Train riflemen and send them over the bridge to the square. That is where the enemy comes first.',
+      card: { t: 'train', kind: 'rifle' },
+      done: (_, did) => did.has('train:rifle'),
+    },
+    {
+      text: 'Soldiers in houses are harder to hit. Select some and right-click a house by the square.',
+      done: (_, did) => did.has('house'),
+    },
+    {
+      text: 'Put an anti-tank gun by the bridge. The lorries need that road.',
+      card: { t: 'build', kind: 'gunpit' },
+      done: (p) => up(p, 'gunpit', true),
+    },
+    {
+      text: (p) =>
+        `Hold on until ${p.war.goal.need} people are out. If a place falls, take it back.`,
+      done: (p) => p.war.goal.done >= p.war.goal.need,
+    },
+    {
+      text: 'Enough are out. Whoever still makes it may fight beside you in the winter.',
+      done: () => false,
+    },
+  ],
+  castle: (tips) => [
+    ...LOOK(tips),
+    {
+      text: `First capture ${tips.near}, for supplies. The castle is well guarded, so gather an army.`,
+      done: (p) => ours(p) > 0,
+    },
+    {
+      text: 'A bunker guards the castle. Rocket teams, mortars and tanks break it; rifles do not.',
+      card: { t: 'train', kind: 'rocket' },
+      done: (p, did) => did.has('train:rocket') || up(p, 'mortars', true) || up(p, 'armour', true),
+    },
+    {
+      text: 'Go up to the castle through the woods. Soldiers among trees stay hidden from the tower.',
+      done: (p) => p.war.goal.done > 0,
+    },
+    {
+      text: 'You are on the air. Put a bunker beside the castle and hold on: they will want it back.',
+      card: { t: 'build', kind: 'bunker' },
+      done: () => false,
+    },
+  ],
+};
+
 const danger = (p: Play) =>
   p.war.live.some((u) => u.side !== p.me && u.kind === 'tank' && !u.dead && p.seen(u)) &&
   !up(p, 'gunpit') &&
@@ -92,8 +154,12 @@ const hunted = (p: Play) =>
   !up(p, 'jammer', true) &&
   !p.war.live.some((u) => u.side === p.me && !u.dead && (u.kind === 'ifv' || u.kind === 'flak'));
 
-export function steps(tips: Scene['tips'], show: (text: string, card?: Card) => void) {
-  const STEPS = steps_(tips);
+export function steps(
+  tips: Scene['tips'],
+  show: (text: string, card?: Card) => void,
+  battle?: BattleKey,
+) {
+  const STEPS = ((battle && CAMPAIGN[battle]) ?? steps_)(tips);
   const did = new Set<string>();
   let i = 0;
   let quiet = false;
