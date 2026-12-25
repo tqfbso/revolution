@@ -18,7 +18,8 @@ const up = (p: Play, kind: string, begun = false) =>
 const steps_ = (tips: Scene['tips']): Step[] => [
   {
     text: 'Look around: move with W A S D, zoom with the mouse wheel or two fingers.',
-    done: (_, did) => did.has('moved'),
+    // Whoever builds first has found the way without it.
+    done: (p, did) => did.has('moved') || up(p, 'barracks', true),
   },
   {
     text: 'Build a barracks. Pick its card, then click near your command post. In a highlighted house it costs half.',
