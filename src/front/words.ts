@@ -149,7 +149,7 @@ export const FIRES = {
     'Mortar strike',
     'Nine shells on one spot, about six seconds after you call. They hit your own soldiers too.',
   ],
-  smoke: ['Smoke screen', 'Nobody can see or shoot through it. Use it to cover a crossing.'],
+  smoke: ['Smoke screen', 'Nobody can see or shoot through it. Use it to cover an attack.'],
   eyes: [
     'Recon drone',
     'Circles a spot for half a minute and reveals enemy buildings, vehicles and anyone outdoors.',
@@ -237,6 +237,8 @@ export function report(key: string): Said | null {
       return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
     case 'launch':
       return one(both('pilot:launch'));
+    case 'close':
+      return one(['hq:basehit:2']);
     case 'convoyhit':
       return one(['H:convoyhit', ...both('hq:convoyhit')]);
     case 'shot':

@@ -11,11 +11,11 @@ export interface Scene {
   /** the survey and the ground, in public/models/command */
   town: string;
   field: string;
-  /** the base from above, and where the way down to it starts */
+  /** the base from above, and how high over it the way down starts, turned which way */
   base: Look;
-  over: Look;
+  over: [dist: number, yaw: number];
   /** the same for whoever starts from the other base, and what the tips call the ground there */
-  far?: { base: Look; over: Look; tips: Scene['tips'] };
+  far?: { base: Look; over: Scene['over']; tips: Scene['tips'] };
   /** no river: nothing to bridge */
   dry?: boolean;
   /** from the middle to the edge of the small map, and how far the eye goes west, east, north and
@@ -40,10 +40,10 @@ export const SCENES: Record<MapKey, Scene> = {
     town: 'town.json',
     field: 'field.bin',
     base: [-186, 226, 125, 0.05],
-    over: [-150, 120, 430, -0.5],
+    over: [430, -0.5],
     far: {
       base: [92, -440, 125, 3.1],
-      over: [70, -330, 430, 2.6],
+      over: [430, 2.6],
       tips: { near: 'the station', where: 'north-west', tanks: 'by the crossroads' },
     },
   },
@@ -63,7 +63,7 @@ export const SCENES: Record<MapKey, Scene> = {
     field: 'strazna.bin',
     snow: true,
     floor: 85,
-    base: [-440, -165, 125, -1.2],
-    over: [-300, -120, 430, -1.7],
+    base: [-455, -160, 125, -1.2],
+    over: [430, -1.7],
   },
 };

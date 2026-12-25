@@ -3181,13 +3181,19 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     say(other(side), 'theirreserves', 0, 0, 0);
   };
 
-  /** Tells a side when several of the enemy are on its own bank. */
+  /** Tells a side when several of the enemy are on its own bank or, where no river runs, near its
+   * command post. */
   const watch = (side: Side) => {
     const post = buildings.find((b) => b.side === side && b.kind === 'command' && !b.dead);
     if (!post) return;
     let n = 0;
     for (const e of inView[side]) {
       if (e.dead || e.kind === 'lorry') continue;
+      if (!g.wet) {
+        if (dist(e.x - post.x, e.z - post.z) < 150000 && ++n > 3)
+          return say(side, 'close', e.x, e.z, s(240));
+        continue;
+      }
       const steps = Math.max(1, idiv(dist(e.x - post.x, e.z - post.z), 4000));
       let i = 0;
       while (i < steps) {

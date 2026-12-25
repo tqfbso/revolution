@@ -269,6 +269,7 @@ async function start() {
     voices: 'front',
     lines: Object.keys(LINES),
     building: 'front/building',
+    dry: scene_.dry,
   });
   const build = document.createElement('div');
   build.id = 'build';
@@ -1260,12 +1261,18 @@ async function start() {
   let down = 9;
   const DOWN = 2.6;
   /** where it leads: to the base, or to where he was looking when he left */
-  let land_ = scene_.base;
+  let land_ = stand().base;
+  /** his own command post in the middle, with the enemy's side ahead */
+  const home = (): typeof land_ => {
+    const b = p.war.buildings.find((o) => o.side === p.me && o.kind === 'command' && !o.dead);
+    const [x, z, dist, yaw] = stand().base;
+    return b ? [b.x / M, b.z / M, dist, yaw] : [x, z, dist, yaw];
+  };
   const run = () => {
     if (going) return;
     ui.begin();
-    // Out of the miniature and down to the ground.
-    view.to(...stand().over);
+    // Out of the miniature and down to the ground, right above the base all the way.
+    view.to(land_[0], land_[1], ...stand().over);
     view.step(10);
     down = 0;
     snd.wake();
@@ -1273,7 +1280,8 @@ async function start() {
   };
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.repeat) return;
-    down = 9;
+    // Only a wish to be elsewhere cuts the way down short.
+    if (/^(Key[WASDQE]|Arrow|Space)/.test(e.code)) down = 9;
     if (/^(Key[WASDQE]|Arrow)/.test(e.code)) guide.did('moved');
     if (e.code === 'KeyN') ui.muted(snd.mute());
     if (e.code === 'Space') {
@@ -1283,8 +1291,8 @@ async function start() {
     }
   });
   canvas.addEventListener('wheel', () => {
-    down = 9;
-    guide.did('moved');
+    // A trackpad still rolling from the first sheet does not stop the way down.
+    if (down >= 1) guide.did('moved');
   });
   // What is picked shows at once, not at the next round.
   for (const e of ['pointerup', 'keyup']) addEventListener(e, () => (tick = 1));
@@ -1528,7 +1536,7 @@ async function start() {
       down += dt / DOWN;
       const k = Math.min(1, down);
       const e = k * k * (3 - 2 * k);
-      const [a, b] = [stand().over, land_];
+      const [a, b] = [[land_[0], land_[1], ...stand().over], land_];
       const to = (i: number) => a[i] + (b[i] - a[i]) * e;
       view.to(to(0), to(1), a[2] * (b[2] / a[2]) ** e, to(3));
     }
@@ -1780,7 +1788,7 @@ async function start() {
       hand.regroup(from.groups);
       guide.from(from.guide);
       land_ = from.view;
-    }
+    } else land_ = home();
     run();
     // What the battle is about, said once at its start.
     if (mission && !from) hear(p.me, `open:${mission.risen ? 'risen' : mission.battle}`, 0, 0);
