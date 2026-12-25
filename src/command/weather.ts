@@ -20,7 +20,7 @@ export function snowed(m: THREE.MeshStandardNodeMaterial, much = 1): void {
   if (!season.snow || !m.colorNode) return;
   const n = fbm(positionWorld.xz.mul(0.55).add(positionWorld.y.mul(0.3)));
   const lies = smoothstep(0.42, 0.62, normalWorldGeometry.y.add(n.mul(0.16))).mul(
-    smoothstep(-0.75, -0.45, n.add(much * 1.2 - 1.2)),
+    smoothstep(-1, -0.4, n.add(much * 1.2 - 1.2)),
   );
   m.colorNode = mix(m.colorNode as THREE.Node<'vec3'>, snow(n), lies.mul(0.94));
 }

@@ -319,7 +319,7 @@ export async function baseView() {
               base,
               snow(f),
               smoothstep(0.5, 0.75, normalWorldGeometry.y)
-                .mul(smoothstep(-0.3, 0.1, f))
+                .mul(smoothstep(-0.9, 0, f))
                 .mul(floor.mul(0.6).oneMinus())
                 .mul(0.85),
             ),
@@ -427,7 +427,13 @@ export async function baseView() {
         const small = fbm(q.mul(0.9));
         const c = trodden(small, fbm(q.mul(0.13))).mul(0.74);
         // Snow that has slid and been trodden: none by the walls, more toward the foot of the bank.
-        return season.snow ? mix(c, snow(small), smoothstep(-0.9, 0.6, small).mul(0.7)) : c;
+        return season.snow
+          ? mix(
+              c,
+              snow(small),
+              smoothstep(-1.4, 0.7, small.mul(0.5).add(fbm(q.mul(0.17)))).mul(0.8),
+            )
+          : c;
       })();
       return m;
     },

@@ -311,8 +311,11 @@ export function ground(
       // It lies on everything, thin on ploughed ridges and where the wind has been, grey under
       // trees and gone at the foot of the walls.
       const thin = mid.mul(0.5).add(small.mul(0.55)).add(big.mul(0.35));
-      const under = smoothstep(0.42, 0.47, b.g)
-        .mul(smoothstep(0.53, 0.48, b.g))
+      // A wood has no edge: its floor is looked up some way off, here one way and there another.
+      const astray = vec2(mid.add(small.mul(0.5)), big.add(small.mul(-0.5))).mul(9);
+      const wood = texture(wide.base, at(wide, p.add(astray))).g;
+      const under = smoothstep(0.42, 0.47, wood)
+        .mul(smoothstep(0.53, 0.48, wood))
         .mul(field.oneMinus());
       // Each field its own: smooth over winter wheat, clods and stubble coming through elsewhere.
       const rough = which.mul(1.7).add(0.6).sin().mul(0.2).add(0.24).mul(field);
@@ -654,12 +657,20 @@ function river(town: Town): THREE.Group {
         .normalize(),
     );
   })();
-  const plane = new THREE.PlaneGeometry(WIDE, WIDE);
-  plane.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(plane, m);
-  mesh.position.set(town.mid.x, WATER, town.mid.z);
-  mesh.receiveShadow = true;
-  g.add(mesh);
+  if (town.file.river.length) {
+    const plane = new THREE.PlaneGeometry(WIDE, WIDE);
+    plane.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(plane, m);
+    mesh.position.set(town.mid.x, WATER, town.mid.z);
+    mesh.receiveShadow = true;
+    g.add(mesh);
+  }
+  // In winter the ponds are ice, swept bare here and there by the wind.
+  const ice = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
+  const blown = fbm(positionWorld.xz.mul(0.09).add(noise(positionWorld.xz.mul(0.05)).mul(0.6)));
+  const bare = smoothstep(-0.05, -0.5, blown);
+  ice.colorNode = mix(snow(blown), color(0x6d7d85), bare.mul(0.75));
+  ice.roughnessNode = bare.mul(-0.6).add(0.95);
   for (const r of town.file.ponds) {
     const p = town.line(r, 1);
     const sh = new THREE.Shape();
@@ -668,7 +679,8 @@ function river(town: Town): THREE.Group {
       else sh.moveTo(p[i], -p[i + 1]);
     const pg = new THREE.ShapeGeometry(sh);
     pg.rotateX(-Math.PI / 2);
-    const pm = new THREE.Mesh(pg, m);
+    const pm = new THREE.Mesh(pg, season.snow ? ice : m);
+    pm.receiveShadow = season.snow;
     pm.position.y = (r[0] / 32) * 2;
     g.add(pm);
   }

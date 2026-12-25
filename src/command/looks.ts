@@ -4,7 +4,8 @@
 // of its own. Nothing here may touch the rules: only the picture asks for it.
 //
 // A town file can name its own landmarks, as pairs of a building's number in the file and one of
-// the makes below: "landmarks": [[12, "keep"], [40, "townhall"]].
+// the makes below: "landmarks": [[12, "keep", 30], [40, "townhall"]]. A tower's height in metres, up
+// to its battlements or eaves, may follow.
 import { blend, hash } from './shell';
 import {
   BARN,
@@ -271,7 +272,12 @@ export function looks(town: Town): Look[] {
 
   // Landmarks: the ones the map names, and one of a kind where the town asks for it.
   const named = new Map<number, Make>();
-  for (const [i, m] of town.file.landmarks ?? []) if (houses[i]) named.set(i, m as Make);
+  const heights = new Map<number, number>();
+  for (const [i, m, up] of town.file.landmarks ?? [])
+    if (houses[i]) {
+      named.set(i, m as Make);
+      if (up) heights.set(i, up);
+    }
   const has = (m: Make) => [...named.values()].includes(m);
   /** The best of the houses for a make, by a score that must be above 0. */
   const best = (score: (h: House) => number): House | null => {
@@ -733,7 +739,7 @@ export function looks(town: Town): Look[] {
         paint = of([0x8a8375, 0x7d776a, 0x918a7c], r(90));
         tile = of(r(94) < 0.6 ? CLAY : SLATE, r(91));
         form = 'none';
-        eaves = Math.max(h.h, make === 'keep' ? 15 : 12) + r(95) * 3;
+        eaves = heights.get(h.id) ?? Math.max(h.h, make === 'keep' ? 15 : 12) + r(95) * 3;
         roof = make === 'keep' ? 4.5 : 6;
         break;
     }

@@ -149,6 +149,25 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
   a mine clearer once it knows of mines, sends engineers until then, and runs for it if it has neither.
   The numbers are in `MINES` in `src/sim/front/war.ts`.
 
+## The maps
+
+Brodna is a town on two banks of a river. Strazna (`?map=strazna` until the first sheet offers it) is
+a village round a castle hill, in snow, on the ground of a real place in the Czech highlands. No river
+and no bridge to hold: the fight is about the castle and about who sees whom.
+
+- Whoever holds the castle sees 340 m from its tower, 34 m up, over open ground. Men among trees stay
+  hidden from it.
+- A wood hides a soldier until somebody is within 60 m of him, or 110 m if he runs. Nobody sees
+  through more than 38 m of trees, and drones do not see under them. A vehicle goes at half speed
+  there and is seen from 170 m.
+- The computer wants the castle early, and has no bridge to think about.
+
+A map is an entry in `src/sim/front/places.ts` (places, bases, what a place sees) and one in
+`src/front/maps.ts` (files, first view, snow). Its two files are made by `tools/command/survey.py`
+(the survey, with the castle's towers) and then `npx vite-node tools/command/field.ts <map>` (what
+the rules know of it). `MAP=<map> npx vite-node tools/front/ways.ts` prints how far each place is from
+both bases, and `MAP=<map> SWAP=1` before `battle.ts` starts each side from the other's base.
+
 ## The town's buildings
 
 Asked for by Fabio on 24 December 2026: "it's looking like everything is the same". The survey says

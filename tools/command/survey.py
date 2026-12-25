@@ -24,7 +24,13 @@ PLACES = {
     # set so that all of it lies well over the water (which this place has only in ponds).
     'strazna': dict(lat=49.6145, lon=15.4135, level=425.0, seed=7,
                     # The castle's rock, which the height data has worn smooth: middle, height, spread, in metres.
-                    mound=(-15, 48, 7.0, 48.0), heart=[-20, 90, 430]),
+                    mound=(-15, 48, 7.0, 48.0), heart=[-20, 90, 430],
+                    # Its towers: a point in the building, a make of src/command/looks.ts, how high to
+                    # the battlements, and length and width where the survey's outline is no tower.
+                    towers=[(8, 88, 'keep', 30, 19, 15), (-27, 24, 'keep', 22), (-40, 61, 'round', 17)],
+                    # What else is to look like something: a point in or by the building, and the make.
+                    looks=[(-14, 73, 'palace'), (-49, 84, 'palace'), (0, 20, 'palace'), (-15, 29, 'palace'), (-71, 64, 'palace'),
+                           (2, -31, 'palace'), (-82, 93, 'townhall')]),
 }
 NAME, KEEP = sys.argv[1:3]
 PREVIEW = sys.argv[3] if len(sys.argv) > 3 else None
@@ -258,7 +264,7 @@ for r in load('building'):
     for p in polys(geo(r)):
         if AREA.buffer(-8).contains(p): (small if p.area < 9 else raws).append((r, p))
 heart = Point(S / 2, S / 2)
-out, sheds, names = [], [], []
+out, sheds, names, marks = [], [], [], []
 for r, p in sorted(raws, key=lambda r: -r[1].area):
     cls, area, c = r.get('class'), p.area * 4, p.centroid
     f = r.get('num_floors'); z = kind[min(N - 1, int(c.y // CELL)), min(N - 1, int(c.x // CELL))]
@@ -274,9 +280,14 @@ for r, p in sorted(raws, key=lambda r: -r[1].area):
     elif area > 420: st, n_ = 'civic', 2
     else: st, n_ = 'house', 2 if h < 0.45 and area > 85 else 1
     if st not in ('garages', 'flats') and f and f > 1: n_ = min(int(f), 4)
-    for b in rects(p):
+    tower = next((t for t in P['towers'] if p.buffer(1).contains(Point(S / 2 + t[0] / 2, S / 2 + t[1] / 2))), None)
+    for b in [p.minimum_rotated_rectangle] if tower else rects(p):
         l, w, t = axis(b); m = b.centroid
         if w < 1.6: continue
+        if tower:
+            marks.append([len(out), tower[2], tower[3]])
+            if len(tower) > 4: l, w = tower[4] / 2, tower[5] / 2
+            st, n_ = 'civic', 4
         n = max(1, math.ceil(l / 26 - 0.15))
         for k in range(n):
             s = ((k + 0.5) / n - 0.5) * l; seg = l / n
@@ -285,6 +296,9 @@ for r, p in sorted(raws, key=lambda r: -r[1].area):
 for r, p in small:
     l, w, t = axis(p); c = p.centroid
     if w > 1.2: sheds.append((c.x, c.y, l, w, t))
+for x, z, make in P['looks']:
+    marks.append([min(range(len(out)), key=lambda i: math.hypot((out[i][0] - S / 2) * 2 - x, (out[i][1] - S / 2) * 2 - z)), make])
+print('landmarks', marks)
 print('buildings', len(out), 'sheds', len(sheds), collections.Counter(o[6] for o in out))
 for n in sorted(names, key=lambda n: -n[3])[:20]: print('  ', *n)
 
@@ -330,7 +344,7 @@ town = dict(
     pitches=[flat(p.simplify(.8).exterior.coords[:-1]) for g in use['pitch'] for p in polys(g) if AREA.contains(p)],
     squares=[flat(p.exterior.coords[:-1]) for k in ('plaza', 'pedestrian') for g in use[k] for p in polys(g) if AREA.contains(p)],
     trees=trees, sheds=[v for x, y, l, w, t in sheds for v in (Q(x), Q(y), Q(l), Q(w), T(t))],
-    farSide=FAR, farHeights=pack(far))
+    farSide=FAR, farHeights=pack(far), landmarks=marks)
 path = f'{REPO}/public/models/command/{NAME}.json'
 with open(path, 'w') as f: json.dump(town, f, separators=(',', ':'))
 print(path, os.path.getsize(path) // 1024, 'KB', 'far', (far.min() * 2).round(), (far.max() * 2).round())
