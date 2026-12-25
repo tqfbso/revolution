@@ -110,6 +110,31 @@ export const topOf = (k: Look): number =>
             ? 6
             : 3);
 
+/** What is left when it has come down. */
+export const stuffOf = (k: Look): 'stone' | 'concrete' | 'wood' | 'steel' => {
+  switch (k.make) {
+    case 'panel':
+    case 'office':
+    case 'school':
+    case 'infill':
+    case 'silo':
+    case 'garages':
+    case 'market':
+      return 'concrete';
+    case 'works':
+    case 'monitor':
+    case 'vault':
+    case 'sports':
+    case 'saw':
+      return 'steel';
+    case 'barn':
+    case 'hut':
+      return 'wood';
+    default:
+      return 'stone';
+  }
+};
+
 // ---------------------------------------------------------------- colours
 const OCHRE = [0xa98f58, 0xa38f62, 0xb39a62, 0x9f8450];
 const CREAM = [0xb3aa90, 0xb8b1a0, 0xada591, 0xa6a196, 0xb5a988];
@@ -220,7 +245,16 @@ function offLine(p: number[], x: number, z: number): number {
   return best;
 }
 
+const known = new WeakMap<Town, Look[]>();
+
+/** The look of every house, by its id. */
 export function looks(town: Town): Look[] {
+  let all = known.get(town);
+  if (!all) known.set(town, (all = choose(town)));
+  return all;
+}
+
+function choose(town: Town): Look[] {
   const { houses } = town;
   // Houses by squares of 64 m.
   const CELL = 64;

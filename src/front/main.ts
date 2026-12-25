@@ -5,12 +5,14 @@ import * as THREE from 'three/webgpu';
 import './style.css';
 import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
+import { bench } from '../command/bench';
 import { eye } from '../command/camera';
 import { effects, WIND, type Source } from '../command/fx';
 import { gunfire } from '../command/gunfire';
 import { greenery } from '../command/greenery';
 import { ground } from '../command/ground';
 import { houses } from '../command/houses';
+import { looks, stuffOf } from '../command/looks';
 import { light } from '../command/light';
 import { menView, type Figure } from '../command/men';
 import { BASE } from '../command/models';
@@ -67,6 +69,7 @@ function fail(e: unknown) {
   const d = document.createElement('div');
   d.id = 'sheet';
   d.className = 'broken';
+  if (e instanceof Error) d.dataset.why = e.stack;
   d.textContent = `The battle could not load. Reload the page to try again. Error: ${e instanceof Error ? e.message : String(e)}`;
   document.body.append(d);
   throw e;
@@ -121,7 +124,7 @@ async function start() {
   let team: Team | null = null;
   const invited = q.get('join');
   const loaded =
-    q.has('go') || invited
+    q.has('go') || q.has('bench') || invited
       ? null
       : ui.start(level, (l) => {
           ui.level = level = l;
@@ -212,7 +215,8 @@ async function start() {
   ]);
   const land = ground(town, renderer);
   const homes = houses(town, true);
-  scene.add(await drawStreet(town, lay));
+  const street = await drawStreet(town, lay);
+  scene.add(street);
 
   // ---------------------------------------------------------------- the war
   const auto = q.get('auto') as Level | null;
@@ -403,6 +407,7 @@ async function start() {
   const fell = (id: number) => {
     const h = town.houses[id];
     if (!h) return;
+    const look = looks(town)[id];
     const heap: Heap = {
       x: h.x,
       y: h.base,
@@ -413,6 +418,9 @@ async function start() {
       hw: h.hw,
       high: Math.min(4.2, 1.1 + h.h * 0.22),
       up: 0,
+      stuff: stuffOf(look),
+      wall: look.paint,
+      roof: look.tile,
     };
     heaps.push(heap);
     if (unseen) {
@@ -1032,7 +1040,7 @@ async function start() {
   /** pictures without anything laid over them */
   const plain = q.has('plain');
   document.body.classList.toggle('plain', plain);
-  document.body.classList.toggle('before', !q.has('go'));
+  document.body.classList.toggle('before', !q.has('go') && !q.has('bench'));
   const makeHand = () =>
     control({
       play: p,
@@ -1051,7 +1059,7 @@ async function start() {
       did: guide.did,
     });
   /** none before the start: nobody gives orders yet */
-  let hand: ReturnType<typeof makeHand> | null = q.has('go') ? makeHand() : null;
+  let hand: ReturnType<typeof makeHand> | null = q.has('go') || q.has('bench') ? makeHand() : null;
   const settle = () => {
     pads.length = ruins.length = 0;
     feet.clear();
@@ -1336,10 +1344,10 @@ async function start() {
   };
   mini.base(p);
 
-  if (q.has('go')) {
+  if (q.has('go') || q.has('bench')) {
     // For pictures and tests: play this many seconds unseen, then hold still.
     going = true;
-    const n = Number(q.get('go'));
+    const n = Number(q.get('go') ?? 60);
     for (let t = 0; t < n; t += TICK) {
       tock();
       draw(1, TICK);
@@ -1421,6 +1429,43 @@ async function start() {
     return;
   }
   await warm();
+  if (q.has('bench')) {
+    await bench({
+      renderer,
+      build: __BUILD__,
+      parts: {
+        ground: land.group,
+        houses: homes.group,
+        trees: green.group,
+        street,
+        men: people.group,
+        machines: machines.group,
+        bases: bases.group,
+        smoke: fx.group,
+      },
+      sky,
+      look(x, z, dist, yaw) {
+        view.to(x, z, dist, yaw);
+        view.step(10);
+        draw(1, 0.001);
+        fx.step(0.001, view.camera);
+      },
+      render: () => sky.render(),
+      work: {
+        rules: tock,
+        figures: () => draw(1, 1 / 60),
+        effects: () => fx.step(1 / 60, view.camera),
+        labels: spots,
+      },
+      views: [
+        ['base', -186, 226, 125, 0.05],
+        ['bridge', 0, 20, 160, 0.4],
+        ['among the men', -20, 20, 24, 0.4],
+        ['from high', 0, -40, 400, 0.1],
+      ],
+    });
+    return;
+  }
   // Start at a size this machine can hold, rather than find it out during the first minute.
   if (!document.hidden && 'device' in renderer.backend) {
     const ms: number[] = [];

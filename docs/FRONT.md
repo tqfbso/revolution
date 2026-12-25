@@ -181,6 +181,10 @@ tower, silos and round towers are kept apart from each other. A map names its ow
 All of this is only for the eye. Footprints, strength and sort of house come from `field.bin` as
 before, so a house may be drawn taller than the rules think but never lower.
 
+What a house leaves behind follows its make too: `stuffOf(look)` says stone, concrete, wood or steel,
+`heap()` in `src/front/base.ts` builds a pile of each, and every pile takes the wall and roof colours
+of the house that fell, dulled by dust.
+
 ## Great armies
 
 What keeps hundreds of units fast; look here before raising `ROOM` or adding to what each one does.

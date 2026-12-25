@@ -202,7 +202,13 @@ export function light(
   scene.add(sun);
 
   const veil = uniform(0);
-  const scenePass = pass(scene, camera, { samples: o.samples });
+  // The four samples of a pixel are thrown away once they are blended: writing them out to memory
+  // would be the dearest thing in the frame.
+  const scenePass = pass(scene, camera, {
+    samples: o.samples,
+    storeMultisampledColorBuffer: false,
+    storeMultisampledDepthBuffer: false,
+  });
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
   pipeline.outputNode = Fn(() => {

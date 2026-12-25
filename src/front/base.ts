@@ -106,8 +106,14 @@ function bank(): G {
   return g;
 }
 
+/** What a house was made of, which is what is left of it. */
+export type Stuff = 'stone' | 'concrete' | 'wood' | 'steel';
+/** in a heap: a piece in the colour of the walls it came from, or of the roof */
+const OF_WALL = 1;
+const OF_ROOF = 2;
+
 /** Rubble in a unit square: chunks keep their size while the heap takes the size of the house. */
-function heap(seed: number): G {
+function heap(seed: number, stuff: Stuff): G {
   let a = seed;
   const rnd = () => {
     a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff;
@@ -117,7 +123,7 @@ function heap(seed: number): G {
   const top = (x: number, z: number) =>
     Math.max(0, 1 - Math.max(Math.abs(x), Math.abs(z)) ** 2.2) *
     (0.62 + 0.38 * Math.sin(x * 5 + z * 7 + seed));
-  const piece = (g: G, x: number, y: number, z: number, col: number) => {
+  const piece = (g: G, x: number, y: number, z: number, col: number, from = 0) => {
     const f = g.index ? g.toNonIndexed() : g;
     const n = f.attributes.position.count;
     const c = new THREE.Color(col).multiplyScalar(0.8 + rnd() * 0.4);
@@ -125,7 +131,7 @@ function heap(seed: number): G {
     const extra = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       c.toArray(color, i * 3);
-      extra.set([x, y, z, col === 0 ? 1 : 0], i * 4);
+      extra.set([x, y, z, from], i * 4);
     }
     f.deleteAttribute('uv');
     f.setAttribute('color', new THREE.BufferAttribute(color, 3));
@@ -158,7 +164,9 @@ function heap(seed: number): G {
       (top(x, z - e) - top(x, z + e)) * 1.5,
     );
     n.normalize().toArray(normal, i * 3);
-    new THREE.Color(0x6b6054).multiplyScalar(0.82 + rnd() * 0.3).toArray(color, i * 3);
+    new THREE.Color(stuff === 'concrete' ? 0x6a6861 : 0x6b6054)
+      .multiplyScalar(0.82 + rnd() * 0.3)
+      .toArray(color, i * 3);
   }
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   g.setAttribute('color', new THREE.BufferAttribute(color, 3));
@@ -169,25 +177,62 @@ function heap(seed: number): G {
       .rotateX((rnd() - 0.5) * 1.1)
       .rotateY(rnd() * 6.28)
       .rotateZ((rnd() - 0.5) * 1.1);
+  const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
+  /** how much of the heap is chunks of wall, slabs and beams; the rest came off the roof */
+  const [chunks, slabs, beams] = {
+    stone: [0.5, 0.64, 0.84],
+    concrete: [0.42, 0.82, 0.97],
+    wood: [0.12, 0.16, 0.8],
+    steel: [0.24, 0.32, 0.6],
+  }[stuff];
   for (let i = 0; i < 150; i++) {
     const x = (rnd() * 2 - 1) * 1.05;
     const z = (rnd() * 2 - 1) * 1.05;
     const y = top(x, z);
     const r = rnd();
-    if (r < 0.5)
-      piece(
-        spin(new THREE.BoxGeometry(0.3 + rnd() * 0.8, 0.2 + rnd() * 0.4, 0.3 + rnd() * 0.5)),
-        x,
-        y,
-        z,
-        rnd() < 0.5 ? 0x80503c : 0x948b7a,
-      );
-    else if (r < 0.72)
-      piece(spin(new THREE.BoxGeometry(1.2 + rnd() * 1.6, 0.24, 0.8 + rnd())), x, y, z, 0x989282);
-    else if (r < 0.9)
-      piece(spin(new THREE.BoxGeometry(0.16, 0.16, 2 + rnd() * 2.6)), x, y, z, 0x54432f);
-    else piece(spin(new THREE.BoxGeometry(1.1 + rnd(), 0.08, 1 + rnd())), x, y, z, 0x74432f);
+    if (r < chunks) {
+      const g = box(0.3 + rnd() * 0.8, 0.2 + rnd() * 0.4, 0.3 + rnd() * 0.5);
+      // Broken plaster on one side of a chunk, what is behind it on the other.
+      const inner = stuff === 'concrete' ? 0x85827a : 0x7a5140;
+      if (rnd() < 0.55) piece(spin(g), x, y, z, 0xffffff, OF_WALL);
+      else piece(spin(g), x, y, z, rnd() < 0.7 ? inner : 0x948b7a);
+    } else if (r < slabs) {
+      const g = box(1.2 + rnd() * 1.6, 0.24, 0.8 + rnd());
+      const wall = stuff === 'concrete' && rnd() < 0.5;
+      piece(spin(g), x, y, z, wall ? 0xffffff : 0x989282, wall ? OF_WALL : 0);
+    } else if (r < beams) {
+      if (stuff === 'concrete') {
+        // Bent rods that stick up out of the slabs.
+        const g = box(0.05, 0.9 + rnd() * 1.3, 0.05).translate(0, 0.5, 0);
+        piece(g.rotateX((rnd() - 0.5) * 1.6).rotateY(rnd() * 6), x, y, z, 0x4e3a2e);
+      } else if (stuff === 'steel')
+        piece(spin(box(0.2, 0.3, 2.4 + rnd() * 3.4)), x, y, z, rnd() < 0.5 ? 0x5a3f33 : 0x4f5456);
+      else piece(spin(box(0.16, 0.16, 2 + rnd() * 2.6)), x, y, z, 0x54432f);
+    } else piece(spin(box(1.1 + rnd(), 0.08, 1 + rnd())), x, y, z, 0xffffff, OF_ROOF);
   }
+  // Here and there a corner still stands.
+  if (stuff === 'stone' || stuff === 'concrete')
+    for (const [cx, cz] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      if (rnd() < 0.45) continue;
+      let high = 1.7 + rnd() * 1.9;
+      const thick = stuff === 'concrete' ? 0.2 : 0.38;
+      for (const along of [0, 1]) {
+        let h = high;
+        for (let i = 0; i < 4 && h > 0.7; i++) {
+          const g = along ? box(thick, h + 1, 0.75) : box(0.75, h + 1, thick);
+          const off = -0.37 - i * 0.74;
+          g.translate(along ? 0 : cx * off, h / 2 - 0.5, along ? cz * off : 0);
+          piece(g, cx * 0.97, 0, cz * 0.97, 0xffffff, OF_WALL);
+          h -= rnd() * 1.1;
+        }
+        high *= 0.6 + rnd() * 0.5;
+      }
+    }
   return mergeGeometries(parts);
 }
 
@@ -248,7 +293,19 @@ export interface Heap {
   /** how high it lies when it has settled, and how far it has come, 0 to 1 */
   high: number;
   up: number;
+  stuff: Stuff;
+  /** colours of the walls and the roof it came from */
+  wall: number;
+  roof: number;
 }
+
+const shade = new THREE.Color();
+/** A colour as one number, for the graphics card to take apart again. */
+const bytes = (col: number) => {
+  shade.set(col);
+  const b = (v: number) => Math.round(v * 255);
+  return b(shade.r) * 65536 + b(shade.g) * 256 + b(shade.b);
+};
 
 const turned = (a: THREE.Node<'vec4'>) => {
   const c = a.w.cos().toVar();
@@ -458,17 +515,40 @@ export async function baseView() {
         .add(a.xyz)
         .sub(vec3(0, c.x.oneMinus().mul(1.2), 0));
     })();
-    m.colorNode = skin();
+    const own = Fn(() => {
+      const from = attribute<'vec4'>('extra', 'vec4').w;
+      const tint = (v: THREE.Node<'float'>) => {
+        const n = v.add(0.5).floor();
+        const byte = (k: number) => n.div(k).floor().mod(256).div(255);
+        // Dust and soot dull whatever colour it had.
+        return mix(vec3(byte(65536), byte(256), byte(1)), vec3(0.2, 0.18, 0.155), 0.38).mul(0.74);
+      };
+      const white = vec3(1, 1, 1);
+      return from
+        .greaterThan(OF_WALL + 0.5)
+        .select(tint(c.w), from.greaterThan(OF_WALL - 0.5).select(tint(c.z), white));
+    })();
+    m.colorNode = skin().mul(varying(own));
     return m;
   };
-  const heaps = [3, 11, 29].map((seed) => {
-    const g = heap(seed);
-    const c = new Crowd(g, fallen, 80, 3);
+  const piles: Record<Stuff, [number[], number]> = {
+    stone: [[3, 11, 29], 160],
+    concrete: [[7], 90],
+    wood: [[17], 160],
+    steel: [[23], 60],
+  };
+  const heaped = {} as Record<Stuff, Crowd[]>;
+  const pile = (seed: number, stuff: Stuff, most: number) => {
+    const g = heap(seed, stuff);
+    const c = new Crowd(g, fallen, most, 3);
     c.mesh.geometry.setAttribute('color', g.getAttribute('color'));
     c.mesh.castShadow = c.mesh.receiveShadow = true;
     group.add(c.mesh);
     return c;
-  });
+  };
+  for (const stuff of Object.keys(piles) as Stuff[])
+    heaped[stuff] = piles[stuff][0].map((seed) => pile(seed, stuff, piles[stuff][1]));
+  const heaps = Object.values(heaped).flat();
   const all = [...kinds.values()].flatMap((k) => [k.near, k.far, k.ruin]);
   all.push(poles.sign, poles.pole);
   const row = new Float32Array(12);
@@ -512,10 +592,14 @@ export async function baseView() {
       for (const c of all) c.end();
       for (const c of heaps) c.begin();
       ruins.forEach((o, i) => {
-        const c = heaps[i % heaps.length];
+        const c = heaped[o.stuff][i % heaped[o.stuff].length];
         const k = c.next();
         const size = Math.min(1.7, 0.75 + Math.sqrt(o.hl * o.hw) * 0.07);
-        if (k >= 0) c.data.set([o.x, o.y, o.z, o.c, o.hl, o.hw, o.high, o.s, o.up, size, 0, 0], k);
+        if (k >= 0)
+          c.data.set(
+            [o.x, o.y, o.z, o.c, o.hl, o.hw, o.high, o.s, o.up, size, bytes(o.wall), bytes(o.roof)],
+            k,
+          );
       });
       for (const c of heaps) c.end();
     },
