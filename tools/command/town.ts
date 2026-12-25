@@ -2,11 +2,12 @@
 // the battle loads. It only changes when the survey does.
 //   git show origin/main:src/sim/heartland-data.ts > <dir>/sim.ts   (and heartland-view.ts > view.ts)
 //   npx vite-node tools/command/town.ts <dir>
-import { writeFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
 
 const dir = process.argv[2];
 const s = (await import(/* @vite-ignore */ `${dir}/sim.ts`)) as Record<string, unknown>;
 const v = (await import(/* @vite-ignore */ `${dir}/view.ts`)) as Record<string, unknown>;
+const path = 'public/models/command/town.json';
 const out = {
   note: 'Map data (c) OpenStreetMap contributors, Open Database Licence, through Overture Maps. Heights: Terrain Tiles on AWS.',
   heights: s.HL_HEIGHTS,
@@ -24,7 +25,8 @@ const out = {
   sheds: v.HV_SHEDS,
   farSide: v.HV_FAR_SIDE,
   farHeights: v.HV_FAR_HEIGHTS,
+  // Set by hand, not by the survey: which building is what (src/command/looks.ts).
+  landmarks: (JSON.parse(readFileSync(path, 'utf8')) as { landmarks: unknown }).landmarks,
 };
-const path = 'public/models/command/town.json';
 writeFileSync(path, JSON.stringify(out));
 console.log(path, Math.round(statSync(path).size / 1024), 'KB');
