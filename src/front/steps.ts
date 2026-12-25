@@ -4,7 +4,7 @@ import type { Card } from './hud';
 import type { Play } from './play';
 
 interface Step {
-  text: string;
+  text: string | ((p: Play) => string);
   card?: Card;
   done(p: Play, did: ReadonlySet<string>): boolean;
 }
@@ -64,8 +64,11 @@ const STEPS: Step[] = [
     done: (p) => up(p, 'motors', true),
   },
   {
-    text: 'Now go for the win. Cross the river, find the enemy command post in the north and destroy it.',
-    done: (p) => p.war.buildings.some((b) => b.side !== p.me && b.kind === 'command' && b.known),
+    text: (p) =>
+      `Now go for the win. Hold ${p.war.grip.places} of the ${p.places.length} places for ${Math.round(p.war.grip.need[p.me] / 60)} minutes, or destroy the enemy command post.`,
+    done: (p) =>
+      p.war.grip.held[p.me] > 0 ||
+      p.war.buildings.some((b) => b.side !== p.me && b.kind === 'command' && b.known),
   },
 ];
 
@@ -120,7 +123,8 @@ export function steps(show: (text: string, card?: Card) => void) {
         return;
       }
       wait -= dt;
-      if (wait <= 0) show(STEPS[i].text, STEPS[i].card);
+      const { text, card } = STEPS[i];
+      if (wait <= 0) show(typeof text === 'string' ? text : text(p), card);
     },
   };
 }

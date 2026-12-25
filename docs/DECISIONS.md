@@ -174,3 +174,14 @@ to be part of the game. `/front/` is that game ([FRONT.md](FRONT.md)); `/command
 - One base, one store, one army, and nobody owns a unit. Friends see each other's selection instead.
 - The meeting point is the public PeerJS server. If it proves unreliable, only `link.ts` changes.
 - CI plays a war in Node, Chromium, Firefox and WebKit, and three browsers in one battle.
+
+## 014 The Velna is also won by holding the town
+
+Fabio asked on 25 December 2026 for amazing gameplay; whole matches played without a screen were decided
+at 15 minutes and then dragged on for ten more until somebody found the last command post.
+
+- Holding three places in four for some minutes wins too, with a clock both sides see. It makes the
+  places worth fighting for to the end, and gives whoever is losing one clear thing to do: take one back.
+- Each side gets one column of reserves when it is about to lose. That is the climax, and a chance.
+- Destroying the command post still wins at once. The computer needs longer than a person to win by the
+  clock on Easy and Normal.

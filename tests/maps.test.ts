@@ -32,6 +32,18 @@ describe('the maps', () => {
           return l;
         }),
       );
+      // The road the last reserves come up, 300 m behind each base, is open ground too.
+      for (const [to, from] of [
+        [a, b],
+        [b, a],
+      ]) {
+        const k = (300 * M) / Math.hypot(to.x - from.x, to.z - from.z);
+        const [x, z] = [to.x + (to.x - from.x) * k, to.z + (to.z - from.z) * k].map((v) =>
+          Math.round(Math.max(-704 * M, Math.min(704 * M, v))),
+        );
+        g.place(x, z, g.tracks);
+        expect(Math.hypot(g.at.x - x, g.at.z - z), 'reserves').toBeLessThan(40 * M);
+      }
       // As many places nearer to the one as to the other, give or take the one in the middle.
       const near = ways.filter(([foot]) => foot[0] < foot[1]).length;
       expect(Math.abs(near * 2 - map.places.length)).toBeLessThanOrEqual(3);

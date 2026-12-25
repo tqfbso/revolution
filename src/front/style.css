@@ -157,6 +157,50 @@ b {
   background: rgb(35 40 42 / 0.09);
 }
 
+/* the grip on the town: a line that fills up behind the words */
+#grip {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  z-index: 1;
+  transform: translateX(-50%);
+  gap: 12px;
+  height: 40px;
+  padding: 0 20px;
+  overflow: hidden;
+  color: var(--ours);
+}
+#grip[data-by='theirs'] {
+  color: var(--theirs);
+}
+#grip i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: currentColor;
+  opacity: 0.16;
+  transition: width 1s linear;
+}
+#grip b {
+  position: relative;
+  font-weight: 700;
+}
+#grip span {
+  position: relative;
+  color: var(--soft);
+  font-weight: 500;
+}
+#grip.soon b {
+  animation: soon 1s ease-in-out infinite;
+}
+@keyframes soon {
+  50% {
+    opacity: 0.45;
+  }
+}
+.gripped #hint {
+  top: 128px;
+}
+
 /* what opens from it */
 #menu,
 #help,

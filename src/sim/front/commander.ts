@@ -9,7 +9,10 @@ import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kind
 import {
   type Building,
   type Command,
+  GRIP,
   isBuilding,
+  type Reserves,
+  RESERVES,
   type Side,
   TPS,
   type Unit,
@@ -62,6 +65,9 @@ interface Nerve {
   /** sends scouts, takes back at once what it has lost, mends what is damaged, and raises what
    * beats the army it has seen */
   sharp: boolean;
+  /** for one that does not raid: seconds until it sends three riflemen at a place the other side
+   * holds, and between one such visit and the next */
+  probe: number;
 }
 export const LEVELS: Record<Level, Nerve> = {
   easy: {
@@ -91,13 +97,14 @@ export const LEVELS: Record<Level, Nerve> = {
     fronts: 1,
     second: 0,
     sharp: false,
+    probe: 330,
   },
   normal: {
     look: 3,
-    first: 320,
+    first: 230,
     more: 150,
     most: 2400,
-    peace: 300,
+    peace: 240,
     tanks: 660,
     mercy: 180,
     tanksMost: 3,
@@ -119,10 +126,11 @@ export const LEVELS: Record<Level, Nerve> = {
     fronts: 1,
     second: 14,
     sharp: true,
+    probe: 0,
   },
   hard: {
     look: 2,
-    first: 380,
+    first: 280,
     more: 220,
     most: 4500,
     peace: 180,
@@ -147,10 +155,18 @@ export const LEVELS: Record<Level, Nerve> = {
     fronts: 2,
     second: 12,
     sharp: true,
+    probe: 0,
   },
 };
 /** What it earns against a person's 100. */
 export const EARNS: Record<Level, number> = { easy: 35, normal: 65, hard: 100 };
+/** For how many seconds it has to have the town in its grip to win; and its last reserves. */
+export const PATIENCE: Record<Level, number> = { easy: 480, normal: 300, hard: GRIP.seconds };
+export const HELP: Record<Level, Reserves> = {
+  easy: { ifv: 1, rifle: 6, gunner: 3 },
+  normal: RESERVES,
+  hard: { tank: 3, ifv: 3, rifle: 18, gunner: 6, rocket: 6 },
+};
 
 /** What it puts up, in this order, and how many of each in the end. */
 const PLAN: BuildingKind[] = [
@@ -547,8 +563,20 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         parties.splice(i, 1);
       }
     }
+    if (nerve.probe && w.tick > probed + nerve.probe * TPS) return visit();
     if (parties.length >= nerve.reach) return;
     const free = idle().filter((u) => u.foot);
+    // The first of all run for the place half way, before the other side is there.
+    if (nerve.sharp && !opened && free.length >= 4) {
+      opened = true;
+      const even = PLACES.map((p, i) => ({
+        i,
+        by: Math.abs(dist(p.x - home.x, p.z - home.z) - dist(p.x - far.x, p.z - far.z)),
+      })).sort((a, b) => a.by - b.by || a.i - b.i)[roll(2)].i;
+      const l = free.filter((u) => u.kind === 'rifle').slice(0, 5);
+      parties.push({ ids: l.map((u) => u.id), place: even, ...spotOf(even), since: w.tick });
+      return go(l, PLACES[even].x, PLACES[even].z, true);
+    }
     if (free.length < 4) return;
     let best = -1;
     let bv = 1 << 30;
@@ -585,6 +613,21 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (near.length < 5 || (back && sum(near) * 2 < t * 3)) near.push(u);
     parties.push({ ids: near.map((u) => u.id), place: best, ...p, since: w.tick });
     go(near, p.x, p.z);
+  };
+  let opened = false;
+  let probed = 0;
+  /** Three riflemen try a place the other side holds: a scare, not an attack. */
+  const visit = () => {
+    const l = idle().filter((u) => u.kind === 'rifle');
+    const [to] = PLACES.map((p, i) => ({ i, d: dist(p.x - home.x, p.z - home.z) }))
+      .filter((o) => w.holds[o.i].side === foe)
+      .sort((a, b) => a.d - b.d || a.i - b.i);
+    if (!to || l.length < 5) return;
+    probed = w.tick;
+    const three = l.slice(0, 3);
+    const p = spotOf(to.i);
+    parties.push({ ids: three.map((u) => u.id), place: to.i, ...p, since: w.tick });
+    go(three, p.x, p.z);
   };
   const garrison = new Set<number>();
   /** when each place was last lost to the other side, and when anybody last looked at it */
@@ -631,10 +674,12 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
       const back = nerve.sharp && w.tick - lost[i] < TPS * 120 ? 90000 : 0;
       const sees = p.sees ? 90000 : 0;
-      put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back - sees);
+      // The town is slipping away, or nearly its own: a place is worth more than anything.
+      const now = w.grip.on[foe] || short() ? 160000 : 0;
+      put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back - now - sees);
     });
     // It has the town and an army: now the heart of them, and nothing else.
-    if (winning()) {
+    if (winning() && !w.grip.on[foe]) {
       const b = w.found[side].find((q) => q.kind === 'command');
       return b ? { x: b.x, z: b.z, b, place: -1 } : { x: far.x, z: far.z, b: null, place: -1 };
     }
@@ -646,6 +691,9 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     }
     return best as Aim | null;
   };
+  /** One or two places short of having the town in its grip. */
+  const short = () =>
+    nerve.sharp && w.holds.filter((h) => h.side === side).length >= w.grip.places - 2;
   const winning = () =>
     w.tick > nerve.peace * TPS * 2 &&
     w.holds.filter((h) => h.side === side).length * 3 >= PLACES.length * 2 &&
@@ -693,17 +741,19 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       return;
     }
     const minutes = idiv(w.tick, 60 * TPS);
-    const fronts = nerve.fronts + (nerve.second && minutes >= nerve.second ? 1 : 0);
-    if (w.tick < calm || ops.list.length >= fronts) return;
+    // The town is about to be lost: whoever is there goes at once, and on one front more.
+    const last = w.grip.on[foe];
+    const fronts = nerve.fronts + ((nerve.second && minutes >= nerve.second) || last ? 1 : 0);
+    if ((w.tick < calm && !last) || ops.list.length >= fronts) return;
     const ready = idle();
-    const want = Math.min(nerve.most, nerve.first + waves * nerve.more);
+    const want = last ? 160 : Math.min(nerve.most, nerve.first + waves * nerve.more);
     const full = w.used(side) * 100 > nerve.room * 86;
     // While somebody is at the door, only with plenty to spare.
     if (busy && sum(ready) < want * 2) return;
     if (sum(ready) < want && !(full && sum(ready) > 150)) return;
     const to = choose(middle(ready));
     if (!to) return;
-    waves++;
+    if (!last) waves++;
     ops.begin(to, ready);
   };
   /** A few stay in the houses of a place that has been taken. */
