@@ -17,7 +17,8 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
 const blind = () => {
   const g = window.WebGL2RenderingContext.prototype;
   for (const k of Object.getOwnPropertyNames(g))
-    if (/^draw(Arrays|Elements)/.test(k)) g[k] = () => {};
+    if (/^(draw(Arrays|Elements)|clear(Buffer|$)|blitFramebuffer|generateMipmap)/.test(k))
+      g[k] = () => {};
 };
 const errors = [];
 const open = async (query = '') => {
