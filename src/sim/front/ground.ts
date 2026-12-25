@@ -36,6 +36,7 @@ export function openGround(f: Field, from: { x: number; z: number }) {
   const cover = f.cover.slice();
   const height = f.height.slice();
   const house = f.house.slice();
+  const wood = f.wood?.slice() ?? null;
   const { houses } = f;
   const nHouses = houses.length / HOUSE_WORDS;
   const hw = (h: number, w: number) => houses[h * HOUSE_WORDS + w];
@@ -294,6 +295,7 @@ export function openGround(f: Field, from: { x: number; z: number }) {
     inBox(x, z, yaw, b.hw, Math.max(b.hl, 1100), (k) => {
       was.push(k, foot[k], tracks[k], cover[k]);
       taken.add(k);
+      if (wood) wood[k] = 0;
       if (kind === 'mines') return;
       if (kind === 'wire') foot[k] = 90;
       else if (kind === 'sandbags') tracks[k] = Math.max(tracks[k], 60);
@@ -427,6 +429,7 @@ export function openGround(f: Field, from: { x: number; z: number }) {
     cover,
     height,
     house,
+    wood,
     nHouses,
     hw,
     style,

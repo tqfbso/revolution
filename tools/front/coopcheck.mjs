@@ -74,11 +74,12 @@ const join = async (link, name) => {
 };
 let failed = '';
 try {
-  const host = await page(`${base}?seed=7&${more}`);
+  const host = await page(`${base}?map=strazna&seed=7&${more}`);
   await host.click('.ask');
   await until('the host has a link', host, () => !!document.querySelector('.link input')?.value);
   await host.fill('.name input', 'Ana');
   const link = new URL(await host.inputValue('.link input'));
+  // Without the map: friends who come for Brodna are sent to where the host is.
   for (const k of [...link.searchParams.keys()]) if (k !== 'join') link.searchParams.delete(k);
   const guest = await join(link.href, 'Bo');
   await until('the host sees the guest', host, () =>
@@ -92,6 +93,11 @@ try {
     'the guest is in the battle',
     guest,
     () => !!window.front?.team && !document.querySelector('#sheet'),
+  );
+  await until(
+    'the guest is on the same map',
+    guest,
+    () => window.front.p.war.map.key === 'strazna',
   );
   await until('the guest follows', guest, () => window.front.p.war.tick > 20);
   await until('the panel shows who is here', guest, text, '#party .who');

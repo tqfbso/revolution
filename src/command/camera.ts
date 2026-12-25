@@ -22,6 +22,8 @@ export interface Eye {
   step(dt: number): void;
   to(x: number, z: number, dist?: number, yaw?: number): void;
   on: boolean;
+  /** how far it goes west, east, north and south, in metres */
+  reach: readonly [number, number, number, number];
 }
 
 export function eye(canvas: HTMLElement, height: (x: number, z: number) => number): Eye {
@@ -67,6 +69,7 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
     look: new THREE.Vector3(),
     dist: 150,
     on: true,
+    reach: [-560, 500, -640, 600],
     to(x, z, dist, yaw) {
       goal.x = x;
       goal.z = z;
@@ -93,8 +96,9 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
         goal.x += (r * c - f * s) * v;
         goal.z += (-r * s - f * c) * v;
       }
-      goal.x = Math.max(-560, Math.min(500, goal.x));
-      goal.z = Math.max(-640, Math.min(600, goal.z));
+      const [west, east, north, south] = self.reach;
+      goal.x = Math.max(west, Math.min(east, goal.x));
+      goal.z = Math.max(north, Math.min(south, goal.z));
       const k = 1 - Math.exp(-dt * 7);
       now.x += (goal.x - now.x) * k;
       now.z += (goal.z - now.z) * k;

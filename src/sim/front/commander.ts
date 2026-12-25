@@ -362,7 +362,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   /** A bridge of its own once the bridges of the town have cost it an attack: a few looks a time. */
   const across = () => {
-    if (!nerve.guns || !beaten || !w.afford(side, w.price('pontoon', false))) return false;
+    if (!g.wet || !nerve.guns || !beaten || !w.afford(side, w.price('pontoon', false)))
+      return false;
     const mine = w.buildings.filter((b) => b.side === side && !b.dead);
     if (mine.filter((b) => b.kind === 'pontoon').length >= Math.min(2, beaten)) return false;
     const from = mine.filter((b) => BUILDINGS[b.kind].zone > 0 && w.standing(b));
@@ -596,7 +597,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         (h.side === foe ? 60000 : 0) +
         t * 1500 -
         p.fuel * 1200 -
-        (back ? 400000 : 0) +
+        (back ? 400000 : 0) -
+        (p.sees ? 90000 : 0) +
         roll(30000);
       if (v < bv) [best, bv] = [i, v];
     });
@@ -671,9 +673,10 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (w.holds[i].side !== foe) return;
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
       const back = nerve.sharp && w.tick - lost[i] < TPS * 120 ? 90000 : 0;
+      const sees = p.sees ? 90000 : 0;
       // The town is slipping away, or nearly its own: a place is worth more than anything.
       const now = w.grip.on[foe] || short() ? 160000 : 0;
-      put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back - now);
+      put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back - now - sees);
     });
     // It has the town and an army: now the heart of them, and nothing else.
     if (winning() && !w.grip.on[foe]) {

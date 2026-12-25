@@ -1,5 +1,8 @@
 # Makes the miniature from the two pictures of shot.mjs: colour, height of every point, and shadow.
-import os
+# `python3 bake.py snow` for a place that is white already: it is brightened less, and its cut edge
+# is frozen ground under snow.
+import os, sys
+SNOW = 'snow' in sys.argv
 os.makedirs('out', exist_ok=True)
 import numpy as np, json, math
 from PIL import Image, ImageFilter
@@ -9,12 +12,12 @@ ht=np.asarray(Image.open('dioH.png').convert('RGB')).astype(float)
 key=(im[...,0]>150)&(im[...,2]>150)&(im[...,1]<90)
 H,W=key.shape; a=~key
 a[1:-1,1:-1]&=~(key[:-2,1:-1]|key[2:,1:-1]|key[1:-1,:-2]|key[1:-1,2:])
-y=(ht[...,0]+ht[...,1]/255)/255*64-4
+y=(ht[...,0]+ht[...,1]/255)/255*64-14
 print('height ok', (ht[...,2]>200)[a].mean(), y[a].min(), y[a].max(), np.percentile(y[a],[1,50,99]))
 good=a&(ht[...,2]>200)
 PAD=260
 im=np.vstack([im,np.zeros((PAD,W,3))]); a=np.vstack([a,np.zeros((PAD,W),bool)]); good=np.vstack([good,np.zeros((PAD,W),bool)]); y=np.vstack([y,np.zeros((PAD,W))]); H+=PAD
-rgb=np.clip(im/255,0,1)**0.70; l=rgb.mean(-1,keepdims=True); rgb=np.clip(l+(rgb-l)*1.08,0,1)
+rgb=np.clip(im/255,0,1)**(0.92 if SNOW else 0.70); l=rgb.mean(-1,keepdims=True); rgb=np.clip(l+(rgb-l)*1.08,0,1)
 al=a.astype(float)
 cols=np.where(a.any(0))[0]; L,R=cols[0],cols[-1]
 yb=np.array([np.where(a[:,x])[0][-1] if a[:,x].any() else 0 for x in range(W)])

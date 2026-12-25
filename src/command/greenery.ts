@@ -23,6 +23,7 @@ import { fbm } from '../client/noisetex';
 import { Crowd } from './crowd';
 import { model, picture } from './models';
 import { LAND, NEAR, WATER, type Town } from './town';
+import { season, snow } from './weather';
 import { cell, type Ways } from './ways';
 
 type F = THREE.Node<'float'>;
@@ -103,6 +104,10 @@ export async function greenery(
         if (rnd() < 0.6)
           plant(rnd() < 0.35 ? 'birch' : rnd() < 0.7 ? 'lime' : 'poplar', px, pz, 0.85, 1);
         else plant('bush', px, pz, 1.1, 1);
+        // Where a man can hide in it, it looks it.
+        if (season.snow)
+          for (let i = 0; i < 2; i++)
+            plant(rnd() < 0.7 ? 'bush' : 'spruce', px + rnd() * 9 - 4, pz + rnd() * 9 - 4, 0.75, 1);
       } else if (k === LAND.park && rnd() < 0.1) plant(rnd() < 0.7 ? 'lime' : 'birch', px, pz, 1);
       else if (k === LAND.meadow && rnd() < 0.015) plant('birch', px, pz, 0.9);
     }
@@ -174,7 +179,14 @@ export async function greenery(
         color(0x323a28),
         fbm(q.xz.mul(0.4).add(q.y.mul(0.9))).add(0.5),
       );
-      return mix(mix(c, t, card), dark, plain);
+      const bare = mix(mix(c, t, card), dark, plain);
+      if (!season.snow) return bare;
+      // On the needles by the handful, on twigs a dusting, and on whatever else looks up.
+      const n = fbm(q.xz.mul(1.3).add(q.y.mul(1.9)));
+      const lies = smoothstep(-0.35, 0.3, n).mul(
+        needle.mul(0.8).add(plain.mul(0.62)).add(card.sub(needle).max(0).mul(0.42)),
+      );
+      return mix(bare, snow(n), lies);
     })();
     m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
     m.alphaTest = samples > 1 ? 0.12 : 0.4;
@@ -415,7 +427,8 @@ function tufts(town: Town, w: Ways, rnd: () => number) {
     return m;
   };
   const spots: number[] = [];
-  for (let i = 0; i < 90000 && spots.length < 34000 * 5; i++) {
+  const most = season.snow ? 24000 : 90000;
+  for (let i = 0; i < most && spots.length < 34000 * 5; i++) {
     const x = (rnd() - 0.5) * 800;
     const z = (rnd() - 0.5) * 800 - 40;
     const k = town.kind(x, z);

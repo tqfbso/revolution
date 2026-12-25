@@ -69,6 +69,7 @@ import {
   type House,
   type Town,
 } from './town';
+import { snowed } from './weather';
 
 type F = THREE.Node<'float'>;
 
@@ -720,6 +721,7 @@ export function houses(town: Town, falls = false): Houses {
   });
   surface(broken, tex);
   if (falls) for (const m of [whole, broken]) falling(m, tex);
+  for (const m of [whole, broken]) snowed(m);
 
   const tiles = new Map<string, { s: Shell; open: boolean; from: [number, number][] }>();
   for (const h of town.houses) {

@@ -1,6 +1,7 @@
 // Playing with friends, as the player sees it: the invitation on the first sheet, the sheet of
 // somebody who was invited, and in the battle who is here, where they look and what they point at.
 import type { Level } from '../../sim/front/commander';
+import type { MapKey } from '../../sim/front/places';
 import { model } from '../model/model';
 import { joinRoom, openRoom } from './link';
 import {
@@ -80,9 +81,10 @@ const roster = (into: HTMLElement, t: Pick<Team, 'seats' | 'you'>) => {
 
 const invitation = (id: string) => {
   const u = new URL(location.href);
-  const net = u.searchParams.get('net');
+  const [net, map] = ['net', 'map'].map((k) => u.searchParams.get(k));
   u.hash = u.search = '';
   u.searchParams.set('join', id);
+  if (map) u.searchParams.set('map', map);
   if (net) u.searchParams.set('net', net);
   return u.href;
 };
@@ -127,7 +129,7 @@ async function open(admit: Host['admit']): Promise<string> {
  */
 export function friendsBox(
   sheet: HTMLElement,
-  o: { seed: number; level: Level; again: boolean; onHost: (h: Host) => void },
+  o: { seed: number; map: MapKey; level: Level; again: boolean; onHost: (h: Host) => void },
 ) {
   const box = el('div', '', 'friends');
   const ask = el('button', 'Play with friends', 'ask');
@@ -140,6 +142,7 @@ export function friendsBox(
       build: __BUILD__,
       match: random(12),
       seed: o.seed,
+      map: o.map,
       name: clean(field.input.value),
     });
     h.level = o.level;
@@ -192,7 +195,7 @@ export function friendsBox(
 }
 
 /** The sheet of somebody who opened an invitation. */
-export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => void) {
+export function guestSheet(room: string, map: MapKey, onRoom: (g: Guesting, r: Joined) => void) {
   const s = el('div', '', 'sheet');
   s.id = 'sheet';
   const words = el('div', '', 'words');
@@ -215,7 +218,7 @@ export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => voi
   words.append(box, go);
   s.append(words);
   document.body.append(s);
-  const town = model(s);
+  const town = model(s, map);
   field.input.focus();
   const join = () => {
     let id = read(sessionStorage, 'velna.me');
@@ -250,6 +253,15 @@ export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => voi
         go.textContent = g.room?.live
           ? 'Loading the battlefield'
           : `Waiting for ${called(g.seats, 0)} to start`;
+        if (g.room && g.room.map !== map) {
+          // The friend has chosen another place: this page has loaded the wrong one.
+          g.onChange = () => {};
+          g.alone();
+          keep(sessionStorage, 'velna.in', room);
+          const u = new URL(location.href);
+          u.searchParams.set('map', g.room.map);
+          return location.replace(u);
+        }
         if (g.room?.live && !in_) {
           in_ = true;
           onRoom(g, g.room);
@@ -264,6 +276,11 @@ export function guestSheet(room: string, onRoom: (g: Guesting, r: Joined) => voi
   field.input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !go.disabled) join();
   });
+  // Sent here from another map: the name is given and the button pressed already.
+  if (read(sessionStorage, 'velna.in') === room) {
+    keep(sessionStorage, 'velna.in', '');
+    join();
+  }
   return town;
 }
 

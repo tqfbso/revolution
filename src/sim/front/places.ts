@@ -11,6 +11,9 @@ export interface Place {
   /** what it yields a minute */
   supplies: number;
   fuel: number;
+  /** a lookout: how far whoever holds it sees over open ground, and how high the tower is */
+  sees?: number;
+  tower?: number;
 }
 const place = (key: string, x: number, z: number, supplies: number, fuel: number): Place => ({
   key,
@@ -39,7 +42,20 @@ export interface BattleMap {
   /** where each side's command post stands, and the way it faces */
   bases: { x: number; z: number; yaw: number }[];
 }
-export type MapKey = 'brodna';
+/** Strazna, with the castle in the middle: the hill, the village round it, and woods to hide in. */
+const STRAZNA: Place[] = [
+  place('westend', -400, 60, 120, 0),
+  place('sawmill', -590, -270, 60, 60),
+  { ...place('castle', 0, 50, 160, 0), sees: 340 * M, tower: 34 * M },
+  place('market', -30, 192, 120, 0),
+  place('ridge', -180, 360, 60, 40),
+  place('brewery', 60, -250, 120, 0),
+  place('lumber', 110, -440, 60, 40),
+  place('eastend', 270, 0, 120, 0),
+  place('farm', 430, 455, 60, 60),
+];
+
+export type MapKey = 'brodna' | 'strazna';
 export const MAPS: Record<MapKey, BattleMap> = {
   brodna: {
     key: 'brodna',
@@ -47,6 +63,14 @@ export const MAPS: Record<MapKey, BattleMap> = {
     bases: [
       { x: -196 * M, z: 236 * M, yaw: 24000 },
       { x: 92 * M, z: -462 * M, yaw: 60000 },
+    ],
+  },
+  strazna: {
+    key: 'strazna',
+    places: STRAZNA,
+    bases: [
+      { x: -455 * M, z: -160 * M, yaw: 20000 },
+      { x: 494 * M, z: 192 * M, yaw: 50500 },
     ],
   },
 };

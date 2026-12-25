@@ -18,12 +18,14 @@ export interface TownFile {
   sheds: number[];
   farSide: number;
   farHeights: string;
-  /** what certain buildings are, by their number in `buildings`: see looks.ts */
-  landmarks?: [number, string][];
+  /** what certain buildings are, by their number in `buildings`, and how high in metres: see looks.ts */
+  landmarks?: [building: number, make: string, height?: number][];
   /** the survey's point that is the origin here, in its units of 2 m */
   origin?: [number, number];
   /** which lengths of `bridges` make up each bridge: from, to */
   spans?: [number, number][];
+  /** where the streets are furnished: a point in metres, and how far round it */
+  heart?: [x: number, z: number, r: number];
 }
 
 export const HOUSE = 1;

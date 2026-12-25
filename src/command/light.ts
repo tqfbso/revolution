@@ -36,6 +36,7 @@ import { fbm } from '../client/noisetex';
 import { SHADOW_ONLY } from './crowd';
 import { SunNode, turn } from './shade';
 import { SkyLight } from './skylight';
+import { season } from './weather';
 
 SunLight.registerNode(SunNode as unknown as Parameters<typeof SunLight.registerNode>[0]);
 
@@ -55,6 +56,7 @@ function air(d: THREE.Node<'vec3'>) {
     0,
     1,
   ).pow(3);
+  if (season.snow) return mix(color(0xb4bbc1), color(0xc6c3bd), k);
   return mix(color(HAZE), color(HAZE_SUN), k);
 }
 
@@ -62,8 +64,8 @@ function haze(at: THREE.Node<'vec3'>) {
   return Fn(() => {
     const v = at.sub(cameraPosition);
     const d = v.length();
-    const y0 = cameraPosition.y;
-    const y1 = at.y;
+    const y0 = cameraPosition.y.sub(season.floor);
+    const y1 = at.y.sub(season.floor);
     // The air's own density, falling with height, along the whole line of sight.
     const mid = y0.add(y1).mul(0.5);
     const thin = exp(clamp(mid, 0, 400).div(-150));
@@ -187,7 +189,7 @@ export function light(
   o: { shadow: number; samples: number; /** the most the scene is drawn with */ pixels: number },
 ): Light {
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.8;
+  renderer.toneMappingExposure = season.snow ? 1.32 : 1.8;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 

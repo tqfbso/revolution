@@ -24,11 +24,13 @@ export interface Street {
   cover: number[];
 }
 
-const REACH = 380;
+/** Brodna's */
+const HEART: [number, number, number] = [0, -80, 380];
 const PAINT = [0x53565a, 0x24282c, 0x77756f, 0x40231f, 0x2a343e, 0x8a8880, 0x343a2c, 0x1a1b1d];
 
 export function layStreet(town: Town, w: Ways): Street {
   const out: Street = { walls: [], lamps: [], cars: [], cover: [] };
+  const [hx, hz, reach] = town.file.heart ?? HEART;
   let s0 = 99;
   const rnd = () => {
     s0 = (Math.imul(s0, 1664525) + 1013904223) | 0;
@@ -54,7 +56,7 @@ export function layStreet(town: Town, w: Ways): Street {
         const x = p[i] + dx * left;
         const z = p[i + 1] + dz * left;
         n++;
-        if (Math.hypot(x, z + 80) > REACH) continue;
+        if (Math.hypot(x - hx, z - hz) > reach) continue;
         if (n % 10 === 4 && r[0] < 3) {
           const s = n % 20 === 4 ? 1 : -1;
           const lx = x - dz * s * (half + 0.7);

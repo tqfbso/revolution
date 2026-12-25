@@ -15,6 +15,15 @@ export const PLACE: Record<string, string> = {
   cross: 'the bridgehead',
   junction: 'the crossroads',
   station: 'the station',
+  westend: 'the west end',
+  sawmill: 'the sawmill',
+  castle: 'the castle',
+  market: 'the market',
+  ridge: 'the ridge',
+  brewery: 'the brewery',
+  lumber: 'the lumber yard',
+  eastend: 'the east end',
+  farm: 'the farm',
 };
 export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
   command: [
