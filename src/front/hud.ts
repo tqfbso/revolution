@@ -2,7 +2,6 @@
 // clock and the menu at the top, the round map bottom right, who is selected at the bottom, and what
 // a building can do in a fan round the building itself. Nothing else shows until it is of use.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
-import { PLACES } from '../sim/front/places';
 import { type Building, FIRE, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
 import { gives, GLYPH } from './glyphs';
 import { model } from './model/model';
@@ -17,8 +16,10 @@ export type Card =
 export type Level = 'easy' | 'normal' | 'hard';
 
 /** where fuel is found, by the names on the map */
-const names = PLACES.filter((o) => o.fuel).map((o) => PLACE[o.key]);
-const FUEL = `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
+const fuelAt = (places: Play['places']) => {
+  const names = places.filter((o) => o.fuel).map((o) => PLACE[o.key]);
+  return `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
+};
 
 const LEVELS: Record<Level, [string, string]> = {
   easy: ['Easy', 'Weaker enemy, later attacks'],
@@ -400,7 +401,7 @@ export function hud(icon: (kind: string) => string | null) {
     if (!l.length) return { short: '', wait, have };
     const s = Math.max(5, Math.ceil(wait / 5) * 5);
     const time = s < 60 ? `${s} seconds` : s > 60 ? `${Math.ceil(s / 60)} minutes` : 'a minute';
-    const from = cost.fuel > st.fuel ? ` ${FUEL}` : '';
+    const from = cost.fuel > st.fuel ? ` ${fuelAt(play!.places)}` : '';
     const short = `You need ${l.join(' and ')}.${wait < 1e8 ? ` You will have it in about ${time}.` : ''}${from}`;
     return { short, wait, have };
   };
@@ -528,7 +529,7 @@ export function hud(icon: (kind: string) => string | null) {
     const line = [['Command post', gives(TRICKLE)]];
     const mine = w.holds.filter((h) => h.side === me);
     const lorries = `${mine.reduce((n, h) => n + h.want, 0)} of ${mine.length * SERVE}`;
-    PLACES.forEach((o, i) => {
+    play.places.forEach((o, i) => {
       if (w.holds[i].side !== me) return;
       const n = PLACE[o.key].replace(/^the /, '');
       const k = w.rate(i) / 100;
@@ -542,7 +543,7 @@ export function hud(icon: (kind: string) => string | null) {
       .map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       .join(
         '',
-      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${FUEL}</p>`;
+      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
   };
   const roll = () => {
     if (!play) return '';
@@ -565,7 +566,7 @@ export function hud(icon: (kind: string) => string | null) {
   };
   const placeOf = (i: number) => {
     if (!play) return '';
-    const o = PLACES[i];
+    const o = play.places[i];
     const { side, taking } = play.war.holds[i];
     const who =
       side < 0 ? 'Nobody holds it.' : side === play.me ? 'You hold it.' : 'The enemy holds it.';

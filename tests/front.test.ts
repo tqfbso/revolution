@@ -4,13 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { openField } from '../src/sim/company/field';
 import { game } from '../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../src/sim/front/kinds';
-import { PLACES } from '../src/sim/front/places';
+import { MAPS } from '../src/sim/front/places';
 import { type Building, type Command, type Unit, war } from '../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const field = openField(
   raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
 );
+const { places: PLACES } = MAPS.brodna;
 const M = 1000;
 
 function set(supplies = 6000) {
