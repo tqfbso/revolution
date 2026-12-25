@@ -264,6 +264,13 @@ be saved and sent, and `optionsOf` turns it into the options of `war`. `Goal` in
 of goal. In a battle with a goal only the enemy can win by the grip on the town. Try it with
 `npx vite-node tools/front/campaign.ts easy 1`, or one battle: `... easy 1 castle`.
 
+The page is `src/front/campaign/`: `store.ts` how far this browser has come (localStorage
+`velna.campaign`, written once a battle is over), `story.ts` every word of the story, `sheets.ts` the
+sheets. `?campaign` plays the next battle; `?mission=leave|castle|home` opens any of them for a look, as
+if those before had gone well, and counts for nothing. With friends the campaign is the host's: the
+mission goes out with the room, guests follow to the next battle with one button, and theirs is not
+touched. `node tools/front/campaigncheck.mjs` plays host and guest from the first battle into the second.
+
 ## What is on the screen
 
 Direction "The model", which Fabio picked on 24 December 2026 over two others: minimal, light, and small.

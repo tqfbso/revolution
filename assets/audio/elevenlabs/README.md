@@ -75,6 +75,7 @@ Added on 25 December 2026, when Fabio approved more credits from a new month: `v
 `voice-brigade-places` (Brigade), `voice-first-more`, `voice-second-more`, `voice-third-more` and
 `voice-tank-more`, by the same voices, 1,290 credits together. For the second map: `voice-brigade-strazna` and
 `voice-brigade-strazna-losing` (Brigade, flow `tgMe4S7OSiz1XsULwwel`), 598 credits.
+For the campaign: `voice-brigade-campaign` (Brigade, the same flow), 311 credits.
 
 The rest are `eleven_text_to_sound_v3`.
 

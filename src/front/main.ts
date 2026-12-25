@@ -23,6 +23,7 @@ import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, laid, UNITS } from '../sim/front/kinds';
+import { BATTLES, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
 import { type Dart, type Event, EYES, type Side, TAKE } from '../sim/front/war';
 import {
@@ -36,6 +37,8 @@ import {
   type Team,
 } from './coop/party';
 import { called, type Guesting } from './coop/team';
+import { current } from './campaign/sheets';
+import { finish, sample } from './campaign/store';
 import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
@@ -130,29 +133,50 @@ const icons = new Set<string>([
 
 async function start() {
   const invited = q.get('join');
+  const camp = q.has('campaign') && !invited ? current() : null;
+  /** the battle of the campaign this is, if it is one */
+  let mission: Mission | null = camp?.mission ?? sample(q.get('mission'));
   /** Nothing is saved of a battle that is only for pictures or measuring. */
-  const saves = !q.has('go') && !q.has('bench') && !q.has('auto') && !q.has('host');
-  const kept = saves && !invited ? (await matches()).filter((m) => m.map in SCENES) : [];
+  const saves = !['go', 'bench', 'auto', 'host', 'mission'].some((k) => q.has(k));
+  // The briefing of a battle offers to go on with that battle, the first sheet with any.
+  const kept =
+    saves && !invited
+      ? (await matches()).filter((m) => m.map in SCENES && (!camp || m.run === camp.mission.run))
+      : [];
   // The page opens where the battle to go on with is fought, unless another place was asked for.
   const first = kept.find((m) => m.id === q.get('match')) ?? kept[0];
-  const wanted = q.get('map') ?? first?.map ?? '';
+  const wanted = mission ? BATTLES[mission.battle].map : (q.get('map') ?? first?.map ?? '');
   const key = wanted in SCENES ? (wanted as MapKey) : 'brodna';
   const scene_ = SCENES[key];
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null), scene_.dry);
-  let level = (q.get('level') ?? 'easy') as Level;
+  let level = camp?.level ?? ((q.get('level') ?? 'easy') as Level);
   ui.level = level;
   let seed = Number(q.get('seed') ?? Date.now() % 9973);
   let chosen = false;
   /** friends on our side, if there are any */
   let team: Team | null = null;
+  const host: { it: Host | null } = { it: null };
   const loaded =
     q.has('go') || q.has('bench') || invited
       ? null
-      : ui.start(level, key, (l) => {
-          ui.level = level = l;
-          chosen = true;
-          begin?.();
-        });
+      : ui.start(
+          level,
+          key,
+          (l) => {
+            ui.level = level = l;
+            chosen = true;
+            begin?.();
+          },
+          mission
+            ? {
+                mission: () => mission!,
+                onHelp(help) {
+                  mission = { ...mission!, help };
+                  if (host.it) host.it.mission = mission;
+                },
+              }
+            : undefined,
+        );
   let begin: ((from?: Kept) => void) | null = null;
   /** the battle that friends go on with, for a guest */
   let theirs: Kept | undefined;
@@ -161,6 +185,7 @@ async function start() {
     ui.sheet = guestSheet(invited, key, (g, r) => {
       ({ seed } = r);
       ui.level = level = r.level;
+      mission = r.mission ?? null;
       team = g;
       if (r.saved)
         try {
@@ -173,11 +198,11 @@ async function start() {
     });
   else if (loaded) {
     const sheet = document.getElementById('sheet')!;
-    const host: { it: Host | null } = { it: null };
     openToFriends = friendsBox(sheet, {
       seed,
       map: key,
       level,
+      mission: () => mission,
       again: q.has('friends'),
       kept: !!first && first.map === key && (first.friends || q.has('match')),
       onHost(h) {
@@ -295,6 +320,7 @@ async function start() {
       from?.war.setup ?? {
         seed,
         map: key,
+        ...(mission && { mission }),
         computer: [auto, level],
         host: Number(q.get('host') ?? 0),
       },
@@ -360,7 +386,12 @@ async function start() {
     latest = n.at ?? latest;
     quiet = snd.radio(n.key, n.text, n.rate) + 0.5;
   };
-  const guide = steps(scene_.tips, (text, card) => ui.hint(text, card));
+  /** the same ground from the other bank, in a battle that starts there */
+  const stand = () => {
+    const { far } = scene_;
+    return far && mission && BATTLES[mission.battle].swap ? far : scene_;
+  };
+  let guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
   ui.onTips = (on) => guide.quiet(!on);
   ui.onLook = (x, z) => view.to(x, z, Math.min(view.dist, 160));
   ui.onSound = () => snd.mute();
@@ -639,6 +670,15 @@ async function start() {
           id: `g${++gained}`,
           text: gives(e),
           at: [x, town.height(x, z) + 4, z],
+          t: p.now,
+        });
+    } else if (e.t === 'arrived') {
+      const [x, z] = [e.u.x / M, e.u.z / M];
+      if (e.u.side === p.me)
+        gains.push({
+          id: `g${++gained}`,
+          text: `${e.people} people`,
+          at: [x, town.height(x, z) + 9, z],
           t: p.now,
         });
     } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
@@ -1113,7 +1153,7 @@ async function start() {
       pin(
         o.key,
         `tag s${h}${taking ? ' taking' : ''}`,
-        `${text[0].toUpperCase()}${text.slice(1)} ${what}`,
+        `${text[0].toUpperCase()}${text.slice(1)} ${w.goal.waiting[i] ? `<span class="folk">${w.goal.waiting[i]} people</span>` : ''}${what}`,
         [o.x, town.height(o.x, o.z) + 14, o.z],
         view.dist > 60,
         true,
@@ -1165,7 +1205,7 @@ async function start() {
         answered = p.now;
         net.unshift(s);
       },
-      did: guide.did,
+      did: (what) => guide.did(what),
     });
   /** none before the start: nobody gives orders yet */
   let hand: ReturnType<typeof makeHand> | null = q.has('go') || q.has('bench') ? makeHand() : null;
@@ -1173,10 +1213,19 @@ async function start() {
     pads.length = ruins.length = 0;
     feet.clear();
     unknown.clear();
-    if (!from) {
-      for (const b of p.war.buildings) clearFor(b);
-      return;
-    }
+    if (!from) for (const b of p.war.buildings) clearFor(b);
+    else again(from);
+    // What fell in earlier battles is down already.
+    unseen = true;
+    p.war.ground.fallen.forEach((down, h) => {
+      if (!down || wrecked.has(h)) return;
+      wrecked.add(h);
+      fell(h);
+    });
+    unseen = false;
+  };
+  /** Everything that a saved battle has done to the town. */
+  const again = (from: Kept) => {
     // The two command posts were there from the start; everything else happens once more.
     for (const b of p.war.buildings.slice(0, 2)) clearFor(b);
     unseen = true;
@@ -1185,6 +1234,7 @@ async function start() {
       const e = event(r, p.war.buildings);
       if (!e) continue;
       past.push(r);
+      if (e.t === 'fell') wrecked.add(e.house);
       happen(e);
     }
     unseen = false;
@@ -1203,25 +1253,26 @@ async function start() {
         fx.source({ x, y: town.height(x, z), z, left, every: 0.42, kind: 'screen', size: 5 });
     }
   };
+  const wrecked = new Set<number>();
   settle();
-  view.to(...scene_.base);
+  view.to(...stand().base);
   view.step(10);
   /** seconds into the way down from over the town to the base, at the start; past 1 it is over */
   let down = 9;
   const DOWN = 2.6;
   /** where it leads: to the base, or to where he was looking when he left */
-  let land_ = scene_.base;
+  let land_ = stand().base;
   /** his own command post in the middle, with the enemy's side ahead */
   const home = (): typeof land_ => {
     const b = p.war.buildings.find((o) => o.side === p.me && o.kind === 'command' && !o.dead);
-    const [x, z, dist, yaw] = scene_.base;
-    return b ? [b.x / M, b.z / M, dist, yaw + (p.me ? Math.PI : 0)] : [x, z, dist, yaw];
+    const [x, z, dist, yaw] = stand().base;
+    return b ? [b.x / M, b.z / M, dist, yaw] : [x, z, dist, yaw];
   };
   const run = () => {
     if (going) return;
     ui.begin();
     // Out of the miniature and down to the ground, right above the base all the way.
-    view.to(land_[0], land_[1], ...scene_.over);
+    view.to(land_[0], land_[1], ...stand().over);
     view.step(10);
     down = 0;
     snd.wake();
@@ -1413,6 +1464,7 @@ async function start() {
       build: __BUILD__,
       map: key,
       level,
+      ...(mission && { run: mission.run, battle: mission.battle }),
       played: Math.round(p.now),
       data: JSON.stringify(data),
     };
@@ -1484,7 +1536,7 @@ async function start() {
       down += dt / DOWN;
       const k = Math.min(1, down);
       const e = k * k * (3 - 2 * k);
-      const [a, b] = [[land_[0], land_[1], ...scene_.over], land_];
+      const [a, b] = [[land_[0], land_[1], ...stand().over], land_];
       const to = (i: number) => a[i] + (b[i] - a[i]) * e;
       view.to(to(0), to(1), a[2] * (b[2] / a[2]) ** e, to(3));
     }
@@ -1520,8 +1572,12 @@ async function start() {
       party?.step(scene_.wide);
       if (p.war.over !== null && !ended) {
         ended = true;
+        const m = mission;
+        const guest = !!team && !team.host;
+        // The campaign is the host's.
+        if (m && !guest) finish(m.run, resultOf(p.war, m.battle));
         saving = saving.then(() => forget(match.id));
-        setTimeout(() => ui.end(p), 6000);
+        setTimeout(() => ui.end(p, m ? { mission: m, guest, rejoin: comeBack } : undefined), 6000);
       }
     }
     sky.render();
@@ -1684,7 +1740,7 @@ async function start() {
         labels: spots,
       },
       views: [
-        ['base', ...scene_.base],
+        ['base', ...stand().base],
         ['bridge', 0, 20, 160, 0.4],
         ['among the men', -20, 20, 24, 0.4],
         ['from high', 0, -40, 400, 0.1],
@@ -1705,7 +1761,14 @@ async function start() {
   begin = (from) => {
     // The level is chosen on the first sheet: the war begins afresh with it.
     p = set(from);
-    if (from) ui.level = level = from.war.setup.computer[1] ?? level;
+    if (from) {
+      const { computer, mission: m = null } = from.war.setup;
+      ui.level = level = computer[1] ?? level;
+      mission = m;
+      if (host.it) host.it.mission = m;
+    }
+    guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
+    land_ = stand().base;
     if (team) {
       band(team);
       if (team.host) {
@@ -1727,6 +1790,8 @@ async function start() {
       land_ = from.view;
     } else land_ = home();
     run();
+    // What the battle is about, said once at its start.
+    if (mission && !from) hear(p.me, `open:${mission.risen ? 'risen' : mission.battle}`, 0, 0);
     ui.onSave = () => save(true);
     if (saves) stay();
   };

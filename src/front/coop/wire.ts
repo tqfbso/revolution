@@ -2,6 +2,7 @@
 // browser is never trusted to send something the rules can read.
 import { BUILDINGS, UNITS } from '../../sim/front/kinds';
 import type { Level } from '../../sim/front/commander';
+import { BATTLES, type Mission, readMission } from '../../sim/front/missions';
 import { type MapKey, MAPS } from '../../sim/front/places';
 import type { Order } from '../play';
 
@@ -41,6 +42,8 @@ export type Msg =
       map: MapKey;
       level: Level;
       live: boolean;
+      /** a battle of the host's campaign */
+      mission?: Mission;
       you: number;
       seats: Seat[];
       /** a battle gone on with: so many pieces of it follow, for whoever has none of it yet */
@@ -134,7 +137,21 @@ export function parse(v: unknown): Msg | null {
         return null;
       if (!int(saved, 0, PIECES)) return null;
       const all = seats.map((s: Any | null) => ({ name: clean(s?.name), here: s?.here === true }));
-      return { t: 'room', match, seed, map: map as MapKey, level, live, you, seats: all, saved };
+      const room = {
+        match,
+        seed,
+        map: map as MapKey,
+        level: level as Level,
+        live,
+        you,
+        seats: all,
+        saved,
+      };
+      if (m.mission === undefined) return { t: 'room', ...room };
+      const mission = readMission(m.mission);
+      return mission && BATTLES[mission.battle].map === map
+        ? { t: 'room', ...room, mission }
+        : null;
     }
     case 'saved':
       return int(m.i, 0, PIECES - 1) && text(m.s, PIECE) ? { t: 'saved', i: m.i, s: m.s } : null;

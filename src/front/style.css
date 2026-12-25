@@ -977,6 +977,93 @@ b {
 .soft + .seg {
   margin-top: 22px;
 }
+/* the first sheet shows a single battle or the campaign */
+.sheet #mode {
+  margin-bottom: 26px;
+}
+.sheet:not(.whole) .all,
+.sheet.whole .one {
+  display: none;
+}
+.sheet .lev {
+  margin-top: 22px;
+}
+.whole .lev {
+  margin-top: 26px;
+}
+.whole.begun .lev {
+  display: none;
+}
+.steps {
+  width: 340px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid #cdd0c9;
+  color: #4f5658;
+}
+.steps li b {
+  flex: 1;
+  font-weight: 600;
+}
+.steps li::before {
+  width: 9px;
+  height: 9px;
+  border: 2px solid #8d9496;
+  border-radius: 50%;
+  content: '';
+}
+.steps .next {
+  color: var(--ink);
+}
+.steps .next::before {
+  border-color: var(--ink);
+}
+.steps .won::before {
+  border-color: var(--ours);
+  background: var(--ours);
+}
+.steps .lost::before {
+  border-color: var(--theirs);
+  background: var(--theirs);
+}
+.quiet {
+  height: 40px;
+  color: #4f5658;
+  font-weight: 600;
+}
+.quiet:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.brief .where {
+  margin-bottom: 10px;
+}
+.brief h1.long {
+  margin-bottom: 22px;
+  font-size: 72px;
+}
+.brief .aim {
+  font-weight: 700;
+}
+.brief .offer {
+  margin: 20px 0 8px;
+}
+.brief .kept {
+  margin: 22px 0 0;
+}
+.brief > .quiet {
+  margin-top: 10px;
+}
+.tag .folk {
+  color: var(--ours);
+}
 /* battles to go on with */
 .kept {
   margin-bottom: 26px;
@@ -1064,7 +1151,8 @@ b {
   margin: 8px 0 0;
 }
 /* Open to friends: the sheet is about the saved battle (.same) or about a new one, not both. */
-.sheet.same.has:has(.friends.open) :is(.seg, .words > p.soft, .go, .kept > div ~ div),
+.sheet.same.has:has(.friends.open)
+  :is(.seg, .words > p.soft, .words > div > p.soft, .steps, .quiet, .go, .kept > div ~ div),
 .sheet:not(.same.has):has(.friends.open) .kept {
   display: none;
 }
@@ -1072,8 +1160,12 @@ b {
   margin-bottom: 26px;
   font-size: min(72px, 10vh);
 }
+/* Whoever invites friends has read what the battle is about. */
+.sheet:has(.friends.open) .brief > p:not(.where, .aim, .offer) {
+  display: none;
+}
 /* What the maps and the levels are like makes room for the friends. */
-.sheet:has(.friends.open) .words > .seg + p.soft {
+.sheet:has(.friends.open) .words :is(.one, .lev) > .seg + p.soft {
   visibility: hidden;
   height: 0;
   margin: 0;

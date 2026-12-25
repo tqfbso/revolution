@@ -210,6 +210,22 @@ export function report(key: string): Said | null {
       return one(both('hq:reserves'), 'The last reserves are on the road to you.');
     case 'theirreserves':
       return one(both('hq:theirreserves'), 'They are sending in their last reserves.');
+    case 'open':
+      return one(both(`hq:${key}`));
+    case 'enough':
+      return one(both('hq:enough'), 'That is enough of them. Every one more helps.');
+    case 'lasttrips':
+      return one(both('hq:lasttrips'), 'Two minutes left. Last trips now.');
+    case 'onair':
+      return one(both('hq:onair'), 'The castle is ours. We are on the air.');
+    case 'halfway':
+      return one(both('hq:halfway'), 'Half of it is out. They have heard it too.');
+    case 'wongoal':
+      return of === 'people'
+        ? one(both('hq:wongoal:people'), 'They are out. Fall back to the hills.')
+        : one(both('hq:wongoal:stay'), 'The whole country has heard it.');
+    case 'lostgoal':
+      return one(both('hq:lostgoal'), 'Time is up. We could not get them all out.');
     case 'held':
       return one(both('hq:held'), 'The town is ours.');
     case 'lostheld':
