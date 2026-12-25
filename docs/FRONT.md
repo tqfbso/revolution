@@ -240,6 +240,37 @@ person on Normal, half as much again on Hard. When its last hour comes the compu
 everything it has, on one front more, wherever a place is weakest. The numbers are in `GRIP` and
 `RESERVES` in `src/sim/front/war.ts` and in `PATIENCE` and `HELP` in `commander.ts`.
 
+## The campaign
+
+Three battles that link up. Each is an ordinary battle with a goal of its own, and what comes of it
+goes into the next. Nobody has to win to go on: whoever loses goes on with less.
+
+1. **Everyone out** (Brodna). We hold the town and cannot keep it. People wait at the square, the old
+   bridge and the bridgehead; the lorries that serve a place take ten of them at a time to the command
+   post. Enough of them within 18 minutes is a win. When a lorry is hit its passengers walk back, so
+   nobody is lost, only time.
+2. **The voice on the hill** (Strazna, winter). The enemy has the castle. Hold it for five minutes in
+   all, on Easy, while its transmitter calls the country. Losing it stops the clock, it does not turn back.
+3. **Home** (Brodna). Our base is where theirs was, and theirs where ours was. An ordinary battle, but
+   the enemy has dug in.
+
+What is handed on: up to `COMES` of those still standing (half of that after a defeat) and what is left
+in store; one volunteer for every 20 people brought out; the houses that fell in the first battle, which
+lie in ruins in the third, with more that fell in the winter; and if the call went out, two places of
+the town rise and are ours when the third begins. Before each battle one of three helpers may come along.
+
+`src/sim/front/missions.ts` holds all of it. A `Mission` is plain data in the `Setup` of a game; it can
+be saved and sent, and `optionsOf` turns it into the options of `war`. `Goal` in `war.ts` knows two sorts
+of goal. In a battle with a goal only the enemy can win by the grip on the town. Try it with
+`npx vite-node tools/front/campaign.ts easy 1`, or one battle: `... easy 1 castle`.
+
+The page is `src/front/campaign/`: `store.ts` how far this browser has come (localStorage
+`velna.campaign`, written once a battle is over), `story.ts` every word of the story, `sheets.ts` the
+sheets. `?campaign` plays the next battle; `?mission=leave|castle|home` opens any of them for a look, as
+if those before had gone well, and counts for nothing. With friends the campaign is the host's: the
+mission goes out with the room, guests follow to the next battle with one button, and theirs is not
+touched. `node tools/front/campaigncheck.mjs` plays host and guest from the first battle into the second.
+
 ## What is on the screen
 
 Direction "The model", which Fabio picked on 24 December 2026 over two others: minimal, light, and small.
@@ -296,6 +327,38 @@ friends can keep it. They type a name and join, before the start or in the middl
   new field in one, has to be added there.
 - Each sees where the others look (small map) and what they have selected (rings in their colour), and
   Alt-click points out a spot.
+
+## Saving a battle
+
+A battle can be left and gone on with another evening. What is saved is the war itself and not the
+orders, because the live page changes often and old orders would play out differently under new rules.
+
+- `Game.save()` writes down everything the rules carry from one tick to the next, through a `keep`
+  in each of `war.ts`, `ground.ts`, `commander.ts` and `attack.ts`. **A new variable of that sort has
+  to be added to the `keep` of its file.** `tests/saves.test.ts` goes on from a complete copy and fails
+  if a single number differs.
+- Only the ways to places are left out, because they would be a hundred times the rest. They are
+  found again when it is read, the same on every machine.
+- A new field of a soldier or a building starts, in an old battle, as it does for somebody new. When
+  a field goes or changes its meaning, raise `SAVED` in `keep.ts`: older battles are then turned down
+  politely. The battles in `tests/saves/` were written down by earlier versions and have to go on.
+
+On the page (`src/front/saves.ts`):
+
+- The battle is saved every 30 seconds of play, when the page is hidden and as it is closed, once it
+  is a minute old. Nothing has to be pressed; the menu says "Save and leave". A battle that is over is
+  deleted before the last sheet shows.
+- The first sheet opens on the map of the latest battle and offers "Continue"; up to three older ones
+  stand small under it. They live in this browser only: IndexedDB `velna`, and the one that was being
+  closed also in `localStorage`, because that is written before the page is gone.
+- What the battle did to the town is a short list of its own (`past.ts`). It happens once more, unseen,
+  when the battle is gone on with, so whatever leaves something behind has to be in `LASTS` there.
+- A battle of another build is tried for five seconds that nobody sees (`goesOn`). If it does not work,
+  the sheet says so in one line and takes it off the list.
+- With friends the host keeps the battle. "Continue" opens the same invitation link, and pressed again
+  sends the saved battle to everybody in pieces, then the orders since. Friends whose page is still
+  open come back by themselves. A guest's page saves only once it plays on alone.
+- `node tools/front/savecheck.mjs` tries all of it in a browser, `coopcheck.mjs` the part with friends.
 
 ## Models of the base
 

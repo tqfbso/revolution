@@ -197,3 +197,29 @@ On 25 December 2026 Fabio asked for the game to be pushed as far as it goes; a s
 - Changing the map loads the page again. It costs a second, and saves clearing a battlefield away.
 - A campaign can later link battles by handing `war` its options (map, supplies, reserves) and reading
   its tally. Nothing for that is built.
+
+## 015 The campaign is three battles, each a mission in the setup of an ordinary one
+
+Fabio's roadmap asked for battles that link up, so that what is won or lost changes the next. Started on
+25 December 2026, when he asked for the game to be finished as far as it goes.
+
+- A mission is plain data in `Setup`. Saving, friends and the tools need to know nothing else about it.
+- Defeat never ends the campaign. It is played with family, and half an army and an empty town that did
+  not rise are punishment enough.
+- What one battle leaves is seen in the next and not only counted: the same people stand at the base,
+  the same houses lie in ruins.
+- Three battles on two maps. A battle differs by its goal and by who holds what at the start.
+- The progress belongs to the browser of whoever hosts.
+
+## 016 A saved battle is its state, and lives in the browser
+
+On 25 December 2026 the coordinator of Fabio's project asked for long matches that can be left and gone
+on with, alone or with friends.
+
+- The state is saved and not the orders. Orders would be smaller, but the live page changes several
+  times a day, and every change of a rule would turn an old list of orders into another battle.
+- Only the browser keeps it. There is no server and no account, so a battle does not follow a player to
+  another computer, and clearing the browser's data deletes it.
+- With friends the host has the only copy. Two copies could go on separately and never meet again.
+- An older battle goes on whenever it can be read: new fields get their first value. That holds only
+  while `keep` in each file of the rules is looked after; the saved battles in `tests/saves/` watch it.

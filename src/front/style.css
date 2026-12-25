@@ -977,6 +977,224 @@ b {
 .soft + .seg {
   margin-top: 22px;
 }
+/* the first sheet shows a single battle or the campaign */
+.sheet #mode {
+  margin-bottom: 26px;
+}
+.sheet:not(.whole) .all,
+.sheet.whole .one {
+  display: none;
+}
+.sheet .lev {
+  margin-top: 22px;
+}
+.whole .lev {
+  margin-top: 26px;
+}
+.whole.begun .lev {
+  display: none;
+}
+.steps {
+  width: 340px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid #cdd0c9;
+  color: #4f5658;
+}
+.steps li b {
+  flex: 1;
+  font-weight: 600;
+}
+.steps li::before {
+  width: 9px;
+  height: 9px;
+  border: 2px solid #8d9496;
+  border-radius: 50%;
+  content: '';
+}
+.steps .next {
+  color: var(--ink);
+}
+.steps .next::before {
+  border-color: var(--ink);
+}
+.steps .won::before {
+  border-color: var(--ours);
+  background: var(--ours);
+}
+.steps .lost::before {
+  border-color: var(--theirs);
+  background: var(--theirs);
+}
+.quiet {
+  height: 40px;
+  color: #4f5658;
+  font-weight: 600;
+}
+.quiet:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.brief .where {
+  margin-bottom: 10px;
+}
+.brief h1.long {
+  margin-bottom: 22px;
+  font-size: 72px;
+}
+.brief .aim {
+  font-weight: 700;
+}
+.brief .offer {
+  margin: 20px 0 8px;
+}
+.brief .kept {
+  margin: 22px 0 0;
+}
+.brief > .quiet {
+  margin-top: 10px;
+}
+.tag .folk {
+  color: var(--ours);
+}
+/* battles to go on with */
+.kept {
+  margin-bottom: 26px;
+}
+.kept > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kept button {
+  color: #4a5052;
+}
+.kept .on {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 16px;
+  width: 340px;
+  padding: 13px 26px 14px;
+  border-radius: 32px;
+  background: var(--ink);
+  color: #fff;
+  text-align: left;
+}
+.kept .on b {
+  grid-row: span 2;
+  align-self: center;
+  font-size: 17px;
+  font-weight: 600;
+}
+.kept .on span {
+  font-size: 13px;
+  text-align: right;
+}
+.kept .on span + span {
+  color: #c3c6c0;
+}
+.kept .on:hover {
+  background: #3a4245;
+}
+.kept .on:disabled {
+  background: #c3c6c0;
+  color: #4a5052;
+  cursor: default;
+}
+.kept .on:disabled span {
+  color: inherit;
+}
+.kept button:not(.on, .x) {
+  display: flex;
+  white-space: nowrap;
+  gap: 10px;
+  height: 34px;
+  padding: 0 0 0 26px;
+  align-items: center;
+  font-size: 14px;
+}
+.kept button:not(.on, .x) b {
+  font-weight: 600;
+}
+.kept button:not(.on, .x):hover b {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.kept .on + .x {
+  margin-left: 4px;
+}
+.kept .x {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  opacity: 0;
+}
+.kept > div:hover .x,
+.kept .x:focus-visible,
+.kept .sure {
+  opacity: 1;
+}
+.kept .sure {
+  padding: 0 10px;
+  color: var(--theirs);
+  font-weight: 600;
+}
+.kept > .soft {
+  margin: 8px 0 0;
+}
+/* Open to friends: the sheet is about the saved battle (.same) or about a new one, not both. */
+.sheet.same.has:has(.friends.open)
+  :is(.seg, .words > p.soft, .words > div > p.soft, .steps, .quiet, .go, .kept > div ~ div),
+.sheet:not(.same.has):has(.friends.open) .kept {
+  display: none;
+}
+.sheet:has(.friends.open) h1 {
+  margin-bottom: 26px;
+  font-size: min(72px, 10vh);
+}
+/* Whoever invites friends has read what the battle is about. */
+.sheet:has(.friends.open) .brief > p:not(.where, .aim, .offer) {
+  display: none;
+}
+/* What the maps and the levels are like makes room for the friends. */
+.sheet:has(.friends.open) .words :is(.one, .lev) > .seg + p.soft {
+  visibility: hidden;
+  height: 0;
+  margin: 0;
+}
+.kept > div + div {
+  margin-top: 6px;
+}
+.kept > div ~ div ~ div {
+  margin-top: -2px;
+}
+.friends .other {
+  height: 30px;
+  margin-top: 10px;
+  color: #4a5052;
+  font-size: 14px;
+  font-weight: 600;
+}
+.friends .other:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+/* Only one thing on the sheet is the first to press. */
+.sheet.has:not(:has(.friends.open)) .go {
+  background: #d3d5cf;
+  color: var(--ink);
+}
+.sheet.has:not(:has(.friends.open)) .go:hover {
+  background: #c3c6c0;
+}
 .acts {
   display: flex;
   flex-wrap: wrap;

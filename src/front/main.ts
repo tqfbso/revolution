@@ -23,18 +23,22 @@ import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, laid, UNITS } from '../sim/front/kinds';
+import { BATTLES, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
-import { type Dart, EYES, type Side, TAKE } from '../sim/front/war';
+import { type Dart, type Event, EYES, type Side, TAKE } from '../sim/front/war';
 import {
   friendsBox,
   guestSheet,
   beatWith,
+  comeBack,
   type Host,
   partyPanel,
   SEAT,
   type Team,
 } from './coop/party';
 import { called, type Guesting } from './coop/team';
+import { current } from './campaign/sheets';
+import { finish, sample } from './campaign/store';
 import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
@@ -47,6 +51,20 @@ import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
 import { type Alert, miniMap } from './mini';
 import { type Building, footing, M, mm, type Order, play, TICK, TURN, type Unit } from './play';
+import { event, LASTS, type Row, row, shorter } from './past';
+import {
+  EVERY,
+  forget,
+  keep,
+  keepNow,
+  type Kept,
+  type Match,
+  matches,
+  received,
+  stay,
+  WORTH,
+} from './saves';
+import { goesOn } from '../sim/front/game';
 import { steady } from '../command/steady';
 import { steps } from './steps';
 import { PLACE, report, type Said } from './words';
@@ -89,8 +107,6 @@ const STOVES: Partial<Record<Building['kind'], P3[]>> = {
 };
 /** no groups yet */
 const NONE: ReadonlyMap<number, readonly Unit[]> = new Map();
-/** what the war says that leaves something behind */
-const LASTS = new Set(['hole', 'fell', 'lost', 'begun', 'built', 'blast']);
 /** metres from the middle of the small map to its edge */
 const MAKES: Make[] = [
   ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
@@ -116,41 +132,82 @@ const icons = new Set<string>([
 ]);
 
 async function start() {
-  const key = (q.get('map') ?? '') in SCENES ? (q.get('map') as MapKey) : 'brodna';
+  const invited = q.get('join');
+  const camp = q.has('campaign') && !invited ? current() : null;
+  /** the battle of the campaign this is, if it is one */
+  let mission: Mission | null = camp?.mission ?? sample(q.get('mission'));
+  /** Nothing is saved of a battle that is only for pictures or measuring. */
+  const saves = !['go', 'bench', 'auto', 'host', 'mission'].some((k) => q.has(k));
+  // The briefing of a battle offers to go on with that battle, the first sheet with any.
+  const kept =
+    saves && !invited
+      ? (await matches()).filter((m) => m.map in SCENES && (!camp || m.run === camp.mission.run))
+      : [];
+  // The page opens where the battle to go on with is fought, unless another place was asked for.
+  const first = kept.find((m) => m.id === q.get('match')) ?? kept[0];
+  const wanted = mission ? BATTLES[mission.battle].map : (q.get('map') ?? first?.map ?? '');
+  const key = wanted in SCENES ? (wanted as MapKey) : 'brodna';
   const scene_ = SCENES[key];
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null), scene_.dry);
-  let level = (q.get('level') ?? 'easy') as Level;
+  let level = camp?.level ?? ((q.get('level') ?? 'easy') as Level);
   ui.level = level;
   let seed = Number(q.get('seed') ?? Date.now() % 9973);
   let chosen = false;
   /** friends on our side, if there are any */
   let team: Team | null = null;
-  const invited = q.get('join');
+  const host: { it: Host | null } = { it: null };
   const loaded =
     q.has('go') || q.has('bench') || invited
       ? null
-      : ui.start(level, key, (l) => {
-          ui.level = level = l;
-          chosen = true;
-          begin?.();
-        });
+      : ui.start(
+          level,
+          key,
+          (l) => {
+            ui.level = level = l;
+            chosen = true;
+            begin?.();
+          },
+          mission
+            ? {
+                mission: () => mission!,
+                onHelp(help) {
+                  mission = { ...mission!, help };
+                  if (host.it) host.it.mission = mission;
+                },
+              }
+            : undefined,
+        );
+  let begin: ((from?: Kept) => void) | null = null;
+  /** the battle that friends go on with, for a guest */
+  let theirs: Kept | undefined;
+  let openToFriends = () => false;
   if (invited)
     ui.sheet = guestSheet(invited, key, (g, r) => {
       ({ seed } = r);
       ui.level = level = r.level;
+      mission = r.mission ?? null;
       team = g;
+      if (r.saved)
+        try {
+          theirs = received(r.saved, key);
+        } catch (e) {
+          fail(e);
+        }
       chosen = true;
-      begin?.();
+      begin?.(theirs);
     });
   else if (loaded) {
     const sheet = document.getElementById('sheet')!;
-    const host: { it: Host | null } = { it: null };
-    friendsBox(sheet, {
+    openToFriends = friendsBox(sheet, {
       seed,
       map: key,
       level,
+      mission: () => mission,
       again: q.has('friends'),
+      kept: !!first && first.map === key && (first.friends || q.has('match')),
       onHost(h) {
+        // He did not wait for it.
+        if (chosen) return;
         team = host.it = h;
         h.level = ui.level;
         beatWith(h);
@@ -163,7 +220,38 @@ async function start() {
       if (host.it) host.it.level = ui.level;
     });
   }
-  let begin: (() => void) | null = null;
+  /** the battle on the page, by the name it is saved under */
+  let match: { id: string; friends: boolean } = {
+    id: crypto.randomUUID?.() ?? `${Date.now()}`,
+    friends: false,
+  };
+  /** Goes on with a battle; false if this version of the game can not. */
+  const resume = (m: Match): boolean | 'later' => {
+    // Those he played it with find their way back by the same link.
+    if (m.friends && openToFriends()) return 'later';
+    try {
+      const o = JSON.parse(m.data) as Kept;
+      if (o.war.setup.map !== key) throw new Error('another map');
+      // Of another build: first tried where nobody sees it.
+      if (m.build !== __BUILD__ && !goesOn(field, o.war)) throw new Error('too old');
+      const was = match;
+      match = { id: m.id, friends: m.friends };
+      try {
+        begin!(o);
+      } catch (e) {
+        match = was;
+        throw e;
+      }
+      return (chosen = true);
+    } catch (e) {
+      console.warn('not gone on with:', e);
+      // One of this very build ought to have worked: it stays, for another try.
+      if (m.build !== __BUILD__) void forget(m.id);
+      return false;
+    }
+  };
+  if (loaded)
+    ui.offer(kept, first?.map === key ? first : undefined, resume, (m) => void forget(m.id));
 
   const [file, field] = await Promise.all([
     fetch(`${BASE}${scene_.town}`).then((r) => r.json()) as Promise<TownFile>,
@@ -224,13 +312,19 @@ async function start() {
 
   // ---------------------------------------------------------------- the war
   const auto = q.get('auto') as Level | null;
-  const set = () =>
-    play(field, town, {
-      seed,
-      map: key,
-      computer: [auto, level],
-      host: Number(q.get('host') ?? 0),
-    });
+  const set = (from?: Kept) =>
+    play(
+      field,
+      town,
+      from?.war.setup ?? {
+        seed,
+        map: key,
+        ...(mission && { mission }),
+        computer: [auto, level],
+        host: Number(q.get('host') ?? 0),
+      },
+      from?.war,
+    );
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
   scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
@@ -291,7 +385,12 @@ async function start() {
     latest = n.at ?? latest;
     quiet = snd.radio(n.key, n.text, n.rate) + 0.5;
   };
-  const guide = steps(scene_.tips, (text, card) => ui.hint(text, card));
+  /** the same ground from the other bank, in a battle that starts there */
+  const stand = () => {
+    const { far } = scene_;
+    return far && mission && BATTLES[mission.battle].swap ? far : scene_;
+  };
+  let guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
   ui.onTips = (on) => guide.quiet(!on);
   ui.onLook = (x, z) => view.to(x, z, Math.min(view.dist, 160));
   ui.onSound = () => snd.mute();
@@ -503,78 +602,94 @@ async function start() {
     }
   };
 
+  /** what the battle has done to the town so far */
+  let past: Row[] = [];
+  const happen = (e: Event) => {
+    if (unseen && !LASTS.has(e.t)) return;
+    if (e.t === 'shot') shot(e.m, m3(e.at), m3(e.to), e.trace, e.mg);
+    else if (e.t === 'strike') {
+      const [x, y, z] = m3(e.at);
+      const big = e.big / 1000;
+      fire.strike([x, y, z], e.wall, big);
+      if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
+    } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
+    else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
+    else if (e.t === 'grenade')
+      tossed.push({ a: m3(e.at), b: m3(e.to), t: 0, long: e.ticks * TICK });
+    else if (e.t === 'howl') {
+      const o = bodies.get(e.c);
+      if (o && p.seen(e.c)) fire.howl(o);
+      snd.howl(e.c.x / M, p.height(e.c.x / M, e.c.z / M) + 4, e.c.z / M);
+    } else if (e.t === 'launch') {
+      const [x, z] = [e.d.x / M, e.d.z / M];
+      fx.skirt(x, z, 0, 1, 1.2, 0.25, 2);
+    } else if (e.t === 'flak') {
+      // About the drone rather than into it: the rounds of an anti-air gun burst ahead of it.
+      const quick = e.c.kind === 'flak';
+      const [x, y, z] = m3(e.to).map((v) => v + (quick ? Math.random() - 0.5 : 0) * 5) as P3;
+      gun(e.c, m3(e.at), [x, y, z], false);
+      if (quick)
+        fx.puff({ x, y, z, size: 0.5, grow: 1.4, life: 1.3, alpha: 0.5, r: 0.2, g: 0.2, b: 0.2 });
+    } else if (e.t === 'downed') {
+      const [x, y, z] = m3(e.at);
+      drones.drop(e.d, x, y, z);
+      fire.strike([x, y, z], false, 1.6);
+      snd.play('impact', x, y, z, 0.5);
+    } else if (e.t === 'hole')
+      hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
+    else if (e.t === 'blast') {
+      const [x, y, z] = m3(e.at);
+      const r = e.r / M;
+      if (!unseen) fx.blast(x, y, z, r);
+      if (r > 0.7) land.scars.crater(x, z, r * 1.5);
+      if (!unseen) snd.boom(x, y, z, r);
+    } else if (e.t === 'smoke') {
+      const [x, z] = [e.x / M, e.z / M];
+      const y = town.height(x, z);
+      fx.source({ x, y, z, left: e.ticks * TICK - 12, every: 0.42, kind: 'screen', size: 5 });
+      snd.play('smoke', x, y, z, 1.1);
+    } else if (e.t === 'shell')
+      snd.whistle(e.x / M, town.height(e.x / M, e.z / M), e.z / M, e.ticks * TICK);
+    else if (e.t === 'knocked') {
+      const [x, z] = [e.c.x / M, e.c.z / M];
+      const y = p.height(x, z) + 1.4;
+      fx.blast(x, y - 0.6, z, 0.9);
+      snd.boom(x, y, z, 2);
+      smokes(x, y, z, e.c.kind === 'tank' || e.c.kind === 'howitzer' ? 1.7 : 1.4);
+    } else if (e.t === 'fell') fell(e.house);
+    else if (e.t === 'lost') lost(e.b);
+    else if (e.t === 'begun') clearFor(e.b);
+    else if (e.t === 'built') {
+      if (e.b.kind === 'pontoon') p.decks.push(e.b);
+    } else if (e.t === 'unloaded') {
+      const [x, z] = [e.u.x / M, e.u.z / M];
+      snd.play('unload', x, town.height(x, z), z, 0.8);
+      if (e.u.side === p.me && e.supplies + e.fuel)
+        gains.push({
+          id: `g${++gained}`,
+          text: gives(e),
+          at: [x, town.height(x, z) + 4, z],
+          t: p.now,
+        });
+    } else if (e.t === 'arrived') {
+      const [x, z] = [e.u.x / M, e.u.z / M];
+      if (e.u.side === p.me)
+        gains.push({
+          id: `g${++gained}`,
+          text: `${e.people} people`,
+          at: [x, town.height(x, z) + 9, z],
+          t: p.now,
+        });
+    } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
+  };
   /** One tick of the war, and everything it says happened. */
   const tock = () => {
     p.tick();
     const { events } = p.war;
     for (const e of events) {
-      if (unseen && !LASTS.has(e.t)) continue;
-      if (e.t === 'shot') shot(e.m, m3(e.at), m3(e.to), e.trace, e.mg);
-      else if (e.t === 'strike') {
-        const [x, y, z] = m3(e.at);
-        const big = e.big / 1000;
-        fire.strike([x, y, z], e.wall, big);
-        if (big > 1.5 || Math.random() < 0.3) snd.play('impact', x, y, z, 0.35 * big);
-      } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
-      else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
-      else if (e.t === 'grenade')
-        tossed.push({ a: m3(e.at), b: m3(e.to), t: 0, long: e.ticks * TICK });
-      else if (e.t === 'howl') {
-        const o = bodies.get(e.c);
-        if (o && p.seen(e.c)) fire.howl(o);
-        snd.howl(e.c.x / M, p.height(e.c.x / M, e.c.z / M) + 4, e.c.z / M);
-      } else if (e.t === 'launch') {
-        const [x, z] = [e.d.x / M, e.d.z / M];
-        fx.skirt(x, z, 0, 1, 1.2, 0.25, 2);
-      } else if (e.t === 'flak') {
-        // About the drone rather than into it: the rounds of an anti-air gun burst ahead of it.
-        const quick = e.c.kind === 'flak';
-        const [x, y, z] = m3(e.to).map((v) => v + (quick ? Math.random() - 0.5 : 0) * 5) as P3;
-        gun(e.c, m3(e.at), [x, y, z], false);
-        if (quick)
-          fx.puff({ x, y, z, size: 0.5, grow: 1.4, life: 1.3, alpha: 0.5, r: 0.2, g: 0.2, b: 0.2 });
-      } else if (e.t === 'downed') {
-        const [x, y, z] = m3(e.at);
-        drones.drop(e.d, x, y, z);
-        fire.strike([x, y, z], false, 1.6);
-        snd.play('impact', x, y, z, 0.5);
-      } else if (e.t === 'hole')
-        hole(e.house, m3(e.at), e.n[0] / 16384, e.n[1] / 16384, e.r / M, e.soot / 1000);
-      else if (e.t === 'blast') {
-        const [x, y, z] = m3(e.at);
-        const r = e.r / M;
-        if (!unseen) fx.blast(x, y, z, r);
-        if (r > 0.7) land.scars.crater(x, z, r * 1.5);
-        if (!unseen) snd.boom(x, y, z, r);
-      } else if (e.t === 'smoke') {
-        const [x, z] = [e.x / M, e.z / M];
-        const y = town.height(x, z);
-        fx.source({ x, y, z, left: e.ticks * TICK - 12, every: 0.42, kind: 'screen', size: 5 });
-        snd.play('smoke', x, y, z, 1.1);
-      } else if (e.t === 'shell')
-        snd.whistle(e.x / M, town.height(e.x / M, e.z / M), e.z / M, e.ticks * TICK);
-      else if (e.t === 'knocked') {
-        const [x, z] = [e.c.x / M, e.c.z / M];
-        const y = p.height(x, z) + 1.4;
-        fx.blast(x, y - 0.6, z, 0.9);
-        snd.boom(x, y, z, 2);
-        smokes(x, y, z, e.c.kind === 'tank' || e.c.kind === 'howitzer' ? 1.7 : 1.4);
-      } else if (e.t === 'fell') fell(e.house);
-      else if (e.t === 'lost') lost(e.b);
-      else if (e.t === 'begun') clearFor(e.b);
-      else if (e.t === 'built') {
-        if (e.b.kind === 'pontoon') p.decks.push(e.b);
-      } else if (e.t === 'unloaded') {
-        const [x, z] = [e.u.x / M, e.u.z / M];
-        snd.play('unload', x, town.height(x, z), z, 0.8);
-        if (e.u.side === p.me && e.supplies + e.fuel)
-          gains.push({
-            id: `g${++gained}`,
-            text: gives(e),
-            at: [x, town.height(x, z) + 4, z],
-            t: p.now,
-          });
-      } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
+      const r = row(e);
+      if (r) past.push(r);
+      happen(e);
     }
     events.length = 0;
   };
@@ -668,7 +783,10 @@ async function start() {
     // Each round of a burst is felt.
     if (u.fired !== f.fired && f.pose.startsWith('fire')) f.at = 0;
     f.fired = u.fired;
+    const fell = f.fresh && u.dead > 0 && p.since(u.dead) > 4;
     moveMan(f, tell(u, a), dt, people.clips, people.frame);
+    // He fell before this picture began: he lies there already.
+    if (fell) f.at = 99;
     f.y = p.height(f.x, f.z);
     f.kit = kit(u);
     f.hidden = u.house >= 0 || !p.seen(u);
@@ -692,7 +810,7 @@ async function start() {
           kick: 0,
           runL: u.id * 3,
           runR: u.id * 2,
-          burnt: 0,
+          burnt: u.dead && p.since(u.dead) > 4 ? 1 : 0,
           level: new THREE.Quaternion(),
           pace: u.speed / M,
           pitch: 0,
@@ -1034,7 +1152,7 @@ async function start() {
       pin(
         o.key,
         `tag s${h}${taking ? ' taking' : ''}`,
-        `${text[0].toUpperCase()}${text.slice(1)} ${what}`,
+        `${text[0].toUpperCase()}${text.slice(1)} ${w.goal.waiting[i] ? `<span class="folk">${w.goal.waiting[i]} people</span>` : ''}${what}`,
         [o.x, town.height(o.x, o.z) + 14, o.z],
         view.dist > 60,
         true,
@@ -1086,27 +1204,68 @@ async function start() {
         answered = p.now;
         net.unshift(s);
       },
-      did: guide.did,
+      did: (what) => guide.did(what),
     });
   /** none before the start: nobody gives orders yet */
   let hand: ReturnType<typeof makeHand> | null = q.has('go') || q.has('bench') ? makeHand() : null;
-  const settle = () => {
+  const settle = (from?: Kept) => {
     pads.length = ruins.length = 0;
     feet.clear();
     unknown.clear();
-    for (const b of p.war.buildings) clearFor(b);
+    if (!from) for (const b of p.war.buildings) clearFor(b);
+    else again(from);
+    // What fell in earlier battles is down already.
+    unseen = true;
+    p.war.ground.fallen.forEach((down, h) => {
+      if (!down || wrecked.has(h)) return;
+      wrecked.add(h);
+      fell(h);
+    });
+    unseen = false;
   };
+  /** Everything that a saved battle has done to the town. */
+  const again = (from: Kept) => {
+    // The two command posts were there from the start; everything else happens once more.
+    for (const b of p.war.buildings.slice(0, 2)) clearFor(b);
+    unseen = true;
+    past = [];
+    for (const r of from.past) {
+      const e = event(r, p.war.buildings);
+      if (!e) continue;
+      past.push(r);
+      if (e.t === 'fell') wrecked.add(e.house);
+      happen(e);
+    }
+    unseen = false;
+    // What burnt and smoked when he left does so still.
+    for (const u of p.war.units) {
+      const t = u.dead && !u.foot && !u.gone ? p.since(u.dead) : 1e9;
+      if (t > 150) continue;
+      const [x, z] = [u.x / M, u.z / M];
+      smokes(x, p.height(x, z) + 1.4, z, 1.4);
+      for (const s of fires.at(-1)!.from) s.left -= t;
+    }
+    for (const o of p.war.screens) {
+      const left = (o.until - p.war.tick) * TICK - 4;
+      const [x, z] = [o.x / M, o.z / M];
+      if (left > 0)
+        fx.source({ x, y: town.height(x, z), z, left, every: 0.42, kind: 'screen', size: 5 });
+    }
+  };
+  const wrecked = new Set<number>();
   settle();
-  view.to(...scene_.base);
+  view.to(...stand().base);
   view.step(10);
   /** seconds into the way down from over the town to the base, at the start; past 1 it is over */
   let down = 9;
   const DOWN = 2.6;
+  /** where it leads: to the base, or to where he was looking when he left */
+  let land_ = scene_.base;
   const run = () => {
     if (going) return;
     ui.begin();
-    // Out of the miniature and down to the base.
-    view.to(...scene_.over);
+    // Out of the miniature and down to the ground.
+    view.to(...stand().over);
     view.step(10);
     down = 0;
     snd.wake();
@@ -1272,6 +1431,64 @@ async function start() {
     for (const s of spotted)
       marks.round(s.x, s.z, 2 + (((s.until - t) / 260) % 4), SEAT[s.seat], 0.6, 2, true);
   };
+  // ---------------------------------------------------------------- saving
+  /** one after the other, so that a battle that is over does not come back */
+  let saving: Promise<unknown> = Promise.resolve();
+  let nextSave = EVERY;
+  /** The battle as it stands, or null when it is not for this page to keep: a guest's is kept by
+   * the friend whose battle it is. */
+  const taken = (asked: boolean): Match | null => {
+    if (!saves || !going || p.war.over !== null || (p.now < WORTH && !asked)) return null;
+    if (team && !team.host && team.line !== 'alone') return null;
+    if (team?.host && team.seats.length > 1) match.friends = true;
+    past = shorter(past);
+    const data: Kept = {
+      war: p.save(),
+      past,
+      // On the way down it is where that leads that counts.
+      view: down < 1 ? land_ : [view.look.x, view.look.z, view.dist, view.yaw],
+      groups: [...(hand?.groups ?? NONE)].map(([n, l]) => [n, l.map((u) => u.id)]),
+      guide: guide.at,
+    };
+    return {
+      ...match,
+      at: Date.now(),
+      build: __BUILD__,
+      map: key,
+      level,
+      ...(mission && { run: mission.run, battle: mission.battle }),
+      played: Math.round(p.now),
+      data: JSON.stringify(data),
+    };
+  };
+  const save = (asked: boolean): Promise<boolean> => {
+    nextSave = EVERY;
+    try {
+      const m = taken(asked);
+      if (!m) return Promise.resolve(false);
+      const done = saving.then(() => keep(m));
+      saving = done;
+      return done;
+    } catch (e) {
+      // The battle goes on, whatever happens to its copy.
+      console.warn('not saved:', e);
+      return Promise.resolve(false);
+    }
+  };
+  ui.canSave = () =>
+    saves && going && p.war.over === null && (!team || team.host || team.line === 'alone');
+  addEventListener('pagehide', () => {
+    try {
+      const m = taken(false);
+      if (m) keepNow(m);
+    } catch {
+      // The last half minute is lost, no more.
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) void save(false);
+  });
+
   /** The choices of a building keep by it, wherever the eye goes. */
   const fan = () => {
     const b = hand?.building;
@@ -1306,11 +1523,14 @@ async function start() {
     if (!going && document.getElementById('sheet')) return;
     const dt = Math.min(real, 0.1);
     if (going) playFor(dt);
+    if (going && (nextSave -= dt) < 0) void save(false);
     if (down < 1) {
       down += dt / DOWN;
       const k = Math.min(1, down);
       const e = k * k * (3 - 2 * k);
-      view.to(-150 - 36 * e, 120 + 106 * e, 430 * (125 / 430) ** e, -0.5 + 0.55 * e);
+      const [a, b] = [stand().over, land_];
+      const to = (i: number) => a[i] + (b[i] - a[i]) * e;
+      view.to(to(0), to(1), a[2] * (b[2] / a[2]) ** e, to(3));
     }
     view.step(dt);
     draw(Math.min(1, spare / TICK), dt);
@@ -1344,7 +1564,12 @@ async function start() {
       party?.step(scene_.wide);
       if (p.war.over !== null && !ended) {
         ended = true;
-        setTimeout(() => ui.end(p), 6000);
+        const m = mission;
+        const guest = !!team && !team.host;
+        // The campaign is the host's.
+        if (m && !guest) finish(m.run, resultOf(p.war, m.battle));
+        saving = saving.then(() => forget(match.id));
+        setTimeout(() => ui.end(p, m ? { mission: m, guest, rejoin: comeBack } : undefined), 6000);
       }
     }
     sky.render();
@@ -1507,7 +1732,7 @@ async function start() {
         labels: spots,
       },
       views: [
-        ['base', ...scene_.base],
+        ['base', ...stand().base],
         ['bridge', 0, 20, 160, 0.4],
         ['among the men', -20, 20, 24, 0.4],
         ['from high', 0, -40, 400, 0.1],
@@ -1525,25 +1750,44 @@ async function start() {
     const m = late[late.length >> 1];
     setShare(Math.max(LEAST, Math.min(1, Math.sqrt(ROOM / m))));
   }
-  begin = () => {
+  begin = (from) => {
     // The level is chosen on the first sheet: the war begins afresh with it.
-    p = set();
+    p = set(from);
+    if (from) {
+      const { computer, mission: m = null } = from.war.setup;
+      ui.level = level = computer[1] ?? level;
+      mission = m;
+      if (host.it) host.it.mission = m;
+    }
+    guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
+    land_ = stand().base;
     if (team) {
       band(team);
-      if (team.host) (team as Host).start();
-      else {
+      if (team.host) {
+        const text = from && JSON.stringify({ war: from.war, past: from.past, view: from.view });
+        (team as Host).start(text, p.war.tick);
+      } else {
         (team as Guesting).begin();
-        (team as Guesting).onOther = () => p.war.over === null && location.reload();
+        (team as Guesting).onOther = () => p.war.over === null && comeBack();
         ui.leave();
       }
     }
     figures.clear();
     bodies.clear();
-    settle();
+    settle(from);
     hand = makeHand();
+    if (from) {
+      hand.regroup(from.groups);
+      guide.from(from.guide);
+      land_ = from.view;
+    }
     run();
+    // What the battle is about, said once at its start.
+    if (mission && !from) hear(p.me, `open:${mission.risen ? 'risen' : mission.battle}`, 0, 0);
+    ui.onSave = () => save(true);
+    if (saves) stay();
   };
-  if (chosen) begin();
+  if (chosen) begin(theirs);
   loaded?.();
   void renderer.setAnimationLoop(frame);
   document.title = 'The Velna';

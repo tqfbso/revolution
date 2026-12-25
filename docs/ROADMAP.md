@@ -13,7 +13,8 @@ armies of 500 a side, co-op, and new models for the large base buildings.
 Finished on 25 December and not yet judged by him: varied town buildings, which he asked for on 24
 December. About 35 makes of house, landmarks, walls and roofs of different materials, and rubble that
 matches what fell. And a second map, Strazna: a village round a castle hill in winter, chosen on the
-start sheet, alone or with friends.
+start sheet, alone or with friends. And saving: a match, alone or with friends, saves itself and goes on
+another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015).
 
 ## Next
 
@@ -22,7 +23,8 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
 1. **Fabio's full match** with all of the above. What is not fun is fixed first. To watch: the black
    flash on zoom, sharpness after ten minutes, heat on his Mac.
 2. **Co-op with one family member.** Two real homes have never been connected.
-3. **A campaign** of linked battles. Parked by Fabio on 23 December 2026 in favour of single matches.
+3. **His campaign.** The three battles from start to end, alone or with friends. If they are fun, more
+   battles between them; a small raid without a base is the first idea.
 
 ## Later (no order, no promise)
 
@@ -36,8 +38,8 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
   (Russia, China, NATO, Rebels).
 - **Playing together:** units of one's own in co-op, a tougher enemy for more players (both Claude's
   ideas); player against player.
-- **Sound and saving:** radio that rarely repeats (Fabio, 23 December; costs ElevenLabs credits, so a
-  price first); save and continue.
+- **Sound:** radio that rarely repeats (Fabio, 23 December; costs ElevenLabs credits, so a
+  price first).
 
 ## Decided against
 

@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
+import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Link } from '../src/front/coop/link';
 import { guesting, hosting, type Team } from '../src/front/coop/team';
 import { type Entry, type Msg, order, pack, parse } from '../src/front/coop/wire';
 import type { Order } from '../src/front/play';
+import { received } from '../src/front/saves';
 import { openField } from '../src/sim/company/field';
-import { game } from '../src/sim/front/game';
+import { game, type Saved } from '../src/sim/front/game';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const field = openField(
@@ -41,8 +42,8 @@ function wire(): [Link, Link] {
 }
 
 /** One browser: a war, driven the way the page does it. */
-function screen(t: Team, seed: number) {
-  const g = game(field, { seed, computer: [null, 'easy'] });
+function screen(t: Team, seed: number, from?: Saved) {
+  const g = game(field, from?.setup ?? { seed, computer: [null, 'easy'] }, from);
   return {
     g,
     play(ticks: number) {
@@ -136,6 +137,55 @@ describe('playing with friends', () => {
     const none = screen(hosting({ build: 'b', match: 'n', seed: 7, map: 'brodna', name: '' }), 7);
     none.play(a.g.war.tick);
     expect(none.g.war.hash()).not.toBe(a.g.war.hash());
+  });
+
+  it('goes on with a saved battle, for friends who are there and who come later', async () => {
+    const text = gunzipSync(readFileSync('tests/saves/brodna-1.json.gz')).toString();
+    const from = () => JSON.parse(text) as Saved;
+    const { host, join, cut } = await party();
+    const bo = await join('Bo');
+    const a = screen(host, 0, from());
+    const at = a.g.war.tick;
+    host.start(text, at);
+    expect(bo.ready).toBe(true);
+    expect(bo.room!.saved).toBe(text);
+    const b = screen(bo, 0, JSON.parse(bo.room!.saved) as Saved);
+    host.give(go(-60000, 120000));
+    a.play(60);
+    host.flush();
+    b.play(1e9);
+    cut();
+    a.play(60);
+    host.flush();
+    bo.tend(3);
+    await later();
+    const cy = await join('Cy');
+    const c = screen(cy, 0, JSON.parse(cy.room!.saved) as Saved);
+    a.play(80);
+    host.flush();
+    for (const s of [b, c]) {
+      s.play(1e9);
+      expect(s.g.war.tick).toBe(at + 200);
+      expect(s.g.war.hash()).toBe(a.g.war.hash());
+    }
+    expect([bo.odd, cy.odd]).toEqual([-1, -1]);
+    expect(bo.same + cy.same).toBeGreaterThan(1);
+  });
+
+  it('refuses a saved battle that is none', () => {
+    const war = { v: 1, setup: { seed: 1, map: 'brodna', computer: [null, 'easy'] } };
+    const good = { war, past: [[1, 2]], view: [0, 0, 100, 0] };
+    const get = (o: unknown) => () => received(JSON.stringify(o), 'brodna');
+    expect(get(good)()).toMatchObject({ ...good, groups: [] });
+    for (const bad of [
+      null,
+      { ...good, war: null },
+      { ...good, view: [0, 0, 'x', 0] },
+      { ...good, past: {} },
+      { ...good, war: { ...war, setup: { ...war.setup, map: 'strazna' } } },
+      { ...good, war: { ...war, setup: { ...war.setup, computer: [null, 'god'] } } },
+    ])
+      expect(get(bad)).toThrow();
   });
 
   it('notices a war that has gone its own way', async () => {
