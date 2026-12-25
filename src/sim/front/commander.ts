@@ -5,6 +5,7 @@ import { iatan2, icos, idiv, isin, TRIG_ONE } from '../fixed';
 import { H, HALF } from '../company/field';
 import { nextInt, seedRng } from '../rng';
 import { type Aim, type Attack, attacks } from './attack';
+import { refill } from './keep';
 import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
 import {
   type Building,
@@ -938,7 +939,53 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     );
   };
 
+  /** All it remembers from one look to the next. */
+  const keep = () => ({
+    rng: rng[0],
+    memory,
+    parties,
+    waves,
+    next,
+    beaten,
+    calm,
+    stage,
+    put_by,
+    opened,
+    probed,
+    garrison,
+    lost,
+    held,
+    looked,
+    scouts,
+    hurt,
+    ops: ops.keep(),
+  });
+  type Kept = ReturnType<typeof keep>;
   return {
+    keep,
+    put(o: Kept) {
+      const was = keep();
+      // What has come in since the battle was saved keeps the value it starts with.
+      for (const k of Object.keys(was) as (keyof Kept)[])
+        if (o[k] === undefined) Object.assign(o, { [k]: was[k] });
+      rng[0] = o.rng;
+      ({ waves, next, beaten, calm, stage, put_by, opened, probed, scouts } = o);
+      refill(parties, o.parties);
+      refill(lost, o.lost);
+      refill(held, o.held);
+      refill(looked, o.looked);
+      const seen = [...o.memory];
+      memory.clear();
+      for (const [k, v] of seen) memory.set(k, v);
+      for (const [to, by] of [
+        [garrison, [...o.garrison]],
+        [hurt, [...o.hurt]],
+      ] as const) {
+        to.clear();
+        for (const k of by) to.add(k);
+      }
+      if (o.ops) ops.put(o.ops);
+    },
     /** What it orders this tick. */
     think(): Command[] {
       out.length = 0;

@@ -9,6 +9,7 @@ import { nextInt, seedRng } from '../rng';
 import { cellOf, cellX, cellZ, type Field, H, HALF, N } from '../company/field';
 import { dir, downhill } from '../company/ways';
 import { openGround, OWN, type Road } from './ground';
+import { change, changes, complete, refill } from './keep';
 import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
 import { type BattleMap, MAPS } from './places';
 
@@ -3676,7 +3677,118 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   sort();
   review();
 
+  // ---------------------------------------------------------------- saved and read back
+  const none = () => -1;
+  /** Everything that goes on from one tick to the next: a new variable of that sort belongs here
+   * too (tests/saves.test.ts plays on from it and compares). */
+  const keep = (exact = false) => ({
+    ground: g.keep(exact),
+    rng: rng[0],
+    units,
+    live,
+    buildings,
+    later,
+    screens,
+    eyes,
+    darts,
+    launched,
+    struck,
+    store,
+    tally,
+    holds,
+    inN: changes(inN, () => 0),
+    inSide: changes(inSide, none),
+    setUp: changes(setUp, none),
+    tick,
+    over,
+    grip,
+    goal,
+    called,
+    groups,
+    said,
+    heads: heads.map((h) => changes(h, none)),
+    links,
+    wide: wide.map((h) => changes(h, none)),
+    chain,
+    inView,
+    found,
+    sown,
+    fleet,
+    fallen,
+    paceOf,
+    wrecks,
+    placeRoads,
+    storeRoads,
+    strays,
+    bound,
+  });
+  type Kept = ReturnType<typeof keep>;
+  const put_ = (o: Kept) => {
+    const was = keep();
+    // What has come in since the battle was saved keeps the value it starts with.
+    for (const k of Object.keys(was) as (keyof Kept)[])
+      if (o[k] === undefined) Object.assign(o, { [k]: was[k] });
+    if (o.holds.length !== holds.length) throw new Error('another map');
+    if (o.units.some((u, i) => u.id !== i || !Object.hasOwn(UNITS, u.kind)))
+      throw new Error('units');
+    if (o.buildings.some((b, i) => b.id !== i || !Object.hasOwn(BUILDINGS, b.kind)))
+      throw new Error('buildings');
+    complete(o.units, units[0]);
+    complete(o.buildings, buildings[0]);
+    o.holds.forEach((h, i) => complete([h], holds[i]));
+    g.put(o.ground);
+    rng[0] = o.rng;
+    ({ live, launched, tick, over, groups, fallen } = o);
+    const lists: [unknown[], readonly unknown[]][] = [
+      [units, o.units],
+      [buildings, o.buildings],
+      [later, o.later],
+      [screens, o.screens],
+      [eyes, o.eyes],
+      [darts, o.darts],
+      [struck, o.struck],
+      [store, o.store],
+      [tally, o.tally],
+      [holds, o.holds],
+      [called, o.called],
+      [links, o.links],
+      [chain, o.chain],
+      [fleet, o.fleet],
+      [paceOf, o.paceOf],
+      [wrecks, o.wrecks],
+      [placeRoads, o.placeRoads],
+      [strays, o.strays],
+      [bound, o.bound],
+      ...[0, 1].flatMap((i): [unknown[], readonly unknown[]][] => [
+        [inView[i], o.inView[i]],
+        [found[i], o.found[i]],
+        [sown[i], o.sown[i]],
+      ]),
+    ];
+    for (const [to, by] of lists) if (to !== by) refill(to, by);
+    for (const [to, by] of [
+      [said, o.said],
+      [storeRoads, o.storeRoads],
+    ] as [Map<unknown, unknown>, Map<unknown, unknown>][]) {
+      const l = [...by];
+      to.clear();
+      for (const [k, v] of l) to.set(k, v);
+    }
+    Object.assign(grip, o.grip);
+    Object.assign(goal, o.goal);
+    change(inN, () => 0, o.inN);
+    change(inSide, none, o.inSide);
+    change(setUp, none, o.setUp);
+    for (const i of [0, 1]) {
+      change(heads[i], none, o.heads[i]);
+      change(wide[i], none, o.wide[i]);
+    }
+    events.length = 0;
+  };
+
   const self = {
+    keep,
+    put: put_,
     field: f,
     ground: g,
     map,

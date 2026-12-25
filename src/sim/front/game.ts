@@ -1,7 +1,9 @@
 // One game of the Velna: the war, whoever the computer plays, and the orders of everyone, carried
 // out at the start of the tick they are meant for.
 import type { Field } from '../company/field';
+import { FNV_OFFSET, hashArray } from '../hash';
 import { commander, EARNS, HELP, type Level, PATIENCE } from './commander';
+import { type Heap, read, SAVED, type Text, write } from './keep';
 import { type Mission, optionsOf } from './missions';
 import { type MapKey, MAPS } from './places';
 import { type Command, GRIP, RESERVES, type Side, START, war } from './war';
@@ -22,7 +24,30 @@ export interface Setup {
 
 export type Game = ReturnType<typeof game>;
 
-export function game(f: Field, { seed, map, computer, income, host, mission }: Setup) {
+/** A battle as it stood between two ticks. */
+export interface Saved {
+  v: number;
+  /** what the ground it was fought on adds up to: ways and houses go by its cells */
+  field: number;
+  setup: Setup;
+  text: Text;
+  /** the ways as they were, for tests; without them they are found again when it is read */
+  heaps?: Heap[];
+}
+const sums = new WeakMap<Field, number>();
+export const sumOf = (f: Field): number => {
+  let h = sums.get(f);
+  if (h === undefined) {
+    h = hashArray(FNV_OFFSET, f.houses);
+    for (const row of [f.foot, f.tracks, f.house]) h = hashArray(h, row);
+    sums.set(f, h);
+  }
+  return h;
+};
+
+/** `from`: a battle to go on with, of the same setup. Throws if this version can not. */
+export function game(f: Field, setup: Setup, from?: Saved) {
+  const { seed, map, computer, income, host, mission } = setup;
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
   const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
   const patience = (l: Level | null) => (l ? PATIENCE[l] : GRIP.seconds);
@@ -41,9 +66,29 @@ export function game(f: Field, { seed, map, computer, income, host, mission }: S
     l ? [commander(w, side as Side, l, seed * 7 + side + 1)] : [],
   );
   const waiting: Command[] = [];
+  const all = (exact: boolean) => ({
+    war: w.keep(exact),
+    minds: minds.map((m) => m.keep()),
+    waiting,
+  });
+  if (from) {
+    if (from.v !== SAVED) throw new Error('saved by another version');
+    if (from.field !== sumOf(f)) throw new Error('another map');
+    const o = read(from.text, from.heaps) as ReturnType<typeof all>;
+    w.put(o.war);
+    minds.forEach((m, i) => m.put(o.minds[i]));
+    waiting.push(...o.waiting);
+  }
   return {
     war: w,
     minds,
+    /** To be called between two ticks. */
+    save(exact = false): Saved {
+      const heaps: Heap[] = [];
+      const swap = (o: object) => w.ground.swap(o, exact);
+      const text = write(all(exact), swap, exact ? heaps : undefined);
+      return { v: SAVED, field: sumOf(f), setup, text, ...(exact && { heaps }) };
+    },
     /** To be carried out next tick. */
     give(c: Command) {
       waiting.push(c);
@@ -55,4 +100,20 @@ export function game(f: Field, { seed, map, computer, income, host, mission }: S
       w.step();
     },
   };
+}
+
+/** Whether a battle saved by an older build can be played on: it is read, and tried for some
+ * seconds that nobody sees. `write` refuses anything that is not a whole number by then. */
+export function goesOn(f: Field, from: Saved): boolean {
+  try {
+    const g = game(f, from.setup, from);
+    for (let i = 0; i < 100; i++) {
+      g.step();
+      g.war.events.length = 0;
+    }
+    g.save();
+    return true;
+  } catch {
+    return false;
+  }
 }
