@@ -192,6 +192,8 @@ the open. In return:
   **gun truck** tears up infantry and drones, the **rocket truck** puts twelve rockets on one stretch
   of ground, and the **crawler bomb** drives up to a tank or a bunker and goes off. None of them has
   armour. Their drones fly on a wire, which no jammer stops.
+- **Easy is tamed for them.** Cheap crowds come early, so on Easy the computer's Rebels earn 26% of a
+  person's income, not 35%, and send fewer at once (`TAME` in `commander.ts`).
 
 An army is an entry in `src/sim/front/armies.ts`: its units, buildings and cards, what it starts with,
 and four ways of fighting that can be switched on (`hides`, `tunnels`, `salvage`, `bottles`). Units and

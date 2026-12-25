@@ -1,12 +1,14 @@
 // Leaves a battle of the Velna and goes on with it, in a real browser: by closing the page, by the
 // menu, with a battle an older build saved, and with one that can not be read.
 //   npm run build && npx vite preview --port 4173 &   then   node tools/front/savecheck.mjs [pictures folder]
+// ARMIES=rebel,regular: the army of the battle that is left, and the computer's.
 /* global process, console, setTimeout, document, window, localStorage, indexedDB */
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
 const shots = process.argv[2];
+const armies = process.env.ARMIES?.split(',');
 const base = 'http://127.0.0.1:4173/front/';
 const more = 'test&renderer=webgl2&aa=1&shadow=256';
 const browser = await chromium.launch();
@@ -56,7 +58,7 @@ const state = (p) =>
   });
 let failed = '';
 try {
-  let p = await open('&seed=7');
+  let p = await open(`&seed=7${armies ? `&army=${armies[0]}&enemy=${armies[1]}` : ''}`);
   await until('the battlefield is loaded', p, loaded);
   check('nothing to go on with yet', !(await p.$('.kept')));
   await p.click('.go');
@@ -98,6 +100,14 @@ try {
   console.log('   ', JSON.stringify(was), JSON.stringify(now));
   if (now.tick === was.tick) check('exactly as it was', now.hash === was.hash);
   else check('from where it was', now.tick > was.tick && now.tick < was.tick + 200);
+  if (armies)
+    check(
+      'with the same armies',
+      await p.evaluate(
+        (a) => window.front.p.war.units.every((u) => u.army === a[u.side] || u.make >= 0),
+        armies,
+      ),
+    );
   check('with the group he had made', now.group === was.group && now.group > 0);
   await p.close();
 

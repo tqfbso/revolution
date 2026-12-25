@@ -162,6 +162,10 @@ export const LEVELS: Record<Level, Nerve> = {
 };
 /** What it earns against a person's 100. */
 export const EARNS: Record<Level, number> = { easy: 35, normal: 65, hard: 100 };
+/** Easy Rebels have less, and raise fewer: somebody new walks into every ambush. */
+const TAME = { earns: 26, room: 32 };
+export const earnsOf = (level: Level, army: Army) =>
+  level === 'easy' && army === 'rebel' ? TAME.earns : EARNS[level];
 /** For how many seconds it has to have the town in its grip to win; and its last reserves. */
 export const PATIENCE: Record<Level, number> = { easy: 480, normal: 300, hard: GRIP.seconds };
 export const HELP: Record<Level, Reserves> = {
@@ -217,7 +221,8 @@ interface Party {
 }
 
 export function commander(w: War, side: Side, level: Level, seed: number) {
-  const nerve = LEVELS[level];
+  const nerve = { ...LEVELS[level] };
+  if (level === 'easy' && w.armies[side] === 'rebel') nerve.room = TAME.room;
   const rng = new Uint32Array(1);
   seedRng(rng, seed);
   const roll = (n: number) => nextInt(rng, n);

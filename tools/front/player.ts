@@ -194,8 +194,10 @@ export function novice(o_: {
     }
     return false;
   };
-  /** A tunnel by the first two places over the river, as the tips say. */
+  /** A tunnel by the first two places over the river, as the tips say. He gives it up after three. */
+  let dug = 0;
   const mouths = (): boolean => {
+    if (dug > 2) return false;
     for (const q of ORDER.slice(4, 6)) {
       const p = PLACES.find((o) => o.key === q)!;
       if (
@@ -211,6 +213,7 @@ export function novice(o_: {
         const z = Math.round(p.z + Math.cos(k * 2.4) * k * 900);
         if (w.refuse(0, 'forward', x, z, 0, -1)) continue;
         g.give({ k: 'build', side: 0, units: [], kind: 'forward', x, z, yaw: 0, house: -1 });
+        dug++;
         return true;
       }
     }

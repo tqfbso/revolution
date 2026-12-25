@@ -1172,7 +1172,8 @@ async function start() {
         things.push({
           ...o,
           make: makeOf({ army: sides[0], side: 0, make: -1, kind: kind as UnitKind }),
-          paint: 0,
+          // A pickup the colour of sand, an olive gun truck, a brick-red rocket truck.
+          paint: kind === 'flak' ? 0.65 : kind === 'howitzer' ? 0.4 : 0.15,
           x,
           y,
           z,
@@ -1186,7 +1187,7 @@ async function start() {
         const f = figures.get(of('rifle')!)!;
         const [pose, kit_] = (
           {
-            rifle: ['aim', (1 << 1) | (1 << 8)],
+            rifle: [sides[0] === 'rebel' ? 'aimk' : 'aim', (1 << 1) | (1 << 8)],
             sniper: ['aimk', (1 << 9) | (1 << 7)],
             gunner: ['aimk', (1 << 2) | (1 << 4)],
             rocket: ['tube', (1 << 3) | (1 << 8)],
@@ -1194,7 +1195,10 @@ async function start() {
             engineer: ['idle', (1 << 1) | (1 << 4) | (1 << 8)],
           } as Record<string, [Figure['pose'], number]>
         )[kind];
-        men.push({ ...f, x, y, z, yaw, pose, at: 0.8, since: 9, kit: kit_, hidden: false });
+        // No two Rebels on the cards in the same clothes.
+        const seed =
+          sides[0] === 'rebel' ? ((Object.keys(UNITS).indexOf(kind) + 1) * 0.29) % 1 : f.seed;
+        men.push({ ...f, x, y, z, yaw, pose, at: 0.8, since: 9, kit: kit_, seed, hidden: false });
       }
     };
     view.step(10);
