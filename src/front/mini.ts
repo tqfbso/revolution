@@ -55,19 +55,19 @@ export function miniMap(
       g.fillStyle = c;
       g.fill();
     }
-    const img = g.getImageData(0, 0, PX, PX);
+    // Laid over the land, not mixed into it: reading a canvas back fails in some Safaris.
+    const img = new ImageData(PX, PX);
     for (let j = 0; j < PX; j++)
       for (let i = 0; i < PX; i++) {
         const y = town.ground((i + 0.5) / k - HALF, (j + 0.5) / k - HALF);
         if (y > -0.6) continue;
         // Half and half at the water's edge, so that it does not look like stairs.
-        const s = Math.min(1, (-0.6 - y) / 0.4);
-        [180, 196, 202].forEach((v, c) => {
-          const o = (j * PX + i) * 4 + c;
-          img.data[o] += (v - img.data[o]) * s;
-        });
+        img.data.set([180, 196, 202, 255 * Math.min(1, (-0.6 - y) / 0.4)], (j * PX + i) * 4);
       }
-    g.putImageData(img, 0, 0);
+    const water = document.createElement('canvas');
+    water.width = water.height = PX;
+    water.getContext('2d')!.putImageData(img, 0, 0);
+    g.drawImage(water, 0, 0);
     g.lineJoin = g.lineCap = 'round';
     const roads = town.file.roads.filter((r) => r[0] < 4).sort((a, b) => b[0] - a[0]);
     for (const top of [false, true])
