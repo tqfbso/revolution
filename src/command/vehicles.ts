@@ -87,7 +87,7 @@ const BARREL: Record<Make, number> = {
 const MAKES: readonly Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
 /** metres to where the plain model and the plainest take over, and the most drawn with each */
 const AWAY = [130, 320];
-const MOST = [40, 90, 240];
+const MOST = [40, 90, 600];
 
 /** Draws vehicles of these makes, and loads no others. */
 export async function machineView(makes = MAKES): Promise<MachineView> {

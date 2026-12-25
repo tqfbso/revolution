@@ -7,7 +7,7 @@ import { game } from '../../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../../src/sim/front/kinds';
 import type { Mission } from '../../src/sim/front/missions';
 import type { MapKey } from '../../src/sim/front/places';
-import { ROOM, type Unit } from '../../src/sim/front/war';
+import type { Unit } from '../../src/sim/front/war';
 
 /** the places in the order somebody new goes for them: his own bank, then over the bridges */
 const orderOf = (key: MapKey, battle = '') =>
@@ -79,7 +79,7 @@ export function novice(o_: {
         q.queue.length < 1,
     );
     const o = UNITS[kind];
-    if (!b || !w.afford(0, o) || w.used(0) + o.room * o.n > ROOM) return false;
+    if (!b || !w.afford(0, o)) return false;
     g.give({ k: 'train', side: 0, building: b.id, kind });
     return true;
   };
@@ -209,7 +209,7 @@ export function novice(o_: {
     w.events.length = 0;
     if (tell && w.tick % 2400 === 0)
       tell(
-        `--- ${w.tick / 1200} min ${PLACES.map((p, i) => `${p.key}:${w.holds[i].side}`).join(' ')} | us ${w.used(0)}/${ROOM} ${JSON.stringify(w.store[0])} | them ${w.used(1)} tanks ${w.live.filter((u) => u.side === 1 && u.kind === 'tank').length} ${JSON.stringify(w.store[1])}`,
+        `--- ${w.tick / 1200} min ${PLACES.map((p, i) => `${p.key}:${w.holds[i].side}`).join(' ')} | us ${w.used(0)} ${JSON.stringify(w.store[0])} | them ${w.used(1)} tanks ${w.live.filter((u) => u.side === 1 && u.kind === 'tank').length} ${JSON.stringify(w.store[1])}`,
       );
   }
   const mine = w.holds.filter((h) => h.side === 0).length;

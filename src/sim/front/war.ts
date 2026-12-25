@@ -33,8 +33,9 @@ export interface Group {
   x: number;
   z: number;
   n: number;
-  /** how far short of it a howitzer stays */
+  /** how far short of it a howitzer stays, and a drone pilot */
   back: number;
+  far: number;
   /** how many set out */
   all: number;
   /** the pace of the slowest, when they are to arrive together */
@@ -331,6 +332,10 @@ export const DART = {
   guns: 320000,
   small: 60000,
 };
+/** Drone pilots: how far from what they are to attack they stop, out of reach of a rifle, a machine
+ * gun and a carrier; how near an enemy lets them go no further toward him, and how near one makes
+ * them move back; how far they go from where they were put. */
+export const PILOT = { stand: 340000, keep: 250000, flee: 130000, stray: 90000 } as const;
 /** what brings drones down: rounds in a burst, how often it hits (in ten-thousandths), and the
  * ticks to the next */
 const AIR = {
@@ -362,9 +367,6 @@ export const MINES = {
   pace: 2400,
 } as const;
 
-/** The size of army a side may have, in `room`. Nobody is meant to come to it in an ordinary match:
- * it is what a computer can still move, draw and send to friends smoothly. */
-export const ROOM = 500;
 /** what comes to a command post by itself, in a minute */
 export const TRICKLE = { supplies: 200, fuel: 30 };
 /** what a person starts with */
@@ -738,8 +740,18 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     g.drop(q.foot);
     g.drop(q.tracks);
   };
-  /** Makes one group of some units bound for a place, each with a spot of its own there. */
-  const send = (list: Unit[], x: number, z: number, task: Task, spread = true) => {
+  const farOff = (u: Unit) => u.kind === 'howitzer' || u.kind === 'pilot';
+  /** Makes one group of some units bound for a place, each with a spot of its own there.
+   * `behind`: others go there with them, by another order; `foe`: to fight somebody there. */
+  const send = (
+    list: Unit[],
+    x: number,
+    z: number,
+    task: Task,
+    spread = true,
+    behind = false,
+    foe = task === 'hit',
+  ) => {
     if (!list.length) return;
     const lim = HALF - 8000;
     x = Math.max(-lim, Math.min(lim, Math.round(x)));
@@ -761,16 +773,17 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         const v = UNITS[u.kind].walk;
         if (!pace || v < pace) pace = v;
       }
+    const back =
+      !behind && list.every(farOff) ? 0 : Math.min(HOWL.behind, idiv(dist(x - mx, z - mz), 3));
     const q: Group = {
       id: groups++,
       foot: men.length ? g.road(false, x, z, cellsOf(men)) : null,
       tracks: cars.length ? g.road(true, x, z, cellsOf(cars)) : null,
       x,
       z,
-      // Howitzers go along with the others, but not all of the way.
-      back: list.every((u) => u.kind === 'howitzer')
-        ? 0
-        : Math.min(HOWL.behind, idiv(dist(x - mx, z - mz), 3)),
+      // Howitzers and drone pilots go along with the others, but not all of the way.
+      back,
+      far: foe ? PILOT.stand : back,
       n: list.length,
       all: list.length,
       pace,
@@ -1466,6 +1479,50 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         dist(b.x - x, b.z - z) < DART.jam,
     );
   const outdoors = (t: Target) => alive(t) && (isBuilding(t) ? t.house < 0 : !t.foot);
+  /** The nearest armed enemy on the ground his side sees within `r` of a pilot. */
+  const danger = (u: Unit, r: number): Unit | null => {
+    let best: Unit | null = null;
+    for (const e of inView[u.side]) {
+      if (e.dead || e.kind === 'pilot' || e.kind === 'engineer') continue;
+      if (e.kind === 'lorry' || e.kind === 'plough' || e.kind === 'howitzer') continue;
+      const d = dist(e.x - u.x, e.z - u.z);
+      if (d < r) [best, r] = [e, d];
+    }
+    return best;
+  };
+  /** A pilot fights from afar. True if he has come as near as he should: to what he was sent
+   * against, or to an enemy who is in his way. */
+  const enough = (u: Unit): boolean => {
+    const q = u.group;
+    if (u.kind !== 'pilot' || !q || u.task === 'rush') return false;
+    if (dist(q.x - u.x, q.z - u.z) < q.far && !byWater(u.x, u.z)) return true;
+    if ((tick + u.id) % 20) return false;
+    const e = danger(u, PILOT.keep);
+    // Away from them he may go.
+    if (e && dist(u.slotX - e.x, u.slotZ - e.z) < dist(u.x - e.x, u.z - e.z)) u.shy = tick + 21;
+    return false;
+  };
+  /** A pilot with nothing between him and an enemy close by: back, out of his way. */
+  const backOff = (u: Unit) => {
+    const e = danger(u, PILOT.flee);
+    if (!e) return;
+    const a = angle(u.x - e.x, u.z - e.z);
+    let best = -1;
+    for (let i = 0; i < 6; i++) {
+      const b = (a + roll(20480) - 10240) & 65535;
+      const d = 16000 + roll(18000);
+      const x = u.x + idiv(isin(b) * d, TRIG_ONE);
+      const z = u.z + idiv(icos(b) * d, TRIG_ONE);
+      if (dist(x - u.slotX, z - u.slotZ) > PILOT.stray || !g.clearLine(u.x, u.z, x, z, g.foot))
+        continue;
+      const v = coverAt(x, z) + idiv(d, 500);
+      if (v <= best) continue;
+      best = v;
+      [u.goX, u.goZ] = [x, z];
+      u.going = true;
+    }
+    if (best >= 0) u.shy = Math.max(u.shy, tick + s(6));
+  };
   /** What a drone would go for: armour first, then lorries, bunkers and guns. It needs no clear view
    * from the pilot, only that somebody of his side has seen it. */
   const prey = (side: Side, x: number, z: number, reach: number): Target | null => {
@@ -1935,19 +1992,21 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         continue;
       }
       const r = q.foot ?? q.tracks!;
-      for (const u of l) left[u.id] = g.along(r, u.x, u.z);
       for (const u of l) {
+        left[u.id] = g.along(r, u.x, u.z);
+        if (left[u.id] < 0) paceOf[u.id] = q.pace;
+      }
+      // The nearest to the end first, so that thousands can be gone through once.
+      const way = l
+        .filter((u) => left[u.id] >= 0)
+        .sort((a, b) => left[a.id] - left[b.id] || a.id - b.id);
+      let [sum, first, next] = [0, 0, 0];
+      for (const u of way) {
         const mine = left[u.id];
-        if (mine < 0) {
-          paceOf[u.id] = q.pace;
-          continue;
-        }
-        let sum = 0;
-        let n = 0;
         // Those who are far behind or ahead are on a march of their own.
-        for (const o of l)
-          if (left[o.id] >= 0 && Math.abs(left[o.id] - mine) < 90000)
-            [sum, n] = [sum + left[o.id], n + 1];
+        while (next < way.length && left[way[next].id] - mine < 90000) sum += left[way[next++].id];
+        while (mine - left[way[first].id] >= 90000) sum -= left[way[first++].id];
+        const n = next - first;
         // Vehicles go a little ahead.
         const off = mine - idiv(sum, n) + (u.foot ? 0 : 8000);
         const k = Math.max(550, Math.min(1700, 1000 + idiv(off, 22)));
@@ -2018,7 +2077,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
           else on = (idiv(tick, 80) + u.id) % 2 === 0;
           if (isBuilding(t) && e > 70000) on = true;
         }
-        if (d < 1300) {
+        if (d < 1300 || enough(u)) {
           u.there = true;
           if (u.task === 'go' || u.task === 'rush') rest(u);
         } else if (on && wayTo(u.group?.foot ?? null, u, u.slotX, u.slotZ, 24000)) {
@@ -2033,7 +2092,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         // Armour close by, and nothing to be done about it: out of its sight.
         else if (u.kind !== 'rocket' && (tick + u.id) % 40 === 20 && hunted(u)) refuge(u);
         // Somebody is close by and he can not get a shot: a few steps to where he can.
-        else if (!busy && u.task === 'idle' && !pinned && (tick + u.id) % 40 === 0) seek(u);
+        else if (u.kind === 'pilot') {
+          if ((tick + u.id) % 40 === 0) backOff(u);
+        } else if (!busy && u.task === 'idle' && !pinned && (tick + u.id) % 40 === 0) seek(u);
       }
       u.low = u.fear > 480 || (v === 0 && contact && u.cover < 50 && u.luck > 550);
       if (v > 0) {
@@ -3450,13 +3511,12 @@ export function war(f: Field, seed: number, opt: Options = {}) {
 
   // ---------------------------------------------------------------- orders
   const mine = (side: Side, ids: number[]): Unit[] => {
-    const out: Unit[] = [];
+    const out = new Set<Unit>();
     for (const id of ids) {
       const u = units[id];
-      if (u && u.side === side && !u.dead && !u.gone && u.kind !== 'lorry' && !out.includes(u))
-        out.push(u);
+      if (u && u.side === side && !u.dead && !u.gone && u.kind !== 'lorry') out.add(u);
     }
-    return out;
+    return [...out];
   };
   const own = (side: Side, id: number): Building | null => {
     const b = buildings[id];
@@ -3510,12 +3570,14 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       const h = c.house;
       if (h < 0 || h >= g.nHouses || g.fallen[h]) return false;
       const l = mine(side, c.units);
-      const men = l.filter((u) => u.foot);
-      const cars = l.filter((u) => !u.foot);
-      const [x, z] = [hw(h, H.x), hw(h, H.z)];
-      if (cars.length) send(cars, x, z, 'go');
-      if (!men.length) return cars.length > 0;
       const foe = inSide[h] === other(side);
+      // Pilots go in only by themselves, into a house with none of the others in it.
+      const enters = (u: Unit) => u.foot && (u.kind !== 'pilot' || (!foe && l.every(farOff)));
+      const men = l.filter(enters);
+      const cars = l.filter((u) => !enters(u));
+      const [x, z] = [hw(h, H.x), hw(h, H.z)];
+      if (cars.length) send(cars, x, z, 'go', true, men.length > 0, foe);
+      if (!men.length) return cars.length > 0;
       const free = foe ? 1 << 20 : holdsMen(h) - inN[h];
       place(x, z, g.foot);
       const near_ = men
@@ -3573,10 +3635,9 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
     if (c.k === 'train') {
       const o = UNITS[c.kind];
-      if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind) || b.queue.length >= 8)
-        return false;
+      if (!standing(b) || !BUILDINGS[b.kind].trains.includes(c.kind)) return false;
       if (o.needs && !has(side, o.needs)) return false;
-      if (!afford(side, o) || used(side) + o.room * o.n > ROOM) return false;
+      if (!afford(side, o)) return false;
       if (c.kind === 'lorry' && lorryRoom(side) < 1) return false;
       pay(side, o);
       b.queue.push({ kind: c.kind, left: o.time });

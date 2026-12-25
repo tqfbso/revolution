@@ -1,7 +1,7 @@
 // The lines between friends' browsers. They talk to each other directly (WebRTC); to find each
 // other they need a meeting point, the free public PeerJS broker. Nothing of ours runs on a server.
 // `?net=local` puts tabs of one browser in the place of the network, for tests.
-import { type Msg, parse } from './wire';
+import { type Msg, parse, wrap } from './wire';
 
 export interface Link {
   send(m: Msg): void;
@@ -26,7 +26,7 @@ interface Packet {
   /** the guest it is from or for */
   g: string;
   up: boolean;
-  m?: Msg;
+  m?: unknown;
   bye?: boolean;
 }
 const channel = (id: string) => new BroadcastChannel(`velna-${id}`);
@@ -47,7 +47,7 @@ function openLocal(id: string): Room {
     let l = all.get(g);
     if (!l) {
       l = link(
-        (m) => say({ g, m }),
+        (m) => say({ g, m: wrap(m) }),
         () => {
           all.delete(g);
           say({ g, bye: true });
@@ -74,7 +74,7 @@ function joinLocal(id: string): Link {
     say({ bye: true });
     ch.close();
   };
-  const l = link((m) => say({ m }), bye);
+  const l = link((m) => say({ m: wrap(m) }), bye);
   ch.onmessage = ({ data }: MessageEvent<Packet>) => {
     if (data.up || data.g !== g) return;
     if (data.bye) return l.onClose();
@@ -98,7 +98,7 @@ function through(c: Conn, after = () => {}): Link {
   let shut = false;
   const l = link(
     (m) => {
-      if (c.open) c.send(m);
+      if (c.open) c.send(wrap(m));
     },
     () => {
       shut = true;

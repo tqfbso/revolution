@@ -64,7 +64,36 @@ const int = (v: unknown, lo: number, hi: number): v is number =>
 const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length <= most;
 const spot = (o: Any) => int(o.x, -1e6, 1e6) && int(o.z, -1e6, 1e6);
 const id = (v: unknown) => int(v, 0, 1e6);
-const ids = (v: unknown): v is number[] => Array.isArray(v) && v.length <= 600 && v.every(id);
+/** the most units one order may name */
+const NAMED = 10000;
+/** Who an order names, as steps from one to the next: a letter for 1 to 26, else a signed number.
+ * A thousand soldiers then take about a thousand signs, and their order is kept. */
+const thin = (l: readonly number[]): string => {
+  let last = 0;
+  let s = '';
+  for (const n of l) {
+    const d = n - last;
+    s += d > 0 && d < 27 ? String.fromCharCode(96 + d) : d < 0 ? d : `+${d}`;
+    last = n;
+  }
+  return s;
+};
+const ids = (v: unknown): number[] | null => {
+  if (typeof v !== 'string' || v.length > FULL + PIECE || !/^([a-z]|[+-]\d{1,7})*$/.test(v))
+    return null;
+  let last = 0;
+  const l = (v.match(/[a-z]|[+-]\d+/g) ?? []).map(
+    (s) => (last += s.length > 1 ? Number(s) : s.charCodeAt(0) - 96),
+  );
+  return l.length <= NAMED && l.every(id) ? l : null;
+};
+/** A message as it goes over the line. */
+export function wrap(m: Msg): unknown {
+  const o = (q: Order) => ('units' in q ? { ...q, units: thin(q.units) } : q);
+  if (m.t === 'give') return { ...m, o: o(m.o) };
+  if (m.t === 'f') return { ...m, l: m.l.map(([tick, q]) => [tick, o(q)]) };
+  return m.t === 'look' ? { ...m, units: thin(m.units) } : m;
+}
 const TICKS = 2 ** 31;
 
 export function clean(name: unknown): string {
@@ -75,21 +104,21 @@ export function clean(name: unknown): string {
 export function order(v: unknown): Order | null {
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Any;
-  const { k, units, building, x, z } = o;
+  const { k, building, x, z } = o;
+  const units = ids(o.units);
   if (k === 'go')
-    return ids(units) && spot(o) && typeof o.rush === 'boolean'
+    return units && spot(o) && typeof o.rush === 'boolean'
       ? ({ k, units, x, z, rush: o.rush } as Order)
       : null;
   if (k === 'hit')
-    return ids(units) && int(o.unit, -1, 1e6) && int(building, -1, 1e6)
+    return units && int(o.unit, -1, 1e6) && int(building, -1, 1e6)
       ? { k, units, unit: o.unit, building }
       : null;
-  if (k === 'house')
-    return ids(units) && int(o.house, 0, 9999) ? { k, units, house: o.house } : null;
-  if (k === 'stop') return ids(units) ? { k, units } : null;
-  if (k === 'work') return ids(units) && id(building) ? ({ k, units, building } as Order) : null;
+  if (k === 'house') return units && int(o.house, 0, 9999) ? { k, units, house: o.house } : null;
+  if (k === 'stop') return units ? { k, units } : null;
+  if (k === 'work') return units && id(building) ? ({ k, units, building } as Order) : null;
   if (k === 'build')
-    return ids(units) &&
+    return units &&
       spot(o) &&
       typeof o.kind === 'string' &&
       Object.hasOwn(BUILDINGS, o.kind) &&
@@ -170,10 +199,12 @@ export function parse(v: unknown): Msg | null {
       const o = order(m.o);
       return o && { t: 'give', o };
     }
-    case 'look':
-      return spot(m) && ids(m.units) && int(m.seat, 0, PLAYERS - 1)
-        ? { t: 'look', seat: m.seat, x: m.x as number, z: m.z as number, units: m.units }
+    case 'look': {
+      const units = ids(m.units);
+      return spot(m) && units && int(m.seat, 0, PLAYERS - 1)
+        ? { t: 'look', seat: m.seat, x: m.x as number, z: m.z as number, units }
         : null;
+    }
     case 'mark':
       return spot(m) && int(m.seat, 0, PLAYERS - 1)
         ? { t: 'mark', seat: m.seat, x: m.x as number, z: m.z as number }
@@ -194,7 +225,7 @@ export function pack(l: readonly Entry[], to: number, hash?: number): Msg[] {
   let part: Entry[] = [];
   let size = 0;
   for (const e of l) {
-    const n = JSON.stringify(e).length + 1;
+    const n = JSON.stringify(wrap({ t: 'f', to: 0, l: [e] })).length;
     if (part.length && size + n > FULL) {
       out.push({ t: 'f', to: e[0], l: part });
       part = [];
