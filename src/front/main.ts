@@ -11,6 +11,7 @@ import { gunfire } from '../command/gunfire';
 import { greenery } from '../command/greenery';
 import { ground } from '../command/ground';
 import { houses } from '../command/houses';
+import { looks, stuffOf } from '../command/looks';
 import { light } from '../command/light';
 import { menView, type Figure } from '../command/men';
 import { BASE } from '../command/models';
@@ -400,6 +401,7 @@ async function start() {
   const fell = (id: number) => {
     const h = town.houses[id];
     if (!h) return;
+    const look = looks(town)[id];
     const heap: Heap = {
       x: h.x,
       y: h.base,
@@ -410,6 +412,9 @@ async function start() {
       hw: h.hw,
       high: Math.min(4.2, 1.1 + h.h * 0.22),
       up: 0,
+      stuff: stuffOf(look),
+      wall: look.paint,
+      roof: look.tile,
     };
     heaps.push(heap);
     if (unseen) {
