@@ -4,7 +4,6 @@
 import type { Field } from '../sim/company/field';
 import { game, type Setup } from '../sim/front/game';
 import { BUILDINGS } from '../sim/front/kinds';
-import { PLACES } from '../sim/front/places';
 import { type Building, type Command, TPS, type Unit } from '../sim/front/war';
 import { type Town, WATER } from '../command/town';
 
@@ -14,7 +13,6 @@ export const M = 1000;
 export const TURN = (2 * Math.PI) / 65536;
 export const mm = (v: number) => Math.round(v * M);
 
-export const places = PLACES.map((p) => ({ key: p.key, x: p.x / M, z: p.z / M, r: p.r / M }));
 /** the deck of a floating bridge */
 export const DECK = WATER + 0.65;
 
@@ -45,6 +43,8 @@ export function play(field: Field, town: Town, setup: Setup, me: 0 | 1 = 0) {
   return {
     me,
     war: w,
+    /** the ground both sides want, in metres */
+    places: w.map.places.map((o) => ({ ...o, x: o.x / M, z: o.z / M, r: o.r / M })),
     decks,
     tick() {
       keep();

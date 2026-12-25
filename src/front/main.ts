@@ -22,7 +22,7 @@ import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
 import { BUILDINGS, laid, UNITS } from '../sim/front/kinds';
-import { PLACES } from '../sim/front/places';
+import type { MapKey } from '../sim/front/places';
 import { type Dart, EYES, type Side, TAKE } from '../sim/front/war';
 import {
   friendsBox,
@@ -38,22 +38,12 @@ import { droneView } from './drones';
 import { LINES } from './lines';
 import { baseView, type Heap, type Pad, type Put } from './base';
 import { control } from './control';
+import { SCENES } from './maps';
 import { gives } from './glyphs';
 import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
 import { type Alert, miniMap } from './mini';
-import {
-  type Building,
-  footing,
-  M,
-  mm,
-  type Order,
-  places,
-  play,
-  TICK,
-  TURN,
-  type Unit,
-} from './play';
+import { type Building, footing, M, mm, type Order, play, TICK, TURN, type Unit } from './play';
 import { steps } from './steps';
 import { PLACE, report, type Said } from './words';
 
@@ -167,9 +157,11 @@ async function start() {
   }
   let begin: (() => void) | null = null;
 
+  const key: MapKey = 'brodna';
+  const scene_ = SCENES[key];
   const [file, field] = await Promise.all([
-    fetch(`${BASE}town.json`).then((r) => r.json()) as Promise<TownFile>,
-    loadField(),
+    fetch(`${BASE}${scene_.town}`).then((r) => r.json()) as Promise<TownFile>,
+    loadField(scene_.field),
   ]);
   const town = openTown(file);
   const roads = ways(town);
@@ -222,7 +214,12 @@ async function start() {
   // ---------------------------------------------------------------- the war
   const auto = q.get('auto') as Level | null;
   const set = () =>
-    play(field, town, { seed, computer: [auto, level], host: Number(q.get('host') ?? 0) });
+    play(field, town, {
+      seed,
+      map: key,
+      computer: [auto, level],
+      host: Number(q.get('host') ?? 0),
+    });
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
   scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
@@ -239,6 +236,7 @@ async function start() {
   const alerts: Alert[] = [];
   const mini = miniMap(
     town,
+    p.places,
     (x, z) => view.to(x, z),
     (x, z) => hand?.order(x, z, null),
     ui.spot,
@@ -844,7 +842,7 @@ async function start() {
     green.step(view.camera);
 
     if (!plain) {
-      places.forEach((o, i) => {
+      p.places.forEach((o, i) => {
         const h = w.holds[i].side;
         if (Math.hypot(o.x - view.look.x, o.z - view.look.z) < 560)
           marks.round(
@@ -984,11 +982,11 @@ async function start() {
   const spots = () => {
     if (plain) return;
     const w = p.war;
-    places.forEach((o, i) => {
+    p.places.forEach((o, i) => {
       const { side: h, taking } = w.holds[i];
       const text = PLACE[o.key].replace(/^the /, '');
       const k = (h === p.me ? w.rate(i) : 100) / 100;
-      const [supplies, fuel] = [PLACES[i].supplies, PLACES[i].fuel].map((v) => Math.floor(v * k));
+      const [supplies, fuel] = [o.supplies, o.fuel].map((v) => Math.floor(v * k));
       const what = taking
         ? `${h === p.me ? 'lost' : 'yours'} in ${TAKE - taking + 1} s`
         : gives({ supplies, fuel });
@@ -1058,7 +1056,7 @@ async function start() {
     for (const b of p.war.buildings) clearFor(b);
   };
   settle();
-  view.to(-186, 226, 125, 0.05);
+  view.to(...scene_.base);
   view.step(10);
   /** seconds into the way down from over the town to the base, at the start; past 1 it is over */
   let down = 9;
@@ -1067,7 +1065,7 @@ async function start() {
     if (going) return;
     ui.begin();
     // Out of the miniature and down to the base.
-    view.to(-150, 120, 430, -0.5);
+    view.to(...scene_.over);
     view.step(10);
     down = 0;
     snd.wake();

@@ -2,7 +2,7 @@
 import { laid } from '../sim/front/kinds';
 import type * as THREE from 'three/webgpu';
 import type { Town } from '../command/town';
-import { M, places, type Play } from './play';
+import { M, type Play } from './play';
 import { EYES } from '../sim/front/war';
 
 /** metres from the middle to the edge */
@@ -20,6 +20,7 @@ export interface Alert {
 
 export function miniMap(
   town: Town,
+  places: Play['places'],
   onLook: (x: number, z: number) => void,
   onOrder: (x: number, z: number) => void,
   /** the pointer is on a place, or on none of them: -1 */

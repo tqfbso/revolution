@@ -2,10 +2,13 @@
 // out at the start of the tick they are meant for.
 import type { Field } from '../company/field';
 import { commander, EARNS, type Level } from './commander';
+import { type MapKey, MAPS } from './places';
 import { type Command, type Side, START, war } from './war';
 
 export interface Setup {
   seed: number;
+  /** where it is fought, Brodna if not said; the Field has to be of the same place */
+  map?: MapKey;
   /** which sides the computer plays, and how well */
   computer: [Level | null, Level | null];
   /** for trying things out: what each side earns, in % of a person's */
@@ -16,10 +19,11 @@ export interface Setup {
 
 export type Game = ReturnType<typeof game>;
 
-export function game(f: Field, { seed, computer, income, host }: Setup) {
+export function game(f: Field, { seed, map, computer, income, host }: Setup) {
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
   const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
   const w = war(f, seed, {
+    map: map && MAPS[map],
     host,
     income: income ?? [earns(computer[0]), earns(computer[1])],
     // What it starts with, the computer has less of too.

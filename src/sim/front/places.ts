@@ -1,5 +1,5 @@
-// The ground both armies want, and where each of them starts. Lengths in mm, x east, z south, from
-// the north end of the river under the main bridge.
+// The maps a war can be fought on, as the rules know them: the ground both armies want, and where
+// each of them starts. The ground itself comes with it as a Field. Lengths in mm, x east, z south.
 const M = 1000;
 
 export interface Place {
@@ -20,7 +20,8 @@ const place = (key: string, x: number, z: number, supplies: number, fuel: number
   supplies,
   fuel,
 });
-export const PLACES: Place[] = [
+/** Brodna, with the north end of the river under the main bridge in the middle. */
+const BRODNA: Place[] = [
   place('south', -62, 150, 120, 0),
   place('west', -320, -20, 120, 0),
   place('works', 92, 520, 60, 60),
@@ -32,8 +33,20 @@ export const PLACES: Place[] = [
   place('station', -28, -500, 60, 60),
 ];
 
-/** Where each side's command post stands, and the way it faces. */
-export const BASES = [
-  { x: -196 * M, z: 236 * M, yaw: 24000 },
-  { x: 92 * M, z: -462 * M, yaw: 60000 },
-];
+export interface BattleMap {
+  key: string;
+  places: Place[];
+  /** where each side's command post stands, and the way it faces */
+  bases: { x: number; z: number; yaw: number }[];
+}
+export type MapKey = 'brodna';
+export const MAPS: Record<MapKey, BattleMap> = {
+  brodna: {
+    key: 'brodna',
+    places: BRODNA,
+    bases: [
+      { x: -196 * M, z: 236 * M, yaw: 24000 },
+      { x: 92 * M, z: -462 * M, yaw: 60000 },
+    ],
+  },
+};

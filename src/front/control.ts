@@ -2,7 +2,6 @@
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
 import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
-import { PLACES } from '../sim/front/places';
 import { DART, GROUND } from '../sim/front/war';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
@@ -561,7 +560,7 @@ export function control(o: {
             marks.round(b.x / M, b.z / M, BUILDINGS[b.kind].zone / M, COL.pick, 0.8, 9);
         w.holds.forEach((h, i) => {
           if (h.side === me)
-            marks.round(PLACES[i].x / M, PLACES[i].z / M, GROUND / M, COL.pick, 0.8, 9);
+            marks.round(p.places[i].x, p.places[i].z, GROUND / M, COL.pick, 0.8, 9);
         });
         // What this jammer would cover, and what the others do.
         if (kind === 'jammer') {

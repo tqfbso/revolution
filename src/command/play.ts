@@ -33,8 +33,8 @@ export const places: Place[] = PLACES.map((p) => ({
   r: p.r / M,
 }));
 
-export async function loadField(): Promise<Field> {
-  const packed = await fetch(`${BASE}field.bin`);
+export async function loadField(file = 'field.bin'): Promise<Field> {
+  const packed = await fetch(`${BASE}${file}`);
   if (!packed.ok || !packed.body) throw new Error('the ground did not load');
   const raw = packed.body.pipeThrough(new DecompressionStream('deflate-raw'));
   return openField(await new Response(raw).arrayBuffer());
