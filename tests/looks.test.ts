@@ -56,6 +56,7 @@ describe('what the houses of a town look like', () => {
     const bare = openTown({
       ...file,
       bridges: [],
+      spans: [],
       rails: [],
       squares: [],
       landmarks: [

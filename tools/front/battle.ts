@@ -1,21 +1,17 @@
 // Plays the Velna without a screen, computer against computer:
-//   npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet] [income, as 100,45]
+//   [MAP=key] npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet] [income, as 100,45]
 /* global console, process */
-import { readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
-import { openField } from '../../src/sim/company/field';
 import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
 import { UNIT_KINDS } from '../../src/sim/front/kinds';
-import { PLACES } from '../../src/sim/front/places';
+import { field, key, map } from './place';
 
-const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
-const f = openField(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 const [seed = '1', minutes = '10', a = 'normal', b = 'normal', quiet = '', earn = ''] =
   process.argv.slice(2);
 let t0 = performance.now();
-const g = game(f, {
+const g = game(field, {
   seed: Number(seed),
+  map: key,
   computer: [a as Level, b as Level],
   ...(earn && { income: earn.split(',').map(Number) as [number, number] }),
 });
@@ -73,7 +69,7 @@ for (let i = 0; i < Number(minutes) * 1200 && w.over === null; i++) {
       );
     });
     console.log(
-      `--- ${w.tick / 1200} min  ${w.holds.map((h, j) => `${PLACES[j].key}:${h.side}`).join(' ')}`,
+      `--- ${w.tick / 1200} min  ${w.holds.map((h, j) => `${map.places[j].key}:${h.side}`).join(' ')}`,
     );
     for (const l of line) console.log('   ', l);
   }

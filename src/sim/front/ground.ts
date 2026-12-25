@@ -5,7 +5,6 @@ import { icos, idiv, isin, isqrt, TRIG_ONE } from '../fixed';
 import { CELL, cellOf, cellX, cellZ, type Field, H, HALF, HOUSE_WORDS, N } from '../company/field';
 import { nearest, startWay, type Way, workOn } from '../company/ways';
 import { type BuildingKind, BUILDINGS, laid } from './kinds';
-import { PLACES } from './places';
 
 /** In `house`, numbers from here on are buildings of the armies. */
 export const OWN = 20000;
@@ -28,7 +27,8 @@ export interface Road {
 
 export type Ground = ReturnType<typeof openGround>;
 
-export function openGround(f: Field) {
+/** `from`: a point everybody can come to. */
+export function openGround(f: Field, from: { x: number; z: number }) {
   const n = N * N;
   const foot = f.foot.slice();
   // Vehicles like roads, but take to the grass for a shorter way.
@@ -68,7 +68,7 @@ export function openGround(f: Field) {
   const refill = () => {
     fresh[pass].fill(0);
     top = 0;
-    put(nearest(pass ? tracks : foot, PLACES[0].x, PLACES[0].z));
+    put(nearest(pass ? tracks : foot, from.x, from.z));
   };
   const flood = () => {
     pass = 0;
@@ -173,11 +173,11 @@ export function openGround(f: Field) {
   const roads: Road[] = [];
   const jobs: Road[] = [];
   const spare: Way[] = [];
-  /** a cell of the river at the edge, which no way ever reaches: looking for it takes in the map */
-  const never = Math.max(
-    0,
-    foot.findIndex((c, k) => !c && f.house[k] < 0 && f.height[k] < -30),
-  );
+  /** a cell no way ever reaches, in the river if there is one: looking for it takes in the map */
+  const shut = (deep: boolean) =>
+    foot.findIndex((c, k) => !c && f.house[k] < 0 && (!deep || f.height[k] < -30));
+  const river = shut(true);
+  const never = river < 0 ? Math.max(0, shut(false)) : river;
   const begin = (r: Road, need: number[]) => {
     const w = startWay(r.tracks ? tracks : foot, r.x, r.z, need, spare.pop());
     if (r.whole) w.need = [never];
@@ -441,6 +441,8 @@ export function openGround(f: Field) {
     place,
     inBox,
     water,
+    /** whether there is anything to lay a bridge over */
+    wet: river >= 0,
     road,
     drop,
     known,

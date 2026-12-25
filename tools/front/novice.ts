@@ -3,17 +3,12 @@
 // the river when it looks like enough. Uses no houses, mortars, drones or bridges of his own.
 //   npx vite-node tools/front/novice.ts [level] [first seed] [seeds] [minutes] [seconds an order] [loud] [size of an attack] [tips]
 /* global console, process */
-import { readFileSync } from 'node:fs';
-import { inflateRawSync } from 'node:zlib';
-import { openField } from '../../src/sim/company/field';
 import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../../src/sim/front/kinds';
-import { BASES, PLACES } from '../../src/sim/front/places';
 import { ROOM, type Unit } from '../../src/sim/front/war';
+import { field, key, map } from './place';
 
-const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
-const f = openField(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 const [
   level = 'easy',
   first = '1',
@@ -24,6 +19,7 @@ const [
   gather = '26',
   tips = '',
 ] = process.argv.slice(2);
+const { places: PLACES, bases: BASES } = map;
 const home = BASES[0];
 const far = BASES[1];
 /** the places in the order somebody new goes for them: his own bank, then over the bridges */
@@ -31,7 +27,7 @@ const ORDER = ['south', 'estate', 'works', 'west', 'cross', 'old', 'junction', '
 const near = ORDER.slice(0, 4);
 
 export function novice(seed: number, tell: (s: string) => void) {
-  const g = game(f, { seed, computer: [null, level as Level] });
+  const g = game(field, { seed, map: key, computer: [null, level as Level] });
   const w = g.war;
   const guards = new Map<string, Unit[]>();
   let force: Unit[] = [];

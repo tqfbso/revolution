@@ -85,15 +85,14 @@ export async function greenery(
     l.push(x, town.ground(x, z) - 0.05, z, rnd() * 6.283, size * (0.8 + rnd() * 0.42));
   };
 
-  const T = town.file.trees;
+  const T = town.line(town.file.trees);
   for (let k = 0; k + 1 < T.length; k += 2) {
-    const x = (T[k] / 4 - 1062) * 2;
-    const z = (T[k + 1] / 4 - 1112) * 2;
-    plant(rnd() < 0.6 ? 'lime' : 'birch', x, z, 0.9);
+    plant(rnd() < 0.6 ? 'lime' : 'birch', T[k], T[k + 1], 0.9);
   }
   // Woods and copses.
-  for (let z = -2300; z < 1900; z += 10.5)
-    for (let x = -2150; x < 1950; x += 10.5) {
+  const { x: mx, z: mz } = town.mid;
+  for (let z = mz - 2124; z < mz + 2076; z += 10.5)
+    for (let x = mx - 2074; x < mx + 2026; x += 10.5) {
       const px = x + (rnd() - 0.5) * 9;
       const pz = z + (rnd() - 0.5) * 9;
       const k = town.kind(px, pz);

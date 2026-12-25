@@ -5,7 +5,6 @@ import { iatan2, icos, idiv, isin, TRIG_ONE } from '../fixed';
 import { H, HALF } from '../company/field';
 import { nextInt, seedRng } from '../rng';
 import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
-import { BASES, PLACES } from './places';
 import {
   type Building,
   type Command,
@@ -167,6 +166,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   const roll = (n: number) => nextInt(rng, n);
   const foe: Side = side ? 0 : 1;
   const { ground: g, dist } = w;
+  const { places: PLACES, bases: BASES } = w.map;
   const home = BASES[side];
   const far = BASES[foe];
   const out: Command[] = [];
