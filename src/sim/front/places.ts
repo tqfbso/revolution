@@ -70,7 +70,7 @@ export const MAPS: Record<MapKey, BattleMap> = {
     places: STRAZNA,
     bases: [
       { x: -455 * M, z: -160 * M, yaw: 20000 },
-      { x: 462 * M, z: 212 * M, yaw: 52000 },
+      { x: 494 * M, z: 192 * M, yaw: 50500 },
     ],
   },
 };

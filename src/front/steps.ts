@@ -1,6 +1,7 @@
 // The first steps of somebody new, one line at a time. A step goes when it has been done, whether
 // or not it was asked for yet.
 import type { Card } from './hud';
+import type { Scene } from './maps';
 import type { Play } from './play';
 
 interface Step {
@@ -12,7 +13,7 @@ const ours = (p: Play) => p.war.holds.filter((h) => h.side === p.me).length;
 const up = (p: Play, kind: string, begun = false) =>
   p.war.buildings.some((b) => b.side === p.me && b.kind === kind && (begun || p.war.standing(b)));
 
-const STEPS: Step[] = [
+const steps_ = (tips: Scene['tips']): Step[] => [
   {
     text: 'Look around: move with W A S D, zoom with the mouse wheel or two fingers.',
     done: (_, did) => did.has('moved'),
@@ -23,11 +24,11 @@ const STEPS: Step[] = [
     done: (p) => up(p, 'barracks', true),
   },
   {
-    text: 'Your engineers are on it. Now drag a box around your riflemen and right-click the south bank, the ring north-east of your base.',
+    text: `Your engineers are on it. Now drag a box around your riflemen and right-click ${tips.near}, the ring ${tips.where} of your base.`,
     done: (p, did) => did.has('go') || ours(p) > 0,
   },
   {
-    text: 'Capture the south bank: get two soldiers there and clear out any enemies. Lorries will then bring its supplies to your base.',
+    text: `Capture ${tips.near}: get two soldiers there and clear out any enemies. Lorries will then bring its supplies to your base.`,
     done: (p) => ours(p) > 0,
   },
   {
@@ -54,7 +55,7 @@ const STEPS: Step[] = [
     done: (p) => up(p, 'bunker', true),
   },
   {
-    text: 'Get ready for enemy tanks. Train a rocket team, or build an anti-tank gun by the bridge.',
+    text: `Get ready for enemy tanks. Train a rocket team, or build an anti-tank gun ${tips.tanks}.`,
     card: { t: 'train', kind: 'rocket' },
     done: (p, did) => did.has('train:rocket') || up(p, 'gunpit', true) || up(p, 'armour', true),
   },
@@ -63,6 +64,14 @@ const STEPS: Step[] = [
     card: { t: 'build', kind: 'motors' },
     done: (p) => up(p, 'motors', true),
   },
+  ...(tips.more
+    ? [
+        {
+          text: tips.more,
+          done: (p: Play) => p.places.some((o, i) => o.sees && p.war.holds[i].side === p.me),
+        },
+      ]
+    : []),
   {
     text: (p) =>
       `Now go for the win. Hold ${p.war.grip.places} of the ${p.places.length} places for ${Math.round(p.war.grip.need[p.me] / 60)} minutes, or destroy the enemy command post.`,
@@ -83,7 +92,8 @@ const hunted = (p: Play) =>
   !up(p, 'jammer', true) &&
   !p.war.live.some((u) => u.side === p.me && !u.dead && (u.kind === 'ifv' || u.kind === 'flak'));
 
-export function steps(show: (text: string, card?: Card) => void) {
+export function steps(tips: Scene['tips'], show: (text: string, card?: Card) => void) {
+  const STEPS = steps_(tips);
   const did = new Set<string>();
   let i = 0;
   let quiet = false;

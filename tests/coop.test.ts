@@ -61,7 +61,7 @@ const go = (x: number, z: number, units = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 
 describe('playing with friends', () => {
   const party = async () => {
-    const host = hosting({ build: 'b', match: 'm', seed: 7, name: 'Ana' });
+    const host = hosting({ build: 'b', match: 'm', seed: 7, map: 'brodna', name: 'Ana' });
     let cut = () => {};
     const join = async (id: string, build = 'b') => {
       const g = guesting({
@@ -133,7 +133,7 @@ describe('playing with friends', () => {
     expect(queued).toBeGreaterThan(0);
 
     // The orders did count: without them it is another war.
-    const none = screen(hosting({ build: 'b', match: 'n', seed: 7, name: '' }), 7);
+    const none = screen(hosting({ build: 'b', match: 'n', seed: 7, map: 'brodna', name: '' }), 7);
     none.play(a.g.war.tick);
     expect(none.g.war.hash()).not.toBe(a.g.war.hash());
   });

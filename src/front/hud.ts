@@ -3,7 +3,9 @@
 // a building can do in a fan round the building itself. Nothing else shows until it is of use.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
 import { type Building, FIRE, GRIP, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
+import type { MapKey } from '../sim/front/places';
 import { gives, GLYPH } from './glyphs';
+import { SCENES } from './maps';
 import { model } from './model/model';
 import { TICK, type Play } from './play';
 import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
@@ -112,7 +114,8 @@ const arc = (i: number, n: number) => {
   return { x: 226 * Math.sin(a), y: 192 * Math.cos(a) };
 };
 
-export function hud(icon: (kind: string) => string | null) {
+export function hud(icon: (kind: string) => string | null, dry = false) {
+  const offered = dry ? BUILD.filter((k) => k !== 'pontoon') : BUILD;
   // ---------------------------------------------------------------- the top: stores, clock, menu
   const bar = div('bar', 'cap');
   const cell = (id: string, sign: string) =>
@@ -384,8 +387,8 @@ export function hud(icon: (kind: string) => string | null) {
   // The base first, then what is put up to hold ground.
   fill(
     rows[1],
-    BUILD.filter((k) => !HOLD.includes(k)).map(raise),
-    BUILD.filter((k) => HOLD.includes(k)).map(raise),
+    offered.filter((k) => !HOLD.includes(k)).map(raise),
+    offered.filter((k) => HOLD.includes(k)).map(raise),
   );
 
   /** What there is too little of, how many seconds until there is enough, and how much is there. */
@@ -575,7 +578,7 @@ export function hud(icon: (kind: string) => string | null) {
     const { side, taking } = play.war.holds[i];
     const who =
       side < 0 ? 'Nobody holds it.' : side === play.me ? 'You hold it.' : 'The enemy holds it.';
-    return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p>`;
+    return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p>${o.sees ? '<p>Whoever holds it sees far over open ground, but not into woods or behind houses.</p>' : ''}`;
   };
 
   /** The town is about to be won or lost: by whom, when, and what to do about it. */
@@ -937,26 +940,42 @@ export function hud(icon: (kind: string) => string | null) {
       s.remove();
     }, 1250);
   }
-  function start(level: Level, go: (level: Level) => void): () => void {
+  function start(level: Level, map: MapKey, go: (level: Level) => void): () => void {
     const s = div('sheet', 'sheet');
-    s.innerHTML = `<div class="words"><h1>The<br>Velna</h1><div class="seg">${Object.entries(LEVELS)
-      .map(([k, [n]]) => `<button data-l="${k}">${n}</button>`)
-      .join(
-        '',
-      )}</div><p class="soft"></p><div class="acts"><button class="go" disabled>Loading</button></div></div>`;
+    const seg = (what: 'm' | 'l', list: [string, string][]) =>
+      `<div class="seg">${list.map(([k, n]) => `<button data-${what}="${k}">${n}</button>`).join('')}</div>`;
+    s.innerHTML = `<div class="words"><h1>The<br>Velna</h1>${seg(
+      'm',
+      Object.entries(SCENES).map(([k, o]) => [k, o.name]),
+    )}<p class="soft">${SCENES[map].what}</p>${seg(
+      'l',
+      Object.entries(LEVELS).map(([k, [n]]) => [k, n]),
+    )}<p class="soft" id="level"></p><div class="acts"><button class="go" disabled>Loading</button></div></div>`;
     document.body.append(s);
-    self.sheet = model(s);
+    self.sheet = model(s, map);
+    s.querySelector(`[data-m="${map}"]`)!.classList.add('on');
     const mark = () => {
       s.querySelectorAll<HTMLElement>('[data-l]').forEach((b) =>
         b.classList.toggle('on', b.dataset.l === level),
       );
-      s.querySelector('.soft')!.textContent = LEVELS[level][1];
+      s.querySelector('#level')!.textContent = LEVELS[level][1];
     };
     s.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l]');
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l], [data-m]');
       if (!b) return;
-      level = b.dataset.l as Level;
-      mark();
+      const { l, m } = b.dataset;
+      if (l) {
+        level = l as Level;
+        mark();
+      } else if (m !== map) {
+        // Another place is another page: the battlefield of this one is already on its way.
+        s.querySelectorAll('[data-m]').forEach((o) => o.classList.toggle('on', o === b));
+        s.classList.add('swap');
+        const u = new URL(location.href);
+        u.searchParams.set('map', m!);
+        u.searchParams.set('level', level);
+        location.replace(u);
+      }
     });
     mark();
     const g = s.querySelector<HTMLButtonElement>('.go')!;
@@ -993,7 +1012,7 @@ export function hud(icon: (kind: string) => string | null) {
       .map(([n, x]) => `<div><dd>${x}</dd><dt>${n}</dt></div>`)
       .join('')}</dl><div class="acts"><button class="go">Play again</button></div></div>`;
     document.body.append(s);
-    self.sheet = model(s, won ? [0.25, 0.51, 0.74] : [0.71, 0.26, 0.18]);
+    self.sheet = model(s, w.map.key as MapKey, won ? [0.25, 0.51, 0.74] : [0.71, 0.26, 0.18]);
     s.querySelector<HTMLButtonElement>('.go')!.onclick = () => location.reload();
   }
   return self;
