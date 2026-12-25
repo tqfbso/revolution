@@ -3,7 +3,6 @@
 // the soldiers, the light and the sounds are those of src/command.
 import * as THREE from 'three/webgpu';
 import './style.css';
-import { createGovernor } from '../client/governor';
 import { noiseSharpness } from '../client/noisetex';
 import { bench } from '../command/bench';
 import { eye } from '../command/camera';
@@ -46,18 +45,20 @@ import { hud, type Level } from './hud';
 import { COL, marksView } from './marks';
 import { type Alert, miniMap } from './mini';
 import { type Building, footing, M, mm, type Order, play, TICK, TURN, type Unit } from './play';
+import { steady } from '../command/steady';
 import { steps } from './steps';
 import { PLACE, report, type Said } from './words';
 
 declare const __BUILD__: string;
 
 const q = new URLSearchParams(location.search);
-/** the most pixels worth drawing: a laptop driving a 5K screen would drown in more */
-const PIXELS = 4.6e6;
+/** the most pixels the scene is drawn with, before it is enlarged to the page: a laptop driving a
+ * 5K screen would drown in more */
+const PIXELS = Number(q.get('pixels') ?? 4.6e6);
 /** ms a still frame may take before the fight adds smoke and men to it */
 const ROOM = 10;
 /** the least of the full size it may be drawn at: under this, men turn to mush */
-const LEAST = 0.7;
+const LEAST = 0.6;
 /** wrecks that smoke at once */
 const BURN = 7;
 type P3 = [number, number, number];
@@ -186,14 +187,15 @@ async function start() {
     powerPreference: 'high-performance',
     // See-through, so a frame Safari fails to show leaves the grey of the page and not black.
     alpha: true,
+    // Only a finished picture is laid on the page: that needs no depth of its own.
+    depth: false,
   });
   document.body.prepend(renderer.domElement);
   document.body.append(build);
   const canvas = renderer.domElement;
   const view = eye(canvas, town.height);
   const size = () => {
-    const most = Math.sqrt(PIXELS / (innerWidth * innerHeight));
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2, most));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
     view.camera.aspect = innerWidth / innerHeight;
   };
@@ -235,6 +237,7 @@ async function start() {
   const sky = light(renderer, scene, view.camera, {
     shadow: Number(q.get('shadow') ?? 2048),
     samples,
+    pixels: PIXELS,
   });
 
   const alerts: Alert[] = [];
@@ -1133,7 +1136,7 @@ async function start() {
     // No finer cut left to make: shadows a frame older are the next least missed.
     sky.shadowsEvery = k > LEAST ? 2 : 3;
   };
-  const governor = createGovernor(1, () => share, setShare, { min: LEAST, wait: 8000 });
+  const pace = steady(() => share, setShare, { least: LEAST });
   const glass = () => {
     ui.refresh(p);
     ui.selected(p, hand?.units ?? [], hand?.building ?? null, hand?.groups ?? NONE);
@@ -1275,7 +1278,8 @@ async function start() {
   };
   const frame = () => {
     const t = performance.now();
-    if (sky.behind(t)) return;
+    // A screen that asks for 120 pictures a second gets 60: the rest would only be heat.
+    if (t - last < 9.5 || sky.behind(t)) return;
     const real = (t - last) / 1000;
     last = t;
     // Nobody sees it behind the first sheet: let the machine rest.
@@ -1329,7 +1333,7 @@ async function start() {
     fan();
     frames++;
     // Too slow for a while: draw fewer pixels.
-    if (going) governor.frame(t, real * 1000, performance.now() - t);
+    if (going) pace.frame(t, real * 1000, sky.took);
     // In the corner: what to quote when it feels slow.
     since += real;
     if (since > 1) {
@@ -1414,6 +1418,7 @@ async function start() {
         },
         mm,
         portrait,
+        sky,
         renderer,
         fx,
         fire,
