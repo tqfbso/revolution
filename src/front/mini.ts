@@ -58,7 +58,7 @@ export function miniMap(
       g.fillStyle = c;
       g.fill();
     }
-    // Laid over the land, not mixed into it: reading a canvas back fails in some Safaris.
+    // Laid over the land, not mixed into it: reading a canvas back is slow and can fail.
     const img = new ImageData(PX, PX);
     for (let j = 0; j < PX; j++)
       for (let i = 0; i < PX; i++) {

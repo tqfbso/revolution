@@ -352,8 +352,9 @@ sharpness.
 - `?pixels=` sets the most pixels, `?shadow=` the size of the shadow picture, `?aa=1` turns edge
   smoothing off.
 - A push to a `claude/` branch whose message holds `[mac]` and lines such as
-  `mac:name=front/?bench&only=chrome` opens those pages in Safari and Chrome on GitHub's Mac. Its
-  graphics chip is shared, so its times jump by several ms from run to run.
+  `mac:name=front/?bench` opens those pages in Chrome on GitHub's Mac. Its graphics chip is shared,
+  so its times jump by several ms from run to run. Safari shows nothing at all there, not even a
+  page of plain words, so the game has never been seen in Safari: that takes a real Mac.
 - Memory, 25 December 2026: 830 MB of pictures on the graphics card and 364 MB in the page
   (`renderer.info.memory`, and `performance.memory` after a clean-up). Most of the pictures are the
   2048-pixel ones of vehicles and base buildings.
