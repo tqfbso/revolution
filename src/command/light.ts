@@ -35,6 +35,7 @@ import { SunLight } from 'three/addons/lights/SunLight.js';
 import { fbm } from '../client/noisetex';
 import { SHADOW_ONLY } from './crowd';
 import { SunNode, turn } from './shade';
+import { SkyLight } from './skylight';
 
 SunLight.registerNode(SunNode as unknown as Parameters<typeof SunLight.registerNode>[0]);
 
@@ -84,42 +85,6 @@ function haze(at: THREE.Node<'vec3'>) {
  * instead of once per pixel. Turn the material's own fog off and mix by this. */
 export function airAt(at: THREE.Node<'vec3'>): THREE.Node<'vec4'> {
   return varying(vec4(air(normalize(at.sub(cameraPosition))), haze(at)));
-}
-
-/** Image-based light: an overcast sky, brighter to the south-east, wet earth below. */
-function skyLight(): THREE.DataTexture {
-  const w = 64;
-  const h = 32;
-  const data = new Float32Array(w * h * 4);
-  const d = new THREE.Vector3();
-  const c = new THREE.Color();
-  const zenith = new THREE.Color(0.5, 0.58, 0.68);
-  const rim = new THREE.Color(0.78, 0.8, 0.82);
-  const earth = new THREE.Color(0.11, 0.1, 0.085);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const th = ((y + 0.5) / h) * Math.PI;
-      const ph = ((x + 0.5) / w) * 2 * Math.PI;
-      d.set(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
-      if (d.y > 0) c.copy(rim).lerp(zenith, Math.pow(d.y, 0.5));
-      else
-        c.copy(rim)
-          .multiplyScalar(0.5)
-          .lerp(earth, Math.min(1, -d.y * 6));
-      const k = Math.pow(Math.max(0, d.dot(SUN)), 6);
-      const i = (y * w + x) * 4;
-      data[i] = c.r + k * 1.5;
-      data[i + 1] = c.g + k * 1.2;
-      data[i + 2] = c.b + k * 0.85;
-      data[i + 3] = 1;
-    }
-  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType);
-  t.mapping = THREE.EquirectangularReflectionMapping;
-  t.colorSpace = THREE.LinearSRGBColorSpace;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return t;
 }
 
 /** The sky you see: sheets of cloud with the sun somewhere behind them. */
@@ -228,7 +193,8 @@ export function light(
 
   const dome = skyDome();
   scene.add(dome);
-  scene.environment = skyLight();
+  // An overcast sky, brighter to the south-east, wet earth below.
+  scene.environmentNode = new SkyLight(SUN) as unknown as THREE.Node<'vec3'>;
   scene.environmentIntensity = 1.12;
   scene.fogNode = fog(air(normalize(positionWorld.sub(cameraPosition))), haze(positionWorld));
 
