@@ -6,9 +6,11 @@ import {
   float,
   Fn,
   If,
+  max,
   mix,
   normalLocal,
   normalWorldGeometry,
+  positionGeometry,
   positionLocal,
   positionWorld,
   smoothstep,
@@ -483,13 +485,11 @@ export async function baseView() {
         const q = positionWorld.xz;
         const small = fbm(q.mul(0.9));
         const c = trodden(small, fbm(q.mul(0.13))).mul(0.74);
-        // Snow that has slid and been trodden: none by the walls, more toward the foot of the bank.
+        // Snow, trodden through to the earth here and there by the walls and whole down the slope.
+        const down = smoothstep(0.02, 0.9, positionGeometry.y.negate());
+        const left = small.mul(0.5).add(fbm(q.mul(0.17)));
         return season.snow
-          ? mix(
-              c,
-              snow(small),
-              smoothstep(-1.4, 0.7, small.mul(0.5).add(fbm(q.mul(0.17)))).mul(0.8),
-            )
+          ? mix(c, snow(small), max(smoothstep(-1.6, 0.2, left).mul(0.88), down))
           : c;
       })();
       return m;
