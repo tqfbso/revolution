@@ -18,6 +18,8 @@ export interface TownFile {
   sheds: number[];
   farSide: number;
   farHeights: string;
+  /** what certain buildings are, by their number in `buildings`: see looks.ts */
+  landmarks?: [number, string][];
 }
 
 export const HOUSE = 1;
@@ -243,6 +245,7 @@ export function openTown(f: TownFile) {
     [14, 19],
     [20, 23],
   ]) {
+    if (to * 10 >= R.length) break;
     const at = (k: number) => [(R[k * 10 + 5] / 8 - U0) * 2, (R[k * 10 + 6] / 8 - V0) * 2];
     const [x0, z0] = at(from);
     const [x1, z1] = at(to);

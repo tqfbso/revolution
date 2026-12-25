@@ -135,6 +135,19 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
   a mine clearer once it knows of mines, sends engineers until then, and runs for it if it has neither.
   The numbers are in `MINES` in `src/sim/front/war.ts`.
 
+## The town's buildings
+
+Asked for by Fabio on 24 December 2026: "it's looking like everything is the same". The survey says
+where a house stands, its size, floors and sort; `src/command/looks.ts` picks one of some 35 makes for
+it from those numbers and from what stands round it, and `src/command/build.ts` draws that make. Every
+quarter of about 170 m has a taste of its own (villas, square houses of the 1970s, new ones with sun
+panels, wooden ones), long buildings cut up by the survey share one look, and the town hall, water
+tower, silos and round towers are kept apart from each other. A map names its own landmarks in
+`landmarks` in its `town.json`: pairs of a building's number and a make, such as `[1126, "spire"]`.
+
+All of this is only for the eye. Footprints, strength and sort of house come from `field.bin` as
+before, so a house may be drawn taller than the rules think but never lower.
+
 ## Great armies
 
 What keeps hundreds of units fast; look here before raising `ROOM` or adding to what each one does.
