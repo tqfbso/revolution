@@ -19,6 +19,7 @@ export interface Eye {
   camera: THREE.PerspectiveCamera;
   look: THREE.Vector3;
   dist: number;
+  readonly yaw: number;
   step(dt: number): void;
   to(x: number, z: number, dist?: number, yaw?: number): void;
   on: boolean;
@@ -68,6 +69,9 @@ export function eye(canvas: HTMLElement, height: (x: number, z: number) => numbe
     camera,
     look: new THREE.Vector3(),
     dist: 150,
+    get yaw() {
+      return now.yaw;
+    },
     on: true,
     reach: [-560, 500, -640, 600],
     to(x, z, dist, yaw) {

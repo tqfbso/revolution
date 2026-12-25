@@ -504,6 +504,13 @@ export function control(o: {
       return building;
     },
     groups: groups as ReadonlyMap<number, readonly Unit[]>,
+    /** The groups of a battle that is gone on with. */
+    regroup(l: readonly (readonly [number, readonly number[]])[]) {
+      for (const [n, ids_] of l) {
+        const g = ids_.map((i) => w.units[i]).filter((u) => u && u.side === me && !u.dead);
+        if (g.length) groups.set(n, g);
+      }
+    },
     pick,
     order,
     under,

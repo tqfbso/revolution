@@ -163,8 +163,46 @@ try {
     console.log(JSON.stringify(s));
     if (s.odd >= 0 || s.line !== 'open' || s.seats !== 3) failed = 'a page is out of step';
   }
-  await host.close({ runBeforeUnload: false });
+  // Long enough to be worth saving. Then he closes the page, and comes back another evening.
+  const left = await host.evaluate(() => {
+    while (window.front.p.war.tick < 1300) window.front.tock();
+    return window.front.p.war.tick;
+  });
+  await host.close({ runBeforeUnload: true });
   await until('the guest is told the host is gone', guest, () =>
+    /lost/.test(document.querySelector('#party').textContent),
+  );
+  const back = await page(`${base}?${more}`);
+  await until(
+    'the host is offered the battle',
+    back,
+    () => document.querySelector('.kept .on')?.disabled === false,
+  );
+  console.log('   ', await back.innerText('.kept'));
+  await back.click('.kept .on');
+  await until(
+    'the friends come back by themselves',
+    back,
+    () => document.querySelectorAll('.friends .list .who').length === 3,
+  );
+  await until('and he can go on', back, () => !document.querySelector('.kept .on').disabled);
+  await shot(back, 'host-back');
+  await back.click('.kept .on');
+  await until('it goes on for the host', back, () => !document.querySelector('#sheet'));
+  for (const [n, p] of Object.entries({ guest, late }))
+    await until(
+      `and for the ${n}, the same battle`,
+      p,
+      (t) =>
+        !document.querySelector('#sheet') &&
+        window.front.p.war.tick > t &&
+        window.front.team.same > 0 &&
+        window.front.team.odd < 0,
+      left,
+    );
+  await shot(guest, 'guest-back');
+  await back.close({ runBeforeUnload: false });
+  await until('the host is gone again', guest, () =>
     /lost/.test(document.querySelector('#party').textContent),
   );
   await guest.click('#party button');

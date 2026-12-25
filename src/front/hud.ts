@@ -6,6 +6,7 @@ import { type Building, FIRE, GRIP, ROOM, SERVE, TAKE, TRICKLE, type Unit } from
 import type { MapKey } from '../sim/front/places';
 import { gives, GLYPH } from './glyphs';
 import { SCENES } from './maps';
+import type { Match } from './saves';
 import { model } from './model/model';
 import { TICK, type Play } from './play';
 import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
@@ -71,6 +72,16 @@ const div = (id: string, cls = 'panel') => {
   return d;
 };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
+/** `Today, 9:40 pm`; of an earlier day only which */
+const when = (at: number) => {
+  const d = new Date(at);
+  const days = Math.round(
+    (new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5,
+  );
+  if (days === 1) return 'Yesterday';
+  if (days > 1) return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'long' });
+  return `Today, ${d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}`;
+};
 const number = (n: number) => n.toLocaleString('en');
 const big = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}`;
 /** `Riflemen`, without how many. */
@@ -205,6 +216,9 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     /** turns the sound on or off, and says whether it is off now */
     onSound: () => false,
     onTips: (() => {}) as (on: boolean) => void,
+    /** whether this page can keep the battle for another evening, and doing so */
+    canSave: () => false,
+    onSave: () => Promise.resolve(false),
     box,
     refresh,
     selected,
@@ -214,6 +228,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       document.body.classList.remove('before');
     },
     leave,
+    /** the battlefield is loaded */
+    ready: false,
     /** the miniature on the sheet that is up */
     sheet: null as ReturnType<typeof model> | null,
     /** Where the selected building is on the screen now, or null when it is out of sight. */
@@ -267,6 +283,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       say.style.top = `${y}px`;
     },
     start,
+    offer,
     end,
   };
   const shake = (e: HTMLElement) =>
@@ -301,7 +318,9 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const pop = (e: HTMLElement | null) => {
     for (const o of [help, menu]) o.hidden = o !== e || !o.hidden;
     sure = false;
-    menu.querySelector('[data-m=new]')!.textContent = 'New battle';
+    menu.querySelector('[data-m=new]')!.textContent = self.canSave()
+      ? 'Save and leave'
+      : 'New battle';
   };
   let telling = true;
   const tips = (on: boolean) => {
@@ -317,9 +336,14 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     if (what?.dataset.m === 'tips') tips(!telling);
     if (what?.dataset.m === 'help') return pop(help);
     if (what?.dataset.m === 'new') {
-      if (sure) return location.reload();
-      sure = true;
-      what.textContent = 'Leave this battle?';
+      if (sure) return home();
+      const ask = (text: string) => {
+        sure = true;
+        what.textContent = text;
+      };
+      if (!self.canSave()) return ask('Leave this battle?');
+      what.textContent = 'Saving';
+      void self.onSave().then((ok) => (ok ? home() : ask('Not saved. Leave?')));
     }
   });
   addEventListener('pointerdown', (e) => {
@@ -940,6 +964,122 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       s.remove();
     }, 1250);
   }
+  /** Back to the first sheet. */
+  const home = () => {
+    const u = new URL(location.href);
+    for (const k of ['friends', 'match', 'map']) u.searchParams.delete(k);
+    location.replace(u);
+  };
+  /** Battles to go on with, over the choices for a new one: the one that is at hand on a button of
+   * its own, the others small under it. `go` says whether it could be gone on with, or that the
+   * friends come first. */
+  function offer(
+    list: Match[],
+    now: Match | undefined,
+    go: (m: Match) => boolean | 'later',
+    drop: (m: Match) => void,
+  ) {
+    const s = document.getElementById('sheet');
+    if (!s || !list.length) return;
+    const box = document.createElement('div');
+    box.className = 'kept';
+    s.querySelector('h1')!.after(box);
+    const what = (m: Match) =>
+      `${SCENES[m.map as MapKey].name}, ${LEVELS[m.level as Level]?.[0] ?? m.level}, ${Math.max(1, Math.round(m.played / 60))} min`;
+    const button = (cls: string, ...parts: string[]) => {
+      const b = document.createElement('button');
+      b.className = cls;
+      b.append(
+        ...parts.map((t, i) => {
+          const e = document.createElement(i ? 'span' : 'b');
+          e.textContent = t;
+          return e;
+        }),
+      );
+      return b;
+    };
+    let note = '';
+    const paint = () => {
+      s.classList.toggle('has', !!now);
+      box.replaceChildren();
+      if (now) {
+        const m = now;
+        const b = button(
+          'on',
+          'Continue',
+          what(m),
+          when(m.at) + (m.friends ? ', with friends' : ''),
+        );
+        b.disabled = !self.ready;
+        b.onclick = () => {
+          b.disabled = true;
+          b.firstElementChild!.textContent = 'Loading';
+          // One picture first, so that the button says so.
+          requestAnimationFrame(() =>
+            setTimeout(() => {
+              const on = go(m);
+              if (on === 'later') return paint();
+              if (on) return leave();
+              note =
+                "That battle was saved by an older version of the game and can't be continued.";
+              list = list.filter((o) => o !== m);
+              now = undefined;
+              paint();
+            }, 30),
+          );
+        };
+        box.append(row(b, m));
+      }
+      if (note) {
+        const p = document.createElement('p');
+        p.className = 'soft';
+        p.textContent = note;
+        box.append(p);
+      }
+      for (const m of list) {
+        if (m === now) continue;
+        const b = button('', what(m), when(m.at));
+        b.onclick = () => {
+          if (m.map === map_) {
+            now = m;
+            note = '';
+            return paint();
+          }
+          // Fought somewhere else: that is another page, as with the choice of map.
+          const u = new URL(location.href);
+          u.searchParams.set('map', m.map);
+          u.searchParams.set('match', m.id);
+          location.replace(u);
+        };
+        box.append(row(b, m));
+      }
+    };
+    const map_ = s.querySelector<HTMLElement>('[data-m].on')!.dataset.m;
+    const row = (b: HTMLElement, m: Match) => {
+      const d = document.createElement('div');
+      const x = document.createElement('button');
+      x.className = 'x';
+      x.innerHTML = GLYPH.close;
+      x.ariaLabel = 'Delete this battle';
+      x.onclick = () => {
+        if (!x.classList.contains('sure')) {
+          x.classList.add('sure');
+          x.textContent = 'Delete';
+          return;
+        }
+        drop(m);
+        list = list.filter((o) => o !== m);
+        if (now === m) now = undefined;
+        paint();
+      };
+      d.append(b, x);
+      return d;
+    };
+    ready = paint;
+    paint();
+  }
+  /** what else waits for the battlefield to be loaded */
+  let ready = () => {};
   function start(level: Level, map: MapKey, go: (level: Level) => void): () => void {
     const s = div('sheet', 'sheet');
     const seg = (what: 'm' | 'l', list: [string, string][]) =>
@@ -987,6 +1127,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     return () => {
       g.disabled = false;
       g.textContent = 'Start battle';
+      self.ready = true;
+      ready();
     };
   }
   function end(p: Play) {

@@ -197,3 +197,16 @@ On 25 December 2026 Fabio asked for the game to be pushed as far as it goes; a s
 - Changing the map loads the page again. It costs a second, and saves clearing a battlefield away.
 - A campaign can later link battles by handing `war` its options (map, supplies, reserves) and reading
   its tally. Nothing for that is built.
+
+## 015 A saved battle is its state, and lives in the browser
+
+On 25 December 2026 the coordinator of Fabio's project asked for long matches that can be left and gone
+on with, alone or with friends.
+
+- The state is saved and not the orders. Orders would be smaller, but the live page changes several
+  times a day, and every change of a rule would turn an old list of orders into another battle.
+- Only the browser keeps it. There is no server and no account, so a battle does not follow a player to
+  another computer, and clearing the browser's data deletes it.
+- With friends the host has the only copy. Two copies could go on separately and never meet again.
+- An older battle goes on whenever it can be read: new fields get their first value. That holds only
+  while `keep` in each file of the rules is looked after; the saved battles in `tests/saves/` watch it.
