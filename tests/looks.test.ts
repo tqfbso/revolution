@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { build } from '../src/command/build';
+import { apart, unlike } from '../src/command/fronts';
 import { type Look, looks, topOf } from '../src/command/looks';
 import { Shell } from '../src/command/shell';
-import { type House, openTown, type TownFile } from '../src/command/town';
+import { plots } from '../src/command/plots';
+import { layStreet } from '../src/command/street';
+import { HOUSE, type House, openTown, TOWNHOUSE, type TownFile } from '../src/command/town';
+import { cell, ways } from '../src/command/ways';
 
 const file = JSON.parse(readFileSync('public/models/command/town.json', 'utf8')) as TownFile;
 const drawn = (h: House, k: Look) => {
@@ -28,6 +32,35 @@ describe('what the houses of a town look like', () => {
     const n = [...count.values()].reduce((a, b) => a + b, 0);
     expect(count.size).toBeGreaterThan(25);
     expect(Math.max(...count.values()) / n).toBeLessThan(0.35);
+  });
+
+  it('gives next to no house the look of its neighbour', () => {
+    const homes = town.houses.filter((h) => h.style === HOUSE || h.style === TOWNHOUSE);
+    let [pairs, paint, face] = [0, 0, 0];
+    homes.forEach((a, i) => {
+      for (const b of homes.slice(i + 1)) {
+        if (Math.hypot(a.x - b.x, a.z - b.z) > 25) continue;
+        const [k, o] = [all[a.id], all[b.id]];
+        pairs++;
+        if (apart(k.paint, o.paint) < 0.12) paint++;
+        if (unlike(k.face, o.face) < 0.25) face++;
+      }
+    });
+    expect(pairs).toBeGreaterThan(500);
+    expect(paint / pairs).toBeLessThan(0.02);
+    expect(face / pairs).toBeLessThan(0.1);
+  });
+
+  it('sets fences, sheds and trees off the streets and out of the houses', () => {
+    const w = ways(town);
+    const walls = layStreet(town, w).walls;
+    const p = plots(town, w, walls);
+    expect(p.things.length).toBeGreaterThan(5000);
+    expect(p).toEqual(plots(town, w, walls));
+    const bad = [...p.things, ...p.trees.map(([, x, z]) => ({ x, z }))].filter(
+      ({ x, z }) => w.road[cell(x, z)] || town.house[cell(x, z)] >= 0,
+    );
+    expect(bad).toEqual([]);
   });
 
   it('is never lower than the rules think, so nobody shoots from the air', () => {

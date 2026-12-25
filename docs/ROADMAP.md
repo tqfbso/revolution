@@ -12,7 +12,9 @@ large armies, co-op, and new models for the large base buildings.
 
 Finished on 25 December and not yet judged by him: varied town buildings, which he asked for on 24
 December. About 35 makes of house, landmarks, walls and roofs of different materials, and rubble that
-matches what fell. And a second map, Strazna: a village round a castle hill in winter, chosen on the
+matches what fell. They still looked the same to him, so the same day each house got windows, colours,
+a ground floor and a yard unlike its neighbour's, and the ground between them allotments, greens and
+market squares. And a second map, Strazna: a village round a castle hill in winter, chosen on the
 start sheet, alone or with friends. And saving: a match, alone or with friends, saves itself and goes on
 another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015).
 

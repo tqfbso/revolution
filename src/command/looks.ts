@@ -24,6 +24,20 @@ import {
   TIMBER,
 } from './shell';
 import {
+  apart,
+  bayOf,
+  fitted,
+  type Front,
+  HOME,
+  LOWS,
+  MODERN,
+  SECOND,
+  TOWN,
+  TRIMS,
+  unlike,
+  windows,
+} from './fronts';
+import {
   BARN,
   CHURCH,
   CIVIC,
@@ -107,6 +121,12 @@ export interface Look {
   cover: number;
   /** a second colour: balconies, bands, doors, signs */
   accent: number;
+  /** its windows, and what is round them */
+  face: Front;
+  /** Part of it is lower, at one end: which end, how much of its length, and what that part is. */
+  wing?: { end: number; share: number; look: Look };
+  /** a gable that breaks the eaves over the front */
+  breaks: boolean;
   /** a factory chimney */
   stack: boolean;
   /** all that hangs together looks alike: this is the same for all of it */
@@ -155,6 +175,17 @@ export const stuffOf = (k: Look): 'stone' | 'concrete' | 'wood' | 'steel' => {
 };
 
 // ---------------------------------------------------------------- colours
+/** What plaster is painted in an old town, and what it is out where people build for themselves. */
+const STREET = [
+  0xb58a3e, 0xa87d38, 0xb67a58, 0xa2604c, 0x73392d, 0x84997a, 0x667c5f, 0x7f99aa, 0x5d7587,
+  0xc8c4b8, 0xc2b48c, 0x8d8b85, 0x66635f, 0xa8683f, 0x83804e, 0xb99b8c,
+];
+const VILLAGE = [
+  0xc6c2b6, 0xbdb294, 0x8a867e, 0xb8974e, 0x7f9268, 0x6d8a9e, 0xaa7c6a, 0x7d6248, 0x9b9a94,
+  0xa9663f, 0x5f7360, 0xc0a878,
+];
+/** and boards */
+const STAINED = [0x4f3827, 0x6a4a30, 0x3b3029, 0x5a3329, 0x38463c, 0x4a545a, 0x7a7268, 0x8c7350];
 const OCHRE = [0xa98f58, 0xa38f62, 0xb39a62, 0x9f8450];
 const CREAM = [0xb3aa90, 0xb8b1a0, 0xada591, 0xa6a196, 0xb5a988];
 const PASTEL = [0x9c7062, 0x848f76, 0x838d92, 0x9f8a80, 0x95674a, 0x8a937d, 0x7e8a93];
@@ -428,7 +459,11 @@ function choose(town: Town): Look[] {
       }
   }
 
-  return houses.map((h) => {
+  const done: Look[] = [];
+  for (const h of houses) done.push(one(h));
+  return done;
+
+  function one(h: House): Look {
     const kin = houses[find(h.id)].seed;
     const own = h.seed;
     const r = (k: number) => hash(own, k);
@@ -855,10 +890,7 @@ function choose(town: Town): Look[] {
           ? PAN
           : PLAIN;
 
-    // A street keeps some of its own colour, so that one differs from the next.
-    if ((h.style === HOUSE || h.style === TOWNHOUSE) && skin === PLASTER)
-      paint = blend(paint, of([...PASTEL, ...OCHRE, ...WHITE], hash(taste, 3)), 0.22);
-    return {
+    const made: Look = {
       make,
       turned,
       front,
@@ -874,8 +906,287 @@ function choose(town: Town): Look[] {
       skin,
       cover,
       accent,
+      face: faceOf(make, h.style, floorH, g),
+      breaks: false,
       stack: stacks.has(h.id),
       kin,
     };
-  });
+    if ((h.style !== HOUSE && h.style !== TOWNHOUSE) || named.has(h.id)) return made;
+
+    // A house in a street is chosen to be unlike the ones already standing round it: some ways it
+    // might look are drawn, and the one that differs most from its neighbours is built.
+    const by = around(h.x, h.z, 60)
+      .filter((o) => o.id < h.id && done[o.id].make !== 'hut')
+      .map((o) => ({
+        look: done[o.id],
+        near: 1 / (12 + Math.hypot(o.x - h.x, o.z - h.z) - Math.min(o.hl + h.hl, 14)),
+      }));
+    let best_ = made;
+    let most = -1;
+    for (let i = 0; i < 9; i++) {
+      const k = dressed(made, h.style, taste, (n) => r(n + 211 * (i + 1)));
+      let sum = 0;
+      let all = 0;
+      for (const { look, near } of by) {
+        const wall = apart(k.paint, look.paint);
+        const d =
+          Math.min(wall, 0.6) * 1.5 +
+          unlike(k.face, look.face) +
+          apart(k.tile, look.tile) * 0.5 +
+          (k.skin === look.skin ? 0 : 0.25) +
+          (k.breaks === look.breaks ? 0 : 0.1);
+        // The nearest count most, and one that looks the same counts against it.
+        sum += near * near * (d - (wall < 0.12 ? 1 : 0));
+        all += near * near;
+      }
+      const score = all ? sum / all : 0;
+      if (score > most) [best_, most] = [k, score];
+    }
+    return winged(best_, h, r);
+  }
+}
+
+/** One draw from a list of [weight, what] pairs. */
+const draw = (l: readonly (readonly [number, Front])[], k: number): Front =>
+  pick(
+    l.map(([w, f]) => [f, w] as const),
+    k,
+  );
+
+/** The face of whatever has one because of what it is, not because of who lives there. */
+function faceOf(make: Make, style: number, floorH: number, g: (k: number) => number): Front {
+  const second = Math.floor(g(150) * SECOND.length);
+  const frame = g(151) < 0.5 ? 0 : g(151) < 0.75 ? 1 : 2;
+  switch (make) {
+    case 'panel':
+      return windows(2.85, [0.78, 1.08, 0.58][Math.floor(g(152) * 3)], 0.85, 1.4, {
+        panes: g(153) < 0.6 ? 2 : 0,
+        second,
+        low: g(154) < 0.4 ? LOWS.painted : LOWS.none,
+      });
+    case 'walkup':
+      return windows(3, 0.68, 0.85, 1.4, { rhythm: 1, second, trim: TRIMS.band });
+    case 'palace':
+    case 'townhall':
+    case 'station':
+      return fitted(
+        windows(g(152) < 0.5 ? 2.4 : 3, 0.58, 0.85, 1.65, {
+          trim: [TRIMS.hood, TRIMS.corner, TRIMS.pilaster][Math.floor(g(155) * 3)],
+          low: g(154) < 0.4 ? LOWS.grooved : g(154) < 0.7 ? LOWS.stone : LOWS.none,
+          second,
+          rhythm: g(156) < 0.4 ? 3 : 0,
+          frame: g(151) < 0.6 ? 0 : 1,
+        }),
+        floorH,
+      );
+    case 'church':
+    case 'spire':
+      return windows(4.2, 0.78, 1.35, 3, { trim: TRIMS.band, frame: 2, second });
+    case 'garages':
+      return windows(3, 0.58, 0.85, 1.4, { second });
+    default:
+      if (style === HALL || style === BARN)
+        return windows(4.65, make === 'mill' ? 0.88 : 1.08, make === 'mill' ? 0.85 : 1.9, 1.15, {
+          panes: 3,
+          trim: g(155) < 0.4 ? TRIMS.lintel : TRIMS.none,
+          frame: 2,
+          second,
+        });
+      return fitted(
+        windows(3, 1.08, 0.85, 1.4, { panes: 2, frame, second, trim: TRIMS.none }),
+        floorH,
+      );
+  }
+}
+
+/** The same colour, greyer. */
+function calm(c: number, much: number): number {
+  const g = Math.round((c >> 16) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
+  return blend(c, g * 0x10101, much);
+}
+
+/** A way a house may be painted and dressed. */
+function dressed(k: Look, style: number, taste: number, r: (n: number) => number): Look {
+  const out: Look = { ...k };
+  const old = style === TOWNHOUSE;
+  const { make } = k;
+  // ---- walls
+  if (k.skin === TIMBER) {
+    out.paint = of([...WHITE, ...CREAM, 0xb08d50, 0x9a5b44], r(1));
+  } else {
+    const what = r(2);
+    const curved = k.gable === 'curve' || k.gable === 'steps';
+    if (make === 'modern') {
+      out.skin = PLASTER;
+      out.paint = r(3) < 0.55 ? of(WHITE, r(1)) : of([0x4a4b4c, 0x8f8c84, 0x6f5a45], r(1));
+    } else if (what < (old ? 0.17 : 0.2)) {
+      out.skin = BRICKS;
+      out.paint = of([...REDBRICK, 0x5f3a2f, 0x9a7a58, 0xa08a6a], r(1));
+    } else if (!old && what < 0.34 && make !== 'cube') {
+      out.skin = BOARDS;
+      out.paint = of(STAINED, r(1));
+    } else if (what > 0.95 && !curved) {
+      out.skin = ASHLAR;
+      out.paint = of([0x9a927f, 0x878173, 0xa79b80], r(1));
+    } else {
+      out.skin = PLASTER;
+      // Two in five are plain: a strong colour tells only among quiet ones.
+      out.paint =
+        r(80) < 0.4
+          ? of([...CREAM, ...GREY, ...WHITE, ...OCHRE], r(1))
+          : calm(of(old ? STREET : VILLAGE, r(1)), 0.18);
+    }
+    // A street keeps a little of its own colour.
+    if (out.skin === PLASTER) out.paint = blend(out.paint, of(STREET, hash(taste, 3)), 0.07);
+    if (make === 'chalet') out.paint = k.paint;
+  }
+  // ---- roof
+  if (k.form !== 'flat' && make !== 'turret' && make !== 'modern') {
+    const t = r(4);
+    out.tile = of(
+      t < 0.4
+        ? CLAY
+        : t < 0.54
+          ? NEWCLAY
+          : t < 0.72
+            ? BROWN
+            : t < 0.9
+              ? SLATE
+              : t < 0.97 || !old
+                ? SHEET
+                : COPPER,
+      r(5),
+    );
+    out.cover = SLATE.includes(out.tile)
+      ? SLATES
+      : SHEET.includes(out.tile) || COPPER.includes(out.tile)
+        ? SEAMS
+        : r(6) < 0.5
+          ? PAN
+          : PLAIN;
+  }
+  // ---- windows
+  const list = make === 'modern' ? MODERN : old ? TOWN : HOME;
+  const plaster = out.skin === PLASTER;
+  const t = r(8);
+  let trim: number = TRIMS.none;
+  if (plaster && old)
+    trim = pick(
+      [
+        [TRIMS.band, 1],
+        [TRIMS.hood, 1.1],
+        [TRIMS.corner, 0.9],
+        [TRIMS.pilaster, 1],
+        [TRIMS.carved, 0.5],
+        [TRIMS.none, 0.9],
+      ],
+      t,
+    );
+  else if (plaster && make !== 'modern')
+    trim = t < 0.3 ? TRIMS.band : t < 0.48 ? TRIMS.carved : t < 0.56 ? TRIMS.corner : TRIMS.none;
+  else if (out.skin === BRICKS) trim = t < 0.5 ? TRIMS.lintel : t < 0.8 ? TRIMS.band : TRIMS.corner;
+  else if (out.skin === BOARDS) trim = t < 0.75 ? TRIMS.carved : TRIMS.none;
+  const l = r(9);
+  let low: number = LOWS.none;
+  if (make !== 'modern' && make !== 'chalet' && out.skin !== TIMBER)
+    low = old
+      ? pick(
+          [
+            [LOWS.none, 1],
+            [LOWS.painted, 1.2],
+            [LOWS.grooved, plaster ? 1.1 : 0],
+            [LOWS.stone, 0.8],
+            [LOWS.brick, plaster ? 0.4 : 0],
+          ],
+          l,
+        )
+      : pick(
+          [
+            [LOWS.none, 1.1],
+            [LOWS.wainscot, plaster ? 0.8 : 0],
+            [LOWS.stone, 0.8],
+            [LOWS.brick, plaster ? 0.5 : 0],
+            [LOWS.painted, k.floors > 1 ? 0.5 : 0],
+            [LOWS.boards, k.floors > 1 && k.form !== 'flat' ? 1 : 0],
+          ],
+          l,
+        );
+  // Its second colour stands out from the first.
+  let second = 0;
+  let most = -1;
+  for (let i = 0; i < 4; i++) {
+    const c = Math.floor(r(10 + i) * SECOND.length);
+    const d = Math.min(0.5, apart(SECOND[c], out.paint));
+    if (d > most) [second, most] = [c, d];
+  }
+  if (low === LOWS.boards) second = r(14) < 0.6 ? 5 : r(14) < 0.8 ? 14 : 13;
+  if (trim === TRIMS.carved && r(15) < 0.5) second = [0, 15, 5, 3][Math.floor(r(16) * 4)];
+  const f = r(17);
+  const base = draw(list, r(7));
+  out.face = fitted(
+    {
+      ...base,
+      trim,
+      low,
+      second,
+      frame: base.frame || (f < 0.5 ? 0 : f < 0.78 ? 1 : f < 0.88 ? 3 : 2),
+      shutters:
+        !base.pair && base.half < 6 && bayOf(base) > 2.3 && r(18) < (old ? 0.22 : 0.45) ? 1 : 0,
+      panes: base.panes === 0 && r(19) < 0.2 ? 3 : base.panes,
+    },
+    k.floorH,
+  );
+  out.breaks = r(20) < 0.3;
+  return out;
+}
+
+/** Some houses have a lower part at one end: a stable that became a garage, a kitchen, a shop. */
+function winged(k: Look, h: House, r: (n: number) => number): Look {
+  const long = k.turned ? h.hw : h.hl;
+  const half = k.turned ? h.hl : h.hw;
+  // Only a gable or a hip over the long front has room for one of its own.
+  const room =
+    long > 4.4 && k.roof > 1.9 && !!k.front.w && (k.form === 'gable' || k.form === 'hip');
+  k.breaks &&= room && k.make !== 'chalet' && k.make !== 'annex';
+  const free = [!k.joined[0], !k.joined[1]];
+  if (long < 5 || half < 2.6 || !(free[0] || free[1]) || k.form === 'mansard' || r(160) > 0.42)
+    return k;
+  const end = k.front.l ? -k.front.l : free[0] && (!free[1] || r(161) < 0.5) ? -1 : 1;
+  if (!free[end < 0 ? 0 : 1]) return k;
+  const share = Math.min(0.42, Math.max(0.24, 2.4 / long + r(162) * 0.14));
+  const floors = Math.max(1, k.floors - 1);
+  const flat = r(163) < 0.25;
+  const eaves = k.floors > 1 ? floors * k.floorH + 0.3 : 2.35;
+  const wood = r(164) < 0.35;
+  const look: Look = {
+    ...k,
+    make: 'annex',
+    joined:
+      end < 0
+        ? [k.joined[0], true, k.joined[2], k.joined[3]]
+        : [true, k.joined[1], k.joined[2], k.joined[3]],
+    front: k.front.w ? k.front : { w: r(161) < 0.5 ? 1 : -1, l: 0 },
+    floors,
+    h: eaves,
+    form: flat ? 'flat' : 'gable',
+    gable: 'plain',
+    roof: flat ? 0 : Math.min(half * (0.45 + r(165) * 0.3), k.h + k.roof - eaves - 0.7),
+    tile: flat ? of(TAR, r(166)) : r(167) < 0.5 ? k.tile : of(SHEET, r(166)),
+    skin: wood ? BOARDS : r(168) < 0.4 ? BRICKS : PLASTER,
+    paint: wood
+      ? of(STAINED, r(169))
+      : r(168) < 0.4
+        ? of(REDBRICK, r(169))
+        : blend(k.paint, 0x9a968c, r(168) - 0.3),
+    cover: flat ? SEAMS : k.cover,
+    face: fitted({ ...k.face, low: LOWS.none, trim: TRIMS.none, rhythm: 2 }, k.floorH),
+    breaks: false,
+  };
+  if (look.tile !== k.tile && !flat) look.cover = SEAMS;
+  k.joined =
+    end < 0
+      ? [true, k.joined[1], k.joined[2], k.joined[3]]
+      : [k.joined[0], true, k.joined[2], k.joined[3]];
+  k.wing = { end, share, look };
+  return k;
 }

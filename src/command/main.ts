@@ -19,11 +19,13 @@ import { gunfire } from './gunfire';
 import { kickBarrel, kickHull, moveHull, moveMan, type Lean, type Told } from './motion';
 import { NAMES, PLACE } from './radio';
 import { sound } from './sound';
+import { plots } from './plots';
 import { drawStreet, layStreet } from './street';
 import { openTown, type TownFile } from './town';
 import { steady } from './steady';
 import { ready, ui } from './ui';
 import { machineView, type Machine } from './vehicles';
+import { yards } from './yards';
 import { cell, ways } from './ways';
 
 declare const __BUILD__: string;
@@ -86,7 +88,8 @@ async function start() {
   const scene = new THREE.Scene();
   let green: Awaited<ReturnType<typeof greenery>> | null = null;
   const lay = layStreet(town, w);
-  const stand = greenery(town, w, samples).then((g) => (green = g));
+  const own = plots(town, w, lay.walls);
+  const stand = greenery(town, w, samples, own).then((g) => (green = g));
   // Drawn afresh with each battle and each change of mind on the order sheet.
   const set = () =>
     play(field, Number(q.get('seed') ?? Date.now() % 9973), {
@@ -120,10 +123,19 @@ async function start() {
     effects(town.height),
     stand,
   ]);
-  const land = ground(town, renderer);
+  const land = ground(town, renderer, own);
+  const plot = yards(town, own);
   const build_ = houses(town);
   scene.add(await drawStreet(town, lay));
-  scene.add(land.group, build_.group, green!.group, people.group, machines.group, fx.group);
+  scene.add(
+    land.group,
+    build_.group,
+    green!.group,
+    plot.group,
+    people.group,
+    machines.group,
+    fx.group,
+  );
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
   scene.updateMatrixWorld(true);
   for (const o of scene.children) o.matrixWorldAutoUpdate = false;
@@ -375,6 +387,7 @@ async function start() {
     }
     people.draw(list, view.camera);
     green!.step(view.camera);
+    plot.step(view.camera);
 
     things.length = 0;
     engines.length = 0;

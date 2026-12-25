@@ -18,7 +18,9 @@ import { BASE } from '../command/models';
 import { kickBarrel, kickHull, type Lean, moveHull, moveMan, type Told } from '../command/motion';
 import { loadField } from '../command/play';
 import { sound } from '../command/sound';
+import { plots } from '../command/plots';
 import { drawStreet, layStreet } from '../command/street';
+import { yards } from '../command/yards';
 import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
@@ -295,7 +297,8 @@ async function start() {
   };
   const scene = new THREE.Scene();
   const lay = layStreet(town, roads);
-  const growing = greenery(town, roads, samples);
+  const own = plots(town, roads, lay.walls);
+  const growing = greenery(town, roads, samples, own);
   await renderer.init();
   size();
   addEventListener('resize', size);
@@ -306,7 +309,8 @@ async function start() {
     effects(town.height),
     growing,
   ]);
-  const land = ground(town, renderer);
+  const land = ground(town, renderer, own);
+  const plot = yards(town, own);
   const homes = houses(town, true);
   const street = await drawStreet(town, lay);
   scene.add(street);
@@ -328,7 +332,15 @@ async function start() {
     );
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
-  scene.add(land.group, homes.group, green.group, people.group, machines.group, bases.group);
+  scene.add(
+    land.group,
+    homes.group,
+    plot.group,
+    green.group,
+    people.group,
+    machines.group,
+    bases.group,
+  );
   const drones = droneView((x, z) => p.height(x, z));
   scene.add(fx.group, marks.group, drones.mesh);
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
@@ -448,12 +460,15 @@ async function start() {
     const drives = b.kind === 'motors' || b.kind === 'armour' || b.kind === 'depot';
     const out = drives || b.kind === 'command' ? 17 : b.kind === 'barracks' ? 11 : 6;
     land.scars.tread(x, z, yaw, s.hw / M + 0.6, s.hl / M + 0.6, out, drives ? 2.5 : 0);
-    green.cut(x, z, Math.max(s.hw, s.hl) / M + 5, (px, pz) => {
+    const under = (px: number, pz: number) => {
       const [dx, dz] = [px - x, pz - z];
       return (
         Math.abs(dx * sn + dz * cs) < s.hl / M + 1.4 && Math.abs(dx * cs - dz * sn) < s.hw / M + 1.4
       );
-    });
+    };
+    const all = Math.max(s.hw, s.hl) / M + 5;
+    green.cut(x, z, all, under);
+    plot.cut(x, z, all, under);
   };
   const footOf = (b: Building): number => {
     let y = feet.get(b);
@@ -518,6 +533,7 @@ async function start() {
     const h = town.houses[id];
     if (!h) return;
     const look = looks(town)[id];
+    plot.crush(h.x, h.z, Math.hypot(h.hl, h.hw) + 1.5);
     const heap: Heap = {
       x: h.x,
       y: h.base,
@@ -642,7 +658,10 @@ async function start() {
       const [x, y, z] = m3(e.at);
       const r = e.r / M;
       if (!unseen) fx.blast(x, y, z, r);
-      if (r > 0.7) land.scars.crater(x, z, r * 1.5);
+      if (r > 0.7) {
+        land.scars.crater(x, z, r * 1.5);
+        plot.crush(x, z, r * 1.4);
+      }
       if (!unseen) snd.boom(x, y, z, r);
     } else if (e.t === 'smoke') {
       const [x, z] = [e.x / M, e.z / M];
@@ -833,6 +852,8 @@ async function start() {
     const speed = u.speed / M;
     const s = Math.sin(yaw);
     const k = Math.cos(yaw);
+    // Fences and hedges give way.
+    if (speed > 0.4 && p.seen(u)) plot.crush(o.x, o.z, 2.3);
     const hf = p.height(o.x + s * 2.4, o.z + k * 2.4);
     const hb = p.height(o.x - s * 2.4, o.z - k * 2.4);
     const hl = p.height(o.x + k * 1.3, o.z - s * 1.3);
@@ -1000,6 +1021,7 @@ async function start() {
       snd.boom(x, y, z, 0.3);
     });
     green.step(view.camera);
+    plot.step(view.camera);
 
     if (!plain) {
       p.places.forEach((o, i) => {

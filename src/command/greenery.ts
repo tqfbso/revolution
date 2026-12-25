@@ -22,6 +22,7 @@ import {
 import { fbm } from '../client/noisetex';
 import { Crowd } from './crowd';
 import { model, picture } from './models';
+import type { Plots } from './plots';
 import { LAND, NEAR, WATER, type Town } from './town';
 import { season, snow } from './weather';
 import { cell, type Ways } from './ways';
@@ -51,6 +52,7 @@ export async function greenery(
   town: Town,
   w: Ways,
   samples: number,
+  plots: Plots,
 ): Promise<{
   group: THREE.Group;
   step(camera: THREE.PerspectiveCamera): void;
@@ -111,7 +113,7 @@ export async function greenery(
       } else if (k === LAND.park && rnd() < 0.1) plant(rnd() < 0.7 ? 'lime' : 'birch', px, pz, 1);
       else if (k === LAND.meadow && rnd() < 0.015) plant('birch', px, pz, 0.9);
     }
-  // Yards: a fruit tree or two and some bushes behind each house.
+  // Yards: some bushes and a tree or two behind each house, and what the plots have themselves.
   for (const h of town.houses) {
     if (h.style !== 1 && h.style !== 2) continue;
     for (let i = 0; i < 2; i++) {
@@ -121,12 +123,13 @@ export async function greenery(
       const x = h.x + l * h.c - o * h.s;
       const z = h.z + l * h.s + o * h.c;
       const r = rnd();
-      if (r < 0.34) plant('fruit', x, z, 1, 2);
+      if (r < 0.14) plant('fruit', x, z, 1, 2);
       else if (r < 0.5) plant('bush', x, z, 1, 1.5);
       else if (r < 0.55) plant('birch', x, z, 0.8, 3);
       else if (r < 0.585) plant('spruce', x, z, 0.6, 3);
     }
   }
+  for (const [kind, x, z, size] of plots.trees) plant(kind, x, z, size, 1);
   // The banks.
   for (let z = -900; z < 900; z += 5)
     for (let x = -900; x < 900; x += 5) {

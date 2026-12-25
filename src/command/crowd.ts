@@ -9,7 +9,7 @@ export const SHADOW_ONLY = 1;
 const copies = (from: THREE.BufferGeometry) => {
   const g = new THREE.InstancedBufferGeometry();
   g.index = from.index;
-  for (const n of ['position', 'normal', 'uv', 'extra', '_part']) {
+  for (const n of ['position', 'normal', 'uv', 'color', 'extra', '_part']) {
     const a = from.getAttribute(n);
     if (a) g.setAttribute(n, a);
   }

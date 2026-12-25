@@ -2,7 +2,8 @@
 // and the boxes, drums and roofs made of them. Lengths in metres, in the house's own frame: l along
 // the ridge, y up from the ground, w across.
 import * as THREE from 'three/webgpu';
-import { BARN, CHURCH, CIVIC, FLATS, GARAGES, HALL, TOWNHOUSE, type House } from './town';
+import { type Front, packDress, packWindows } from './fronts';
+import type { House } from './town';
 
 /** kinds of surface */
 export const WALL = 0;
@@ -39,19 +40,6 @@ export const hash = (a: number, b: number) => {
 
 /** The seed as the surface sees it, and the width of one window's piece of wall. */
 export const coarse = (h: { seed: number }) => Math.round(h.seed * 512) / 512;
-export const pitchOf = (style: number) =>
-  style === TOWNHOUSE || style === CIVIC
-    ? 2.45
-    : style === FLATS
-      ? 2.9
-      : style === HALL || style === BARN
-        ? 4.6
-        : style === GARAGES
-          ? 3
-          : style === CHURCH
-            ? 4.2
-            : 3.1;
-
 export const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
 export const blend = (a: number, b: number, k: number) =>
   new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
@@ -76,6 +64,13 @@ export class Shell {
   /** what the walls and the roof put in from now on are made of */
   skin = PLASTER;
   cover = PLAIN;
+  /** and its windows and what they are dressed in, as numbers: see fronts.ts */
+  private windows = 0;
+  private dress = 0;
+  set front(f: Front) {
+    this.windows = packWindows(f);
+    this.dress = packDress(f);
+  }
   private c = new THREE.Color();
   constructor(private h: House) {}
   at(h: House) {
@@ -92,10 +87,10 @@ export class Shell {
       this.pos.push(h.x + q[0] * h.c - q[2] * h.s, h.base + q[1], h.z + q[0] * h.s + q[2] * h.c);
       this.nor.push(nx, n[1], nz);
       this.col.push(this.c.r, this.c.g, this.c.b);
-      this.wall.push(uv[i][0], uv[i][1], len, kind);
+      this.wall.push(uv[i][0], uv[i][1], len, kind + 16 * this.windows);
       // Whole numbers, rounded again per pixel: a seed that drifts across a wall would flicker.
       this.info.push(
-        h.style + this.skin * 16 + this.cover * 256,
+        h.style + this.skin * 16 + this.cover * 256 + this.dress * 2048,
         Math.round(h.seed * 512),
         h.floorH,
         this.row * 32 + h.floors,
