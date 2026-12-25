@@ -1,6 +1,8 @@
 // A level against somebody new (player.ts):
 //   npx vite-node tools/front/novice.ts [level] [first seed] [seeds] [minutes] [seconds an order] [loud] [size of an attack] [tips]
+// ARMIES=rebel,regular: the new player's army, and the computer's
 /* global console, process */
+import { readArmies } from '../../src/sim/front/armies';
 import type { Level } from '../../src/sim/front/commander';
 import { field, key } from './place';
 import { novice } from './player';
@@ -27,6 +29,7 @@ for (let i = 0; i < Number(seeds); i++) {
     every: Number(every),
     gather: Number(gather),
     tips: !!tips,
+    armies: readArmies(process.env.ARMIES?.split(',')) ?? undefined,
     tell: loud ? (s) => console.log(s) : null,
   });
   if (war.over === 0) won++;

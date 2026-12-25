@@ -94,6 +94,20 @@ export function gunfire(
       shaken(o, onRoad(o.x, o.z) ? 0.4 : 1);
     },
 
+    /** One rocket out of a rack of tubes: fire behind it as well as before, and it can be seen going. */
+    volley(o: Machine) {
+      const { at, way } = muzzleOf(o);
+      const [dx, dy, dz] = way;
+      const wide = (Math.random() - 0.5) * 0.8;
+      const [x, y, z] = [at[0] + wide * dz, at[1] + (Math.random() - 0.5) * 0.5, at[2] - wide * dx];
+      const [bx, by, bz] = [x - dx * 3.2, y - dy * 3.2, z - dz * 3.2];
+      fx.flame(x, y, z, dx, dy, dz, 0.9);
+      fx.flame(bx, by, bz, -dx, -dy, -dz, 1.5);
+      fx.jet(bx, by, bz, -dx, -dy, -dz, 12, 3.4, 0.7, 25);
+      fx.skirt(bx - dx * 2, bz - dz * 2, -dx, -dz, 12, onRoad(bx, bz) ? 0.25 : 0.6, 3);
+      fx.fly(x, y, z, x + dx * 260, y + dy * 260, z + dz * 260, 170);
+    },
+
     /** A tank gun, or one round of a carrier's cannon. Without a body it is a gun in a pit. */
     gun(o: Machine | null, from: P3, to: P3, big: boolean) {
       const { at, way } = o ? muzzleOf(o) : { at: from, way: along(from, to) };

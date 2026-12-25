@@ -29,6 +29,22 @@ const KINDS = {
   rocket: [17, 0.13],
   pilot: [17, 0.17],
   engineer: [17, 0.15],
+  rebel_command: [44, 0.98],
+  rebel_depot: [38, 0.98],
+  rebel_barracks: [36, 0.98],
+  rebel_motors: [42, 0.98],
+  rebel_forward: [26, 0.9],
+  rebel_bunker: [17, 0.9],
+  rebel_rifle: [17, 0.15],
+  rebel_gunner: [17, 0.13],
+  rebel_rocket: [17, 0.13],
+  rebel_sniper: [17, 0.13],
+  rebel_pilot: [17, 0.17],
+  rebel_engineer: [17, 0.15],
+  rebel_ifv: [17, 0.62],
+  rebel_flak: [17, 0.85],
+  rebel_howitzer: [18, 0.95],
+  rebel_crawler: [17, 0.2],
   ifv: [17, 0.75],
   flak: [17, 0.8],
   howitzer: [21, 0.98],
@@ -40,9 +56,16 @@ const KINDS = {
   fire_eyes: [150, 0.98],
 };
 /** People are shown from the head down to here, as a share of their height. */
-const MEN = { rifle: 0.62, gunner: 0.8, rocket: 0.8, pilot: 0.68, engineer: 0.66 };
+const MEN = { rifle: 0.62, gunner: 0.8, rocket: 0.8, pilot: 0.68, engineer: 0.66, sniper: 0.8 };
 /** Things nearly as brown as the grass: how small a difference still counts, and how wide a gap is closed. */
-const NEAR = { bunker: [3, 22], gunpit: [4, 12], barracks: [5, 12], lorry: [3, 26] };
+const NEAR = {
+  rebel_forward: [3, 22],
+  rebel_bunker: [3, 22],
+  bunker: [3, 22],
+  gunpit: [4, 12],
+  barracks: [5, 12],
+  lorry: [3, 26],
+};
 
 /** Made small, a little lighter, and written as webp, all by the browser itself. */
 const photo = async (png) => {
@@ -177,12 +200,22 @@ const browser = await chromium.launch({
 const [W, H] = [1200, 800];
 const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
-await page.goto('http://127.0.0.1:4173/front/?renderer=webgl2&still&plain&go=1&seed=2&aa=4');
-await page.waitForFunction(() => document.title === 'ready', null, { timeout: 200000 });
+let army = '';
+const open = async (name) => {
+  if (army === name) return;
+  army = name;
+  await page.goto(
+    `http://127.0.0.1:4173/front/?renderer=webgl2&still&plain&go=1&seed=2&aa=4&army=${name}`,
+  );
+  await page.waitForFunction(() => document.title === 'ready', null, { timeout: 200000 });
+};
 // Open grass south of the base.
 const [X, Z] = [-150, 262];
-for (const [kind, [dist, cut]] of Object.entries(KINDS)) {
-  if (want.length && !want.includes(kind)) continue;
+// What the Rebels have of their own is named rebel_ and photographed in a battle of theirs.
+for (const [name, [dist, cut]] of Object.entries(KINDS)) {
+  if (want.length && !want.includes(name)) continue;
+  const kind = name.replace('rebel_', '');
+  await open(name === kind ? 'regular' : 'rebel');
   await page.evaluate(
     async ([k, x, z, d]) => {
       const { front } = window;
@@ -225,9 +258,9 @@ for (const [kind, [dist, cut]] of Object.entries(KINDS)) {
     // The same ground without it: what differs is the thing itself.
     await page.evaluate(([x, z]) => window.front.portrait('none', x, z, 1.25), [X, Z]);
     const bare = (await page.screenshot({ clip })).toString('base64');
-    small = await page.evaluate(cutOut, [shot, bare, MEN[kind] ?? 1, NEAR[kind] ?? [6, 9]]);
+    small = await page.evaluate(cutOut, [shot, bare, MEN[kind] ?? 1, NEAR[name] ?? [6, 9]]);
   }
-  writeFileSync(`${out}/${kind}.webp`, Buffer.from(small, 'base64'));
-  console.log(kind);
+  writeFileSync(`${out}/${name}.webp`, Buffer.from(small, 'base64'));
+  console.log(name);
 }
 await browser.close();

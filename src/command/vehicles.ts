@@ -34,7 +34,12 @@ export type Make =
   | 'howitzer_e'
   | 'plough'
   | 'plough_e'
-  | 'lorry';
+  | 'lorry'
+  | 'pickup'
+  | 'guntruck'
+  | 'rockets'
+  | 'mule'
+  | 'crawler';
 export interface Shape {
   pitch: number;
   axles: [number, number, number, number][];
@@ -59,6 +64,8 @@ export interface Machine {
   runL: number;
   runR: number;
   burnt: number;
+  /** which of the colours a car came in, from 0 to 1, for those that were somebody's car */
+  paint?: number;
 }
 
 export interface MachineView {
@@ -81,7 +88,16 @@ const BARREL: Record<Make, number> = {
   plough: 99,
   plough_e: 99,
   lorry: 99,
+  pickup: -1.12,
+  guntruck: -1.52,
+  rockets: 99,
+  mule: 99,
+  crawler: 99,
 };
+/** The roughness by which car paint is known, and what cars were sprayed: the first ones are what
+ * one side finds, the last what the other does. */
+const SPRAYED = 55;
+const PAINTS = [0xc9c6bc, 0xb39d78, 0x8d9698, 0x804634, 0x5b6a78, 0x55583f, 0x5f3127, 0x3f4447];
 
 /** the makes of the Brodna battle */
 const MAKES: readonly Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
@@ -161,8 +177,14 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
       })();
       const burnt = varying(a.w);
       const seed = varying(e.y);
+      let paint: V3 = vec3(1);
+      PAINTS.forEach((p, i) => {
+        const k = new THREE.Color(p).multiplyScalar(1 / 0.56);
+        paint = e.z.greaterThan(i / PAINTS.length - 0.001).select(vec3(k.r, k.g, k.b), paint) as V3;
+      });
+      const car = varying(extra.y.add(0.005).floor().equal(SPRAYED).select(paint, vec3(1)));
       m.colorNode = Fn(() => {
-        const c = texture(map, uv()).rgb.mul(seed.mul(0.16).add(0.94)).toVar();
+        const c = texture(map, uv()).rgb.mul(car).mul(seed.mul(0.16).add(0.94)).toVar();
         const f = fbm(uv().mul(9).add(seed.mul(9)));
         const char = mix(
           vec3(0.022, 0.02, 0.019),
@@ -242,7 +264,7 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
             o.runR,
             o.kick,
             (i * 0.618) % 1,
-            0,
+            o.paint ?? 0,
             0,
           ],
           k,

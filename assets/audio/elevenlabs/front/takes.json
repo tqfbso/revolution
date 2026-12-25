@@ -381,5 +381,152 @@
       "hq:open:home": "This is our town. Take it back."
     },
     "starts": [0, 4.09, 8.08, 11.33, 14.47, 17.87, 22.26, 25.67, 28.63, 31.27, 35.32]
+  },
+  "voice-rebel-head": {
+    "lines": {
+      "reb:built:command": "We have a new command post.",
+      "reb:built:depot": "The cache is stocked.",
+      "reb:built:barracks": "The safe house is open. People are coming in.",
+      "reb:built:motors": "The workshop is running.",
+      "reb:built:forward": "The tunnel is through.",
+      "reb:built:mortars": "Mortars are dug in.",
+      "reb:built:drones": "The drone post is up. Now we can look first.",
+      "reb:built:bunker": "The gun nest is ready.",
+      "reb:up:rifle:1": "More fighters for you.",
+      "reb:up:rifle:2": "Seven more. They know these streets.",
+      "reb:up:gunner": "The machine gunners are ready.",
+      "reb:up:rocket": "The rocket team is ready.",
+      "reb:up:sniper": "The marksmen are ready.",
+      "reb:up:pilot": "The drone pilots are ready.",
+      "reb:up:engineer": "The sappers are ready.",
+      "reb:up:ifv": "A pickup is ready.",
+      "reb:up:flak": "The gun truck is ready.",
+      "reb:up:howitzer": "The rocket truck is ready.",
+      "reb:up:crawler": "A crawler is ready. Send it at something big.",
+      "reb:open:1": "This is our home. Hide, wait, and make them pay for every street."
+    },
+    "starts": [
+      0.08, 2.187, 3.76, 6.72, 8.36, 9.84, 11.44, 14.4, 16, 17.6, 19.92, 21.66, 23.2, 24.64, 26.3,
+      27.74, 29.1, 30.46, 32.06, 35.04
+    ]
+  },
+  "voice-rebel-head-more": {
+    "lines": {
+      "reb:basehit:1": "They found our base.",
+      "reb:basehit:2": "They are hitting the base. Come back.",
+      "reb:close": "They are at the base. Everyone, come back!",
+      "reb:baselost:1": "We lost a building.",
+      "reb:baselost:2": "That one is gone. We will build another.",
+      "reb:posthit": "They are hitting the command post!",
+      "reb:finish": "Their command post is burning. Finish it!",
+      "reb:convoyhit:1": "They are shooting at our lorries!",
+      "reb:convoyhit:2": "Somebody help those lorries.",
+      "reb:short": "We have nothing left to give you. Take more ground.",
+      "reb:drone:1": "Drone! Get under a roof!",
+      "reb:drone:2": "I hear a drone.",
+      "reb:shelled": "Howitzers! Do not stay there!",
+      "reb:mines": "Mines! Stop there!",
+      "reb:grip": "We hold most of the town. Do not let go.",
+      "reb:gripped": "They hold most of the town. Take something back!",
+      "reb:theirreserves": "They are sending everything they have left.",
+      "reb:reserves": "The last of our people are on their way to you.",
+      "reb:won": "It is over. They are leaving. We are home.",
+      "reb:lostwar": "That was the last command post. Go. Get out while you can.",
+      "reb:held": "The town is ours again."
+    },
+    "starts": [
+      0.04, 1.24, 3.32, 6.34, 7.62, 10.06, 11.94, 14.5, 16.16, 18.16, 21.18, 23.1, 24.24, 26.48,
+      28.32, 31, 34.02, 36.22, 38.62, 41.94, 45.94
+    ]
+  },
+  "voice-rebel-man": {
+    "lines": {
+      "four:pick:1": "Yes?",
+      "four:pick:2": "I am here.",
+      "four:pick:3": "Tell me.",
+      "four:pick:4": "We are listening.",
+      "four:go:1": "Through the yards.",
+      "four:go:2": "I know a way.",
+      "four:go:3": "Come on, quietly.",
+      "four:go:4": "Going.",
+      "four:fight:1": "Let them come close.",
+      "four:fight:2": "For our town!",
+      "four:house:1": "Inside, inside.",
+      "four:house:2": "I know this house.",
+      "four:run": "Run! Do not stop!",
+      "four:mend": "I can fix that.",
+      "four:contact:1": "There they are!",
+      "four:contact:2": "Soldiers! On the street!",
+      "four:pinned": "We can not move!",
+      "four:down": "They got one of us!",
+      "four:fallback": "Back! Into the houses!",
+      "four:grenade": "Grenade!",
+      "reb:bottle:1": "Burn it!",
+      "reb:bottle:2": "Throw it! Now!",
+      "reb:salvage:1": "Take everything that works.",
+      "reb:salvage:2": "There is good metal here."
+    },
+    "starts": [
+      0.364, 0.8, 1.6, 2.24, 3.28, 4.4, 5.28, 6.64, 7.28, 8.48, 9.6, 10.96, 12, 13.52, 14.56, 15.44,
+      16.96, 18.08, 19.2, 20.64, 21.44, 22.08, 23.44, 24.96
+    ]
+  },
+  "voice-rebel-woman": {
+    "lines": {
+      "five:pick:1": "Go on.",
+      "five:pick:2": "Ready.",
+      "five:pick:3": "What do you see?",
+      "five:pick:4": "With you.",
+      "five:go:1": "Stay off the road.",
+      "five:go:2": "We are moving.",
+      "five:go:3": "Follow me.",
+      "five:go:4": "All right.",
+      "five:fight:1": "Wait for it. Now!",
+      "five:fight:2": "This is our street!",
+      "five:house:1": "Up the stairs. Quickly.",
+      "five:house:2": "Close the door.",
+      "five:run": "Quick, quick!",
+      "five:mend": "Hand me the tools.",
+      "five:contact:1": "I see them!",
+      "five:contact:2": "Over there! Shoot!",
+      "five:pinned": "Stay down! Stay down!",
+      "five:down": "Somebody help him!",
+      "five:fallback": "There are too many! Go back!",
+      "five:grenade": "Grenade! Get down!"
+    },
+    "starts": [
+      0.08, 0.88, 1.52, 2.56, 3.36, 4.64, 5.68, 6.48, 7.32, 8.88, 10.24, 12.12, 13.16, 14.16,
+      15.486, 16.28, 17.92, 19.88, 20.92, 22.96
+    ]
+  },
+  "voice-rebel-driver": {
+    "lines": {
+      "crew:pick:1": "Engine is running.",
+      "crew:pick:2": "Where do you want us?",
+      "crew:pick:3": "Get in.",
+      "crew:go:1": "Hold on to something.",
+      "crew:go:2": "We are driving.",
+      "crew:go:3": "She still goes.",
+      "crew:fight:1": "Shoot, then drive.",
+      "crew:fight:2": "Get the gun on them.",
+      "crew:hit:1": "They are shooting holes in it!",
+      "crew:hit:2": "We are hit! Drive!",
+      "crew:kill": "Ha! That one is finished.",
+      "crew:lost": "We lost a truck.",
+      "howl:fight:1": "Rockets! Cover your ears!",
+      "howl:fight:2": "All of them, on that spot.",
+      "howl:found": "They saw us fire. Move!",
+      "crew:down": "Drone is down!",
+      "reb:crawler": "Boom. The crawler is gone.",
+      "reb:taken:ifv": "Their carrier runs. It is ours now.",
+      "reb:taken:flak": "We got their anti-air gun going.",
+      "reb:taken:tank": "We have a tank! Look at this, we have a tank!",
+      "reb:taken:howitzer": "Their howitzer works. Now they can hear it.",
+      "reb:taken:plough": "We got the mine-clearing tank going."
+    },
+    "starts": [
+      0.08, 1.281, 2.481, 3.281, 4.321, 5.521, 6.801, 8.161, 9.348, 10.854, 13.0, 14.769, 16.081,
+      17.921, 19.548, 21.321, 22.894, 24.801, 27.161, 29.018, 31.841, 34.214
+    ]
   }
 }

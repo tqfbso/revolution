@@ -223,3 +223,20 @@ on with, alone or with friends.
 - With friends the host has the only copy. Two copies could go on separately and never meet again.
 - An older battle goes on whenever it can be read: new fields get their first value. That holds only
   while `keep` in each file of the rules is looked after; the saved battles in `tests/saves/` watch it.
+
+## 017 A side is data over shared kinds, and the Rebels came first
+
+Fabio's first brief has Russia, China, NATO and Rebels, each with its own units and way of fighting. On
+25 December 2026 the coordinator of his project asked for one more playable side, built so that others
+can follow.
+
+- The Rebels first: they are the only one of the four that must fight differently. The other three are
+  armies with tanks, and the first of them would have been a repaint.
+- The sides share the names of kinds. A kind says what somebody does, an army says who does it and how
+  well. Orders, co-op messages, saved battles and the computer player go by kinds and did not change.
+- Ways of fighting are switches of an army (hiding, tunnels, wrecks, petrol bombs), not exceptions
+  for one unit, so a later side can have any of them.
+- Two regular armies fight exactly as before: the same seed gives the same battle to the last soldier.
+- Which armies fight is fixed when the page loads, like the map: only their models are loaded, and
+  the choice opens the page again.
+- The campaign stays the Army's. Its battles are tuned for it.

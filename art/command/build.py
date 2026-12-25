@@ -58,10 +58,12 @@ def bind(ob):
     ob.vertex_groups.clear()
 
 
-def soldiers():
+def soldiers(names=("ours", "theirs", "rebels")):
     import soldier
 
-    for side, name in enumerate(("ours", "theirs")):
+    for side, name in enumerate(("ours", "theirs", "rebels")):
+        if name not in names:
+            continue
         lib.reset()
         b, _ = soldier.build(side, name)
         ob = b.mesh(name, moves.BONES)
@@ -79,11 +81,12 @@ def soldiers():
 
 
 def vehicle(n):
+    import rebels
     import support
     import vehicles
 
     lib.reset()
-    b = {**vehicles.ALL, **support.ALL}[n]()
+    b = {**vehicles.ALL, **support.ALL, **rebels.ALL}[n]()
     ob = b.mesh(n)
     vehicles.finish(b, ob)
     lib.unwrap(ob, 0.002)
@@ -116,12 +119,14 @@ def trees():
 def main(names):
     os.makedirs(lib.OUT, exist_ok=True)
     os.makedirs(lib.PUBLIC, exist_ok=True)
-    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "flak", "flak_e", "howitzer", "howitzer_e", "plough", "plough_e", "lorry", "smoke"]
+    every = ["moves", "soldiers", "trees", "tank", "tank_e", "ifv", "ifv_e", "flak", "flak_e", "howitzer", "howitzer_e", "plough", "plough_e", "lorry", "pickup", "guntruck", "rockets", "mule", "crawler", "smoke"]
     for n in names or every:
         if n == "moves":
             moves.build(lib.PUBLIC)
         elif n == "soldiers":
             soldiers()
+        elif n in ("ours", "theirs", "rebels"):
+            soldiers((n,))
         elif n == "trees":
             trees()
         elif n == "smoke":

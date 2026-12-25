@@ -2,6 +2,7 @@
 // and slowly, builds what the tips say, leaves soldiers standing at every place he takes, and sends
 // what is left over the river when it looks like enough. Uses no houses, mortars, drones or bridges.
 import type { Field } from '../../src/sim/company/field';
+import type { Armies } from '../../src/sim/front/armies';
 import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
 import type { BuildingKind, UnitKind } from '../../src/sim/front/kinds';
@@ -42,12 +43,13 @@ export function novice(o_: {
   /** buys lorries and bunkers, as the tips say */
   tips: boolean;
   mission?: Mission;
+  armies?: Armies;
   tell: ((s: string) => void) | null;
 }) {
-  const { field, key, level, seed, minutes, every, gather, tips, mission, tell } = o_;
+  const { field, key, level, seed, minutes, every, gather, tips, mission, armies, tell } = o_;
   const ORDER = orderOf(key, mission?.battle);
   const near = ORDER.slice(0, 4);
-  const g = game(field, { seed, map: key, computer: [null, level], mission });
+  const g = game(field, { seed, map: key, computer: [null, level], mission, armies });
   const w = g.war;
   const { places: PLACES, bases: BASES } = w.map;
   const home = BASES[0];
@@ -87,13 +89,15 @@ export function novice(o_: {
   const spend = (t: number, n: (k: UnitKind) => number): boolean => {
     if (w.used(0) < 30 && train('rifle')) return true;
     if (t > 240 && !has('motors') && build('motors')) return true;
+    if (w.kit[0].tunnels && has('barracks') && t > 200 && mouths()) return true;
     if (n('rocket') < (t > 600 ? 6 : 2) && train('rocket')) return true;
     if (has('motors') && !has('armour') && t > 480 && build('armour')) return true;
     if (t > 150 && has('barracks') && extra()) return true;
     if (has('armour') && w.store[0].supplies < 340 && w.store[0].fuel >= 100 && w.used(0) > 50) {
       // Saves for a tank.
     } else if (train(['rifle', 'gunner', 'rifle', 'ifv'][w.tick % 4] as UnitKind)) return true;
-    return train('tank');
+    // The Rebels have no tanks to train.
+    return train(w.armies[0] === 'rebel' ? (n('flak') < 3 ? 'flak' : 'howitzer') : 'tank');
   };
   const act = () => {
     const t = w.tick / 20;
@@ -185,6 +189,28 @@ export function novice(o_: {
         const z = Math.round(p.z + Math.cos(k * 2.4) * k * 900);
         if (w.refuse(0, 'bunker', x, z, 0, -1)) continue;
         g.give({ k: 'build', side: 0, units: [], kind: 'bunker', x, z, yaw: 0, house: -1 });
+        return true;
+      }
+    }
+    return false;
+  };
+  /** A tunnel by the first two places over the river, as the tips say. */
+  const mouths = (): boolean => {
+    for (const q of ORDER.slice(4, 6)) {
+      const p = PLACES.find((o) => o.key === q)!;
+      if (
+        w.buildings.some(
+          (b) =>
+            b.side === 0 && !b.dead && b.kind === 'forward' && w.dist(b.x - p.x, b.z - p.z) < 90000,
+        )
+      )
+        continue;
+      if (!w.afford(0, w.price(0, 'forward', false))) return false;
+      for (let k = 10; k < 90; k++) {
+        const x = Math.round(p.x + Math.sin(k * 2.4) * k * 900);
+        const z = Math.round(p.z + Math.cos(k * 2.4) * k * 900);
+        if (w.refuse(0, 'forward', x, z, 0, -1)) continue;
+        g.give({ k: 'build', side: 0, units: [], kind: 'forward', x, z, yaw: 0, house: -1 });
         return true;
       }
     }
