@@ -1435,7 +1435,7 @@ function falling(m: THREE.MeshStandardNodeMaterial, rows: THREE.DataTexture) {
 /** `falls`: any house of the fine grids can come down, not only have holes shot in it. */
 export function houses(town: Town, falls = false): Houses {
   const group = new THREE.Group();
-  const whole = new THREE.MeshStandardNodeMaterial({ shadowSide: THREE.DoubleSide });
+  const whole = new THREE.MeshStandardNodeMaterial();
   surface(whole, null);
   const near = town.houses.filter(
     (h) => Math.hypot(h.x - BX, h.z - BZ) < BREAK && h.style !== SHED,
