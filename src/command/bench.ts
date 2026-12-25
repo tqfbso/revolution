@@ -15,9 +15,12 @@ export interface Bench {
   render(): void;
   /** the parts of a frame that are only JavaScript */
   work: Record<string, () => void>;
+  /** where to look from: a name, x, z, distance, yaw */
+  views?: View[];
 }
+type View = [string, number, number, number, number];
 
-const VIEWS: [string, number, number, number, number][] = [
+const VIEWS: View[] = [
   ['opening', -22, 58, 78, 0.5],
   ['among the men', -20, 20, 24, 0.4],
   ['town', 20, -90, 160, 0.2],
@@ -90,7 +93,7 @@ export async function bench(o: Bench): Promise<void> {
     const sum = l.reduce((a, b) => a + b, 0) / l.length;
     say(`script, ${name}: ${sum.toFixed(2)}, worst ${Math.max(...l).toFixed(2)}`);
   }
-  for (const [name, ...at] of VIEWS) {
+  for (const [name, ...at] of o.views ?? VIEWS) {
     o.look(...at);
     size(1);
     const cases: [string, () => () => void][] = [

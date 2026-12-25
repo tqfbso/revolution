@@ -1,0 +1,45 @@
+name: Mac
+
+# The Velna in the real Safari and in Chrome on a Mac with Apple graphics, with pictures and the
+# self-test's times. Only for a push whose commit message says [mac]. The last lines of that
+# message that start with "mac:" are the pages to open, as name=path.
+on:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    if: contains(github.event.head_commit.message, '[mac]')
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: sudo safaridriver --enable
+      - name: Open the pages
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          npx vite preview --strictPort --port 4173 --host 127.0.0.1 &
+          sleep 4
+          pages=()
+          while IFS= read -r l; do case "$l" in mac:*) pages+=("${l#mac:}") ;; esac; done <<< "$MESSAGE"
+          node tools/front/mac.mjs shots safari "${pages[@]}" || true
+          node tools/front/mac.mjs shots chrome "${pages[@]}" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots
+          path: shots
