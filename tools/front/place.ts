@@ -10,7 +10,10 @@ export const key = (process.env.MAP ?? 'brodna') as MapKey;
 export const map = MAPS[key];
 // SWAP=1: each side starts from the other's base, to tell an uneven map from an uneven side.
 if (process.env.SWAP) map.bases.reverse();
-const raw = inflateRawSync(readFileSync(`public/models/command/${SCENES[key].field}`));
-export const field = openField(
-  raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
-);
+export const load = (key: MapKey) => {
+  const raw = inflateRawSync(readFileSync(`public/models/command/${SCENES[key].field}`));
+  return openField(
+    raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer,
+  );
+};
+export const field = load(key);

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openField } from '../src/sim/company/field';
 import { type Game, game, goesOn, type Saved, type Setup } from '../src/sim/front/game';
 import { SAVED } from '../src/sim/front/keep';
+import { mission } from '../src/sim/front/missions';
 
 const ground = (file: string) => {
   const raw = inflateRawSync(readFileSync(`public/models/command/${file}`));
@@ -31,10 +32,11 @@ const old = readdirSync('tests/saves')
 describe('a saved battle', () => {
   // Fails when something the rules go by was left out of a `keep`.
   it.each([
-    ['brodna', 3, 80],
-    ['strazna', 5, 0],
-  ] as const)('goes on to the bit when all of it is kept (%s)', (map, seed, host) => {
-    const setup: Setup = { seed, map, computer: ['hard', 'hard'], host };
+    ['brodna', 3, 80, undefined],
+    ['strazna', 5, 0, undefined],
+    ['brodna', 7, 0, mission('saved')],
+  ] as const)('goes on to the bit when all of it is kept (%s)', (map, seed, host, mission) => {
+    const setup: Setup = { seed, map, computer: ['hard', 'hard'], host, mission };
     const a = game(fields[map], setup);
     // At odd moments, so that what is only half done is in it.
     for (const at of [1503, 1207]) {
@@ -99,8 +101,8 @@ describe('a saved battle', () => {
         "ground": "rows kept taken decks roads jobs exact",
         "hold": "side since supplies fuel lorries want next taking",
         "mind": "rng memory parties waves next beaten calm stage put_by opened probed garrison lost held looked scouts hurt ops",
-        "unit": "id side kind foot x z yaw speed hp dead onBack gone task group slotX slotZ there delay told fix house into work goX goZ going fear low cover contact target scan wait shots gap rounds fired seen reload tube luck turret aimed back smoked held close mine halt shy threw sky load fuel haul home",
-        "war": "ground rng units live buildings later screens eyes darts launched struck store tally holds inN inSide setUp tick over grip called groups said heads links wide chain inView found sown fleet fallen paceOf wrecks placeRoads storeRoads strays bound",
+        "unit": "id side kind foot x z yaw speed hp dead onBack gone task group slotX slotZ there delay told fix house into work goX goZ going fear low cover contact target scan wait shots gap rounds fired seen reload tube luck turret aimed back smoked held close mine halt shy threw sky load fuel haul home people",
+        "war": "ground rng units live buildings later screens eyes darts launched struck store tally holds inN inSide setUp tick over grip goal called groups said heads links wide chain inView found sown fleet fallen paceOf wrecks placeRoads storeRoads strays bound",
       }
     `);
   });
