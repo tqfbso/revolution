@@ -1,6 +1,7 @@
 // Playing with friends, as the player sees it: the invitation on the first sheet, the sheet of
 // somebody who was invited, and in the battle who is here, where they look and what they point at.
 import type { Level } from '../../sim/front/commander';
+import type { Armies } from '../../sim/front/armies';
 import type { Mission } from '../../sim/front/missions';
 import type { MapKey } from '../../sim/front/places';
 import { plain, STORY } from '../campaign/story';
@@ -47,6 +48,15 @@ const keep = (store: Storage, key: string, v: string) => {
     // Not remembered, then.
   }
 };
+/** Writes the armies into the address of the page, or that it is the regular one on both sides. */
+export function enlisted(u: URL, armies: Armies | undefined) {
+  u.searchParams.delete('army');
+  u.searchParams.delete('enemy');
+  if (armies) {
+    u.searchParams.set('army', armies[0]);
+    u.searchParams.set('enemy', armies[1]);
+  }
+}
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const random = (n: number) =>
   Array.from(crypto.getRandomValues(new Uint32Array(n)), (v) => LETTERS[v % LETTERS.length]).join(
@@ -83,10 +93,13 @@ const roster = (into: HTMLElement, t: Pick<Team, 'seats' | 'you'>) => {
 
 const invitation = (id: string) => {
   const u = new URL(location.href);
-  const [net, map] = ['net', 'map'].map((k) => u.searchParams.get(k));
+  const [net, map, army, enemy] = ['net', 'map', 'army', 'enemy'].map((k) => u.searchParams.get(k));
   u.hash = u.search = '';
   u.searchParams.set('join', id);
   if (map) u.searchParams.set('map', map);
+  // Saves whoever comes a second loading.
+  if (army) u.searchParams.set('army', army);
+  if (enemy) u.searchParams.set('enemy', enemy);
   if (net) u.searchParams.set('net', net);
   return u.href;
 };
@@ -135,6 +148,7 @@ export function friendsBox(
     seed: number;
     map: MapKey;
     level: Level;
+    armies?: Armies;
     mission: () => Mission | null;
     again: boolean;
     kept: boolean;
@@ -155,6 +169,7 @@ export function friendsBox(
       match: random(12),
       seed: o.seed,
       map: o.map,
+      armies: o.armies,
       mission: o.mission(),
       name: clean(field.input.value),
     });
@@ -235,7 +250,12 @@ export function comeBack() {
 }
 
 /** The sheet of somebody who opened an invitation. */
-export function guestSheet(room: string, map: MapKey, onRoom: (g: Guesting, r: Joined) => void) {
+export function guestSheet(
+  room: string,
+  map: MapKey,
+  armies: Armies | undefined,
+  onRoom: (g: Guesting, r: Joined) => void,
+) {
   const s = el('div', '', 'sheet');
   s.id = 'sheet';
   const words = el('div', '', 'words');
@@ -294,13 +314,14 @@ export function guestSheet(room: string, map: MapKey, onRoom: (g: Guesting, r: J
         go.textContent = g.room?.live
           ? 'Loading the battlefield'
           : `Waiting for ${called(g.seats, 0)} to start`;
-        if (g.room && g.room.map !== map) {
-          // The friend has chosen another place: this page has loaded the wrong one.
+        if (g.room && (g.room.map !== map || String(g.room.armies) !== String(armies))) {
+          // The friend has chosen another place or army: this page has loaded the wrong one.
           g.onChange = () => {};
           g.alone();
           keep(sessionStorage, 'velna.in', room);
           const u = new URL(location.href);
           u.searchParams.set('map', g.room.map);
+          enlisted(u, g.room.armies);
           return location.replace(u);
         }
         if (g.room && g.ready && !in_) {

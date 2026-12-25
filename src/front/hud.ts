@@ -1,10 +1,12 @@
 // Everything on the glass. Small pale capsules of one fixed size whatever the screen: the stores, the
 // clock and the menu at the top, the round map bottom right, who is selected at the bottom, and what
 // a building can do in a fan round the building itself. Nothing else shows until it is of use.
-import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
+import { ARMIES, type Armies, type Army } from '../sim/front/armies';
+import { type BuildingKind, KINDS, type UnitKind } from '../sim/front/kinds';
 import { type Building, FIRE, GRIP, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
 import { type BattleKey, type Help, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
+import { enlisted } from './coop/party';
 import { briefing, ending, helper, open as openCampaign, overview } from './campaign/sheets';
 import { plain, STORY } from './campaign/story';
 import { gives, GLYPH } from './glyphs';
@@ -12,7 +14,7 @@ import { SCENES } from './maps';
 import type { Match } from './saves';
 import { model } from './model/model';
 import { TICK, type Play } from './play';
-import { BUILDING, counted, FIRES, PLACE, requires, UNIT } from './words';
+import { counted as counted_, FIRES, PLACE, requires as requires_, WORDS } from './words';
 
 export type FireKind = keyof typeof FIRES;
 export type Card =
@@ -27,13 +29,15 @@ const fuelAt = (places: Play['places']) => {
   return `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
 };
 
+/** the armies on the first sheet */
+export const SIDES: Record<Army, string> = { regular: 'Army', rebel: 'Rebels' };
 const LEVELS: Record<Level, [string, string]> = {
   easy: ['Easy', 'Weaker enemy, later attacks'],
   normal: ['Normal', 'Slightly weaker enemy'],
   hard: ['Hard', 'Equal enemy, early attacks'],
 };
 
-export const RAISE: UnitKind[] = [
+const RAISE: UnitKind[] = [
   'rifle',
   'gunner',
   'rocket',
@@ -46,11 +50,30 @@ export const RAISE: UnitKind[] = [
   'plough',
   'lorry',
 ];
-const BUILD = KINDS.filter((k) => k !== 'command');
+/** the cards of an army, and what else it may have: what it has taken from the enemy */
+const CARDS: Record<Army, { raise: UnitKind[]; taken: UnitKind[] }> = {
+  regular: { raise: RAISE, taken: [] },
+  rebel: {
+    raise: [
+      'rifle',
+      'gunner',
+      'rocket',
+      'sniper',
+      'pilot',
+      'engineer',
+      'ifv',
+      'flak',
+      'howitzer',
+      'crawler',
+      'lorry',
+    ],
+    taken: ['tank', 'plough'],
+  },
+};
 /** what is put up to hold ground, not to run the base */
 const HOLD: BuildingKind[] = ['bunker', 'gunpit', 'jammer', 'sandbags', 'wire', 'mines', 'pontoon'];
 const SHOOT: FireKind[] = ['he', 'smoke', 'eyes'];
-export const KEYS: Record<string, Card> = {
+const KEYS: Record<string, Card> = {
   KeyZ: { t: 'train', kind: 'rifle' },
   KeyX: { t: 'train', kind: 'gunner' },
   KeyC: { t: 'train', kind: 'rocket' },
@@ -62,10 +85,11 @@ export const KEYS: Record<string, Card> = {
   KeyJ: { t: 'fire', kind: 'smoke' },
   KeyK: { t: 'fire', kind: 'eyes' },
 };
-const keyOf = (c: Card) =>
-  Object.entries(KEYS)
-    .find(([, o]) => o.t === c.t && o.kind === c.kind)?.[0]
-    .slice(3) ?? '';
+const KEYS_: Record<Army, Record<string, Card>> = {
+  regular: KEYS,
+  // They have no tanks to train.
+  rebel: { ...KEYS, KeyG: { t: 'train', kind: 'flak' } },
+};
 const same = (a: Card | null, b: Card) => !!a && a.t === b.t && a.kind === b.kind;
 
 const div = (id: string, cls = 'panel') => {
@@ -87,8 +111,6 @@ const when = (at: number) => {
 };
 const number = (n: number) => n.toLocaleString('en');
 const big = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}`;
-/** `Riflemen`, without how many. */
-const label = (n: number, kind: UnitKind) => big(counted(n, kind).replace(/^\d+ /, ''));
 /** Writes only what has changed, so a click is never lost to an element that was just replaced. */
 const put = (e: Element, text: string) => {
   if (e.textContent !== text) e.textContent = text;
@@ -129,7 +151,20 @@ const arc = (i: number, n: number) => {
 };
 
 export function hud(icon: (kind: string) => string | null, dry = false) {
-  const offered = dry ? BUILD.filter((k) => k !== 'pontoon') : BUILD;
+  /** the army at this screen: its tables, its words and its keys */
+  let army_: Army = 'regular';
+  let { units: UNITS, buildings: BUILDINGS } = ARMIES[army_];
+  let { building: BUILDING, unit: UNIT } = WORDS[army_];
+  const counted = (n: number, kind: UnitKind) => counted_(n, kind, army_);
+  const requires = (kind: BuildingKind) => requires_(kind, army_);
+  /** `Riflemen`, without how many. */
+  const label = (n: number, kind: UnitKind) => big(counted(n, kind).replace(/^\d+ /, ''));
+  const keyOf = (c: Card) =>
+    Object.entries(KEYS_[army_])
+      .find(([, o]) => o.t === c.t && o.kind === c.kind)?.[0]
+      .slice(3) ?? '';
+  /** all it may have, in the order they are shown in */
+  const ranks = () => [...CARDS[army_].raise, ...CARDS[army_].taken];
   // ---------------------------------------------------------------- the top: stores, clock, menu
   const bar = div('bar', 'cap');
   const cell = (id: string, sign: string) =>
@@ -223,6 +258,10 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     canSave: () => false,
     onSave: () => Promise.resolve(false),
     box,
+    enlist,
+    get keys() {
+      return KEYS_[army_];
+    },
     refresh,
     selected,
     radio,
@@ -404,19 +443,29 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const raise = (kind: BuildingKind): Card => ({ t: 'build', kind });
   /** Units and fire on one sheet, buildings on the other: seven to a line on a small screen. */
   const fill = (into: HTMLElement, ...lines: Card[][]) => {
+    for (const o of list) if (into.contains(o.el)) list.delete(o);
+    into.replaceChildren();
     for (const l of lines) for (const c of l) card(c, into, 'card');
   };
-  fill(
-    rows[0],
-    RAISE.map(train),
-    SHOOT.map((kind) => ({ t: 'fire', kind })),
-  );
-  // The base first, then what is put up to hold ground.
-  fill(
-    rows[1],
-    offered.filter((k) => !HOLD.includes(k)).map(raise),
-    offered.filter((k) => HOLD.includes(k)).map(raise),
-  );
+  /** The cards and the words of an army. */
+  function enlist(army: Army) {
+    army_ = army;
+    ({ units: UNITS, buildings: BUILDINGS } = ARMIES[army]);
+    ({ building: BUILDING, unit: UNIT } = WORDS[army]);
+    fill(
+      rows[0],
+      CARDS[army].raise.map(train),
+      SHOOT.map((kind) => ({ t: 'fire', kind })),
+    );
+    const offered = ARMIES[army].builds.filter((k) => !dry || k !== 'pontoon');
+    // The base first, then what is put up to hold ground.
+    fill(
+      rows[1],
+      offered.filter((k) => !HOLD.includes(k)).map(raise),
+      offered.filter((k) => HOLD.includes(k)).map(raise),
+    );
+  }
+  enlist(army_);
 
   /** What there is too little of, how many seconds until there is enough, and how much is there. */
   const lacking = (c: Card): { short: string; wait: number; have: number } => {
@@ -570,7 +619,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       .map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       .join(
         '',
-      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
+      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a ${BUILDING.depot[0].toLowerCase()} near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
   };
   const army = (w: Play['war'], me: Play['me']) =>
     w.live.filter((u) => u.side === me && !u.dead && !u.gone && u.kind !== 'lorry');
@@ -579,7 +628,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     const { war: w, me } = play;
     const n = new Map<UnitKind, number>();
     for (const u of army(w, me)) n.set(u.kind, (n.get(u.kind) ?? 0) + 1);
-    return `<b>Your army</b><table>${RAISE.filter((k) => n.has(k))
+    return `<b>Your army</b><table>${ranks()
+      .filter((k) => n.has(k))
       .map((k) => `<tr><td>${label(2, k)}</td><td>${n.get(k)}</td></tr>`)
       .join('')}</table><p>There is no limit. Raise as many as you can pay for.</p>`;
   };
@@ -742,7 +792,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     let full = 0;
     for (const u of l) {
       hp += Math.max(0, u.hp);
-      full += UNITS[u.kind].hp;
+      full += ARMIES[u.army].units[u.kind].hp;
     }
     return { hp, share: full ? hp / full : 0 };
   };
@@ -821,7 +871,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   ) {
     squads(units, all);
     const by = kinds(units);
-    const order = RAISE.filter((k) => by.has(k));
+    const order = ranks().filter((k) => by.has(k));
     const ready = !!b && b.done >= b.need;
     const builders = !b && order.length === 1 && order[0] === 'engineer';
     const shape = b ? `b${b.id}${ready}` : order.join();
@@ -988,7 +1038,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   /** Back to the first sheet. */
   const home = () => {
     const u = new URL(location.href);
-    for (const k of ['friends', 'match', 'map']) u.searchParams.delete(k);
+    for (const k of ['friends', 'match', 'map', 'army', 'enemy']) u.searchParams.delete(k);
     location.replace(u);
   };
   /** Battles to go on with, over the choices for a new one: the one that is at hand on a button of
@@ -1009,7 +1059,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     if (acts) acts.before(box);
     else s.querySelector('h1')!.after(box);
     const what = (m: Match) =>
-      `${m.battle && m.battle in STORY ? plain(STORY[m.battle as BattleKey].title) : SCENES[m.map as MapKey].name}, ${LEVELS[m.level as Level]?.[0] ?? m.level}, ${Math.max(1, Math.round(m.played / 60))} min`;
+      `${m.battle && m.battle in STORY ? plain(STORY[m.battle as BattleKey].title) : SCENES[m.map as MapKey].name}, ${LEVELS[m.level as Level]?.[0] ?? m.level}${m.armies ? `, ${SIDES[m.armies[0] as Army]} against ${SIDES[m.armies[1] as Army]}` : ''}, ${Math.max(1, Math.round(m.played / 60))} min`;
     const button = (cls: string, ...parts: string[]) => {
       const b = document.createElement('button');
       b.className = cls;
@@ -1064,7 +1114,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
         if (m === now) continue;
         const b = button('', what(m), when(m.at));
         b.onclick = () => {
-          if (m.map === here) {
+          if (m.map === here && String(m.armies) === String(fielded)) {
             now = m;
             note = '';
             return paint();
@@ -1073,6 +1123,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
           const u = new URL(location.href);
           u.searchParams.set('map', m.map);
           u.searchParams.set('match', m.id);
+          enlisted(u, m.armies as Armies | undefined);
           location.replace(u);
         };
         box.append(row(b, m));
@@ -1103,6 +1154,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   }
   /** the map this page has loaded */
   let here = '';
+  /** and the armies, if they are not both the regular one */
+  let fielded: Armies | undefined;
   /** what else waits for the battlefield to be loaded */
   let ready = () => {};
   function start(
@@ -1111,8 +1164,10 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     go: (level: Level) => void,
     /** a battle of the campaign, and what to do when a helper is chosen */
     camp?: { mission(): Mission; onHelp(h: Help): void },
+    armies?: Armies,
   ): () => void {
     here = map;
+    fielded = armies;
     const s = div('sheet', 'sheet');
     if (camp) {
       s.innerHTML = `<div class="words brief">${briefing(camp.mission(), level, camp.onHelp)}<div class="acts"><button class="go" disabled>Loading</button></div><button class="quiet">Back</button></div>`;

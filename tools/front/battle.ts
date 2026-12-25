@@ -1,6 +1,7 @@
 // Plays the Velna without a screen, computer against computer:
-//   [MAP=key] npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet] [income, as 100,45]
+//   [MAP=key] [ARMIES=rebel,regular] npx vite-node tools/front/battle.ts [seed] [minutes] [level of 0] [level of 1] [quiet] [income, as 100,45]
 /* global console, process */
+import type { Army } from '../../src/sim/front/armies';
 import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
 import { UNIT_KINDS } from '../../src/sim/front/kinds';
@@ -13,6 +14,8 @@ const g = game(field, {
   seed: Number(seed),
   map: key,
   computer: [a as Level, b as Level],
+  // ARMIES=rebel,regular
+  ...(process.env.ARMIES && { armies: process.env.ARMIES.split(',') as [Army, Army] }),
   ...(earn && { income: earn.split(',').map(Number) as [number, number] }),
 });
 const w = g.war;
