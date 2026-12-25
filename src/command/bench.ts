@@ -9,7 +9,7 @@ export interface Bench {
   build: string;
   /** what can be left out of the picture */
   parts: Record<string, THREE.Object3D>;
-  sky: { shadowsEvery: number };
+  sky: { shadowsEvery: number; share(k: number): void };
   /** the camera to a place, at once */
   look(x: number, z: number, dist: number, yaw: number): void;
   render(): void;
@@ -26,9 +26,9 @@ const VIEWS: View[] = [
   ['town', 20, -90, 160, 0.2],
   ['from high', 0, -40, 400, 0.1],
 ];
-/** the full 5K window at the most pixels the game draws; ?size=0.1 for a quick look */
+/** a 5K screen; ?size=0.1 for a quick look */
 const K = Math.sqrt(Number(new URLSearchParams(location.search).get('size') ?? 1));
-const [W, H] = [Math.round(2864 * K), Math.round(1610 * K)];
+const [W, H] = [Math.round(5120 * K), Math.round(2880 * K)];
 
 /** Goes on without waiting for the screen, which stops for a hidden window. */
 const pause = () =>
@@ -76,11 +76,10 @@ export async function bench(o: Bench): Promise<void> {
     l.sort((a, b) => a - b).pop();
     return l.reduce((a, b) => a + b, 0) / l.length;
   };
-  const size = (k: number) => {
-    renderer.setPixelRatio(1);
-    renderer.setSize(Math.round(W * Math.sqrt(k)), Math.round(H * Math.sqrt(k)), false);
-  };
+  const size = (k: number) => o.sky.share(Math.sqrt(k));
 
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
   say(`build ${o.build}  ${device ? 'WebGPU' : 'WebGL2: times mean little'}  ${location.search}`);
   say(`${W} x ${H}, ms from the start of a frame to the graphics card done with it`);
   for (const [name, work] of Object.entries(o.work)) {
@@ -95,7 +94,6 @@ export async function bench(o: Bench): Promise<void> {
   }
   for (const [name, ...at] of o.views ?? VIEWS) {
     o.look(...at);
-    size(1);
     const cases: [string, () => () => void][] = [
       [
         'shadows held',
