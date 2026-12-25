@@ -146,22 +146,38 @@ export function refill<T>(list: T[], from: readonly T[]) {
 }
 
 type Row = { readonly length: number; [k: number]: number };
+/** What a row began as: one number all along, another row, or worked out. */
+export type Was = number | Row | ((k: number) => number);
+const began = (was: Was) =>
+  typeof was === 'function' ? was : typeof was === 'number' ? () => was : (k: number) => was[k];
+
+/** The next place from k on where a row is not what it was. Millions of places are looked at while
+ * the battle is played, and hardly any has changed: so no call for each of them. */
+function next(now: Row, was: Was, k: number): number {
+  const n = now.length;
+  if (typeof was === 'number') while (k < n && now[k] === was) k++;
+  else if (typeof was === 'function') while (k < n && now[k] === was(k)) k++;
+  else while (k < n && now[k] === was[k]) k++;
+  return k;
+}
+
 /** Where a long row of numbers differs from what it began as: gap, how many, value, and so on. */
-export function changes(now: Row, was: (k: number) => number): number[] {
+export function changes(now: Row, was: Was): number[] {
   const out: number[] = [];
+  const old = began(was);
   let end = 0;
-  for (let k = 0; k < now.length; k++) {
+  for (let k = next(now, was, 0); k < now.length; k = next(now, was, k + 1)) {
     const v = now[k];
-    if (v === was(k)) continue;
     const from = k;
-    while (k + 1 < now.length && now[k + 1] === v && was(k + 1) !== v) k++;
+    while (k + 1 < now.length && now[k + 1] === v && old(k + 1) !== v) k++;
     out.push(from - end, k + 1 - from, v);
     end = k + 1;
   }
   return out;
 }
-export function change(row: Row, was: (k: number) => number, by: readonly number[]) {
-  for (let k = 0; k < row.length; k++) row[k] = was(k);
+export function change(row: Row, was: Was, by: readonly number[]) {
+  const old = began(was);
+  for (let k = 0; k < row.length; k++) row[k] = old(k);
   let k = 0;
   for (let i = 0; i + 2 < by.length; i += 3) {
     k += by[i];

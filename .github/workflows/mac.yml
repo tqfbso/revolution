@@ -1,7 +1,6 @@
 name: Mac
 
-# The Velna in the real Safari and in Chrome on a Mac with Apple graphics, with pictures and the
-# self-test's times. Only for a push whose commit message says [mac]. The last lines of that
+# The Velna in Chrome on a Mac with Apple graphics, with pictures and the self-test's times. Only for a push whose commit message says [mac]. The last lines of that
 # message that start with "mac:" are the pages to open, as name=path.
 on:
   push:
@@ -26,7 +25,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: sudo safaridriver --enable
       - name: Open the pages
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
@@ -35,8 +33,7 @@ jobs:
           sleep 4
           pages=()
           while IFS= read -r l; do case "$l" in mac:*) pages+=("${l#mac:}") ;; esac; done <<< "$MESSAGE"
-          node tools/front/mac.mjs shots safari "${pages[@]}" || true
-          node tools/front/mac.mjs shots chrome "${pages[@]}" || true
+          node tools/front/mac.mjs shots "${pages[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

@@ -10,6 +10,8 @@ const DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 const FAR = 0x3fffffff;
 /** more than any one step can cost */
 const RING = 256;
+/** the cost of a step across a corner; of one that cannot be gone, FAR */
+const ASLANT = Int32Array.from({ length: 256 }, (_, s) => (s ? idiv(s * 7 + 2, 5) : FAR));
 
 export interface Way {
   cost: Uint8Array;
@@ -80,16 +82,97 @@ export function startWay(cost: Uint8Array, x: number, z: number, need: number[],
 export function workOn(w: Way, cells: number): number {
   const { cost, d, ring } = w;
   let used = 0;
+  let left = w.left;
   while (!w.done && used < cells) {
     const c = w.c;
     const b = ring[c & (RING - 1)];
     for (let q = 0; q < b.length; q++) {
       const k = b[q];
-      w.left--;
+      left--;
       if (d[k] !== c) continue;
       used++;
       const i = k % N;
       const j = (k - i) / N;
+      if (i > 0 && j > 0 && i < N - 1 && j < N - 1) {
+        // Half the time the rules take goes by here: the same as below, but written out.
+        const r = cost[k + 1];
+        const l = cost[k - 1];
+        const u = cost[k + N];
+        const v = cost[k - N];
+        if (r) {
+          const m = k + 1;
+          const t = c + r;
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (l) {
+          const m = k - 1;
+          const t = c + l;
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (u) {
+          const m = k + N;
+          const t = c + u;
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (v) {
+          const m = k - N;
+          const t = c + v;
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (r && u) {
+          const m = k + N + 1;
+          const t = c + ASLANT[cost[m]];
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (r && v) {
+          const m = k - N + 1;
+          const t = c + ASLANT[cost[m]];
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (l && u) {
+          const m = k + N - 1;
+          const t = c + ASLANT[cost[m]];
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        if (l && v) {
+          const m = k - N - 1;
+          const t = c + ASLANT[cost[m]];
+          if (t < d[m]) {
+            d[m] = t;
+            ring[t & (RING - 1)].push(m);
+            left++;
+          }
+        }
+        continue;
+      }
       for (let o = 0; o < 8; o++) {
         const ni = i + DX[o];
         const nj = j + DZ[o];
@@ -98,17 +181,17 @@ export function workOn(w: Way, cells: number): number {
         const s = cost[m];
         if (!s) continue;
         if (o > 3 && (!cost[k + DX[o]] || !cost[k + DZ[o] * N])) continue;
-        const e = c + (o > 3 ? idiv(s * 7 + 2, 5) : s);
+        const e = c + (o > 3 ? ASLANT[s] : s);
         if (e < d[m]) {
           d[m] = e;
           ring[e & (RING - 1)].push(m);
-          w.left++;
+          left++;
         }
       }
     }
     b.length = 0;
     w.c++;
-    if (!w.left) w.done = true;
+    if (!left) w.done = true;
     else if ((w.c & 63) === 0) {
       // Far enough once all who asked are reached, with some room to walk round things.
       let all = true;
@@ -116,6 +199,7 @@ export function workOn(w: Way, cells: number): number {
       if (all) w.done = true;
     }
   }
+  w.left = left;
   return used;
 }
 
