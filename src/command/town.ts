@@ -18,6 +18,8 @@ export interface TownFile {
   sheds: number[];
   farSide: number;
   farHeights: string;
+  /** what certain buildings are, by their number in `buildings`: see looks.ts */
+  landmarks?: [number, string][];
   /** the survey's point that is the origin here, in its units of 2 m */
   origin?: [number, number];
   /** which lengths of `bridges` make up each bridge: from, to */
