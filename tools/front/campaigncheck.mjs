@@ -22,7 +22,7 @@ const page = async (url) => {
   return p;
 };
 const until = async (what, p, f, arg) => {
-  await p.waitForFunction(f, arg, { timeout: 60000, polling: 250 }).catch(() => {
+  await p.waitForFunction(f, arg, { timeout: 240000, polling: 250 }).catch(() => {
     throw new Error(`waited in vain: ${what}`);
   });
   console.log('ok:', what);

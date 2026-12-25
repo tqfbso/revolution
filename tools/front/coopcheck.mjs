@@ -39,7 +39,8 @@ const ctx = await browser.newContext(view);
 const blind = () => {
   const g = window.WebGL2RenderingContext.prototype;
   for (const k of Object.getOwnPropertyNames(g))
-    if (/^draw(Arrays|Elements)/.test(k)) g[k] = () => {};
+    if (/^(draw(Arrays|Elements)|clear(Buffer|$)|blitFramebuffer|generateMipmap)/.test(k))
+      g[k] = () => {};
 };
 const errors = [];
 const page = async (url) => {
@@ -54,8 +55,10 @@ const page = async (url) => {
   return p;
 };
 const shot = async (p, name) => shots && p.screenshot({ path: `${shots}/${name}.png` });
+// All the pages share one process that draws without a graphics card. On GitHub's machine a page took
+// 20 to 55 seconds to open beside two others when all was well, so a minute was not enough.
 const until = async (what, p, f, arg) => {
-  await p.waitForFunction(f, arg, { timeout: shots ? 180000 : 60000, polling: 250 }).catch(() => {
+  await p.waitForFunction(f, arg, { timeout: 240000, polling: 250 }).catch(() => {
     throw new Error(`waited in vain: ${what}`);
   });
   console.log('ok:', what);
