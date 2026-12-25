@@ -4,7 +4,7 @@
 import type { Field } from '../../src/sim/company/field';
 import type { Level } from '../../src/sim/front/commander';
 import { game } from '../../src/sim/front/game';
-import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../../src/sim/front/kinds';
+import type { BuildingKind, UnitKind } from '../../src/sim/front/kinds';
 import type { Mission } from '../../src/sim/front/missions';
 import type { MapKey } from '../../src/sim/front/places';
 import type { Unit } from '../../src/sim/front/war';
@@ -59,7 +59,7 @@ export function novice(o_: {
   let over = 0;
   const has = (k: BuildingKind) => w.buildings.some((b) => b.side === 0 && !b.dead && b.kind === k);
   const build = (kind: BuildingKind): boolean => {
-    if (!w.afford(0, w.price(kind, false))) return false;
+    if (!w.afford(0, w.price(0, kind, false))) return false;
     for (let r = 20000; r < 110000; r += 6000)
       for (let a = 0; a < 16; a++) {
         const x = Math.round(home.x + Math.sin((a * Math.PI) / 8) * r);
@@ -73,12 +73,9 @@ export function novice(o_: {
   const train = (kind: UnitKind): boolean => {
     const b = w.buildings.find(
       (q) =>
-        q.side === 0 &&
-        w.standing(q) &&
-        BUILDINGS[q.kind].trains.includes(kind) &&
-        q.queue.length < 1,
+        q.side === 0 && w.standing(q) && w.planOf(q).trains.includes(kind) && q.queue.length < 1,
     );
-    const o = UNITS[kind];
+    const o = w.kit[0].units[kind];
     if (!b || !w.afford(0, o)) return false;
     g.give({ k: 'train', side: 0, building: b.id, kind });
     return true;
@@ -179,7 +176,7 @@ export function novice(o_: {
     if (!tips) return false;
     if (w.lorryRoom(0) > 0 && w.fleet[0] < 6 && train('lorry')) return true;
     for (const [i, p] of PLACES.entries()) {
-      if (w.holds[i].side !== 0 || !w.afford(0, w.price('bunker', false))) continue;
+      if (w.holds[i].side !== 0 || !w.afford(0, w.price(0, 'bunker', false))) continue;
       const about = (b: { x: number; z: number }) => w.dist(b.x - p.x, b.z - p.z) < 38000;
       if (w.buildings.some((b) => b.side === 0 && !b.dead && b.kind === 'bunker' && about(b)))
         continue;

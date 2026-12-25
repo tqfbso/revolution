@@ -1,12 +1,12 @@
 // The mouse and the keys: who is picked, what a click means, and where a building would go.
 import * as THREE from 'three/webgpu';
 import { isqrt } from '../sim/fixed';
-import { type BuildingKind, BUILDINGS, UNITS } from '../sim/front/kinds';
+import type { BuildingKind } from '../sim/front/kinds';
 import { DART, GROUND } from '../sim/front/war';
 import type { Eye } from '../command/camera';
 import { type House, type Town, WATER } from '../command/town';
 import type { Put } from './base';
-import { type Card, type hud, KEYS } from './hud';
+import type { Card, hud } from './hud';
 import { COL, type marksView } from './marks';
 import { type Building, footing, M, mm, type Play, TURN, type Unit } from './play';
 import { answer, report, requires, type Said, type Task } from './words';
@@ -23,6 +23,7 @@ const WHY: Record<string, string> = {
   ground: 'Needs flat, open ground',
   house: "Won't fit here. Use a highlighted house",
   enemy: 'Enemies too close',
+  post: 'Too close to the enemy command post',
 };
 
 export function control(o: {
@@ -41,6 +42,8 @@ export function control(o: {
   const { play: p, town, canvas, view, ui } = o;
   const w = p.war;
   const { me } = p;
+  const { units: UNITS, buildings: BUILDINGS } = w.kit[me];
+  const army = w.armies[me];
   let units: Unit[] = [];
   let building: Building | null = null;
   const groups = new Map<number, Unit[]>();
@@ -80,7 +83,7 @@ export function control(o: {
         for (const b of near) {
           const dx = x - b.x / M;
           const dz = z - b.z / M;
-          const s = BUILDINGS[b.kind];
+          const s = w.planOf(b);
           const r = Math.max(s.hw, s.hl) / M;
           if (Math.abs(dx) > r || Math.abs(dz) > r) continue;
           const [sn, cs] = [Math.sin(b.yaw * TURN), Math.cos(b.yaw * TURN)];
@@ -99,7 +102,7 @@ export function control(o: {
     let best: Unit | null = null;
     let d = 1;
     for (const u of w.live) {
-      if (u.dead || u.gone || !want(u)) continue;
+      if (u.dead || u.gone || u.under || !want(u)) continue;
       const at = o.drawn(u);
       if (!at) continue;
       const s = onScreen(at.x, at.y + (u.foot ? 0.9 : 1.2), at.z);
@@ -312,7 +315,7 @@ export function control(o: {
       const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b);
       const [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b);
       const l = w.live.filter((u) => {
-        if (u.side !== me || u.dead || u.gone || !fights(u)) return false;
+        if (u.side !== me || u.dead || u.gone || u.under || !fights(u)) return false;
         const at = o.drawn(u);
         const s = at && onScreen(at.x, at.y + 0.8, at.z);
         return !!s && s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1;
@@ -344,7 +347,7 @@ export function control(o: {
   };
   const inSight = (want: (u: Unit) => boolean) =>
     w.live.filter((u) => {
-      if (u.side !== me || u.dead || u.gone || !fights(u) || !want(u)) return false;
+      if (u.side !== me || u.dead || u.gone || u.under || !fights(u) || !want(u)) return false;
       const at = o.drawn(u);
       const s = at && onScreen(at.x, at.y, at.z);
       return !!s && s.x > 0 && s.x < innerWidth && s.y > 0 && s.y < innerHeight;
@@ -389,7 +392,7 @@ export function control(o: {
     const no = back ? '' : ui.blocked(c);
     if (no) {
       ui.refuse(c);
-      if (no === 'poor') o.speak(report('short'), true);
+      if (no === 'poor') o.speak(report('short', army), true);
       return;
     }
     if (c.t === 'train') return train(c, back, many);
@@ -437,7 +440,7 @@ export function control(o: {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-    const card = KEYS[e.code];
+    const card = ui.keys[e.code];
     if (card) ui.onCard(card, false, e.shiftKey);
     else if (e.code === 'Escape') {
       if (ui.armed) ui.armed = null;
@@ -469,10 +472,10 @@ export function control(o: {
         if (k === 'river' && town.height(g.x / M, g.z / M) < -0.5)
           return ['No landing here. Try further along the river', true];
         if (k === 'ground' && g.kind === 'pontoon') return ['Too close to another bridge', true];
-        return [k === 'needs' ? requires(of as BuildingKind) : WHY[k], true];
+        return [k === 'needs' ? requires(of as BuildingKind, army) : WHY[k], true];
       }
       const n = ghosts.filter((q) => !q.why).length;
-      const { supplies, fuel } = w.price(g.kind, g.house >= 0);
+      const { supplies, fuel } = w.price(me, g.kind, g.house >= 0);
       const cost = `${supplies * n} supplies${fuel ? `, ${fuel * n} fuel` : ''}`;
       if (g.house >= 0) return [`Set up here for half price: ${cost}`, false];
       if (WALL.includes(g.kind)) return [`${cost}${from ? '' : '. Drag to build a line'}`, false];
@@ -494,6 +497,18 @@ export function control(o: {
       return [free > 0 ? `Enter house, room for ${free}` : 'House full', free <= 0];
     }
     return ['', false];
+  };
+  /** the mouth of a tunnel of ours that can be used */
+  const ours = (b: Building) => b.side === me && w.standing(b) && w.isMouth(b);
+  /** The way underground from one mouth to another, in dashes on the ground above it. */
+  const way = (marks: Marks, a: { x: number; z: number }, b: { x: number; z: number }) => {
+    const [x, z] = [a.x / M, a.z / M];
+    const [dx, dz] = [b.x / M - x, b.z / M - z];
+    const n = Math.floor(Math.hypot(dx, dz) / 14);
+    for (let i = 1; i < n; i++) {
+      const [k, j] = [i / n, (i + 0.45) / n];
+      marks.line(x + dx * k, z + dz * k, x + dx * j, z + dz * j, 0.55, COL.ours);
+    }
   };
   let slow = 0;
   return {
@@ -562,11 +577,15 @@ export function control(o: {
       const kind = armed();
       if (kind) {
         const o_ = BUILDINGS[kind];
+        // A tunnel may be dug anywhere: there is no edge to show, only the other mouths.
+        const free = kind === 'forward' && w.kit[me].tunnels;
         for (const b of w.buildings)
-          if (b.side === me && w.standing(b) && BUILDINGS[b.kind].zone)
+          if (free) {
+            if (ghosts[0] && !ghosts[0].why && ours(b)) way(marks, b, ghosts[0]);
+          } else if (b.side === me && w.standing(b) && BUILDINGS[b.kind].zone)
             marks.round(b.x / M, b.z / M, BUILDINGS[b.kind].zone / M, COL.pick, 0.8, 9);
         w.holds.forEach((h, i) => {
-          if (h.side === me)
+          if (h.side === me && !free)
             marks.round(p.places[i].x, p.places[i].z, GROUND / M, COL.pick, 0.8, 9);
         });
         // What this jammer would cover, and what the others do.
@@ -580,7 +599,7 @@ export function control(o: {
           for (const h of town.houses)
             if (
               h.id < w.ground.nHouses &&
-              w.suits(kind, h.id) &&
+              w.suits(me, kind, h.id) &&
               w.mayBuild(me, mm(h.x), mm(h.z)) &&
               Math.hypot(h.x - view.look.x, h.z - view.look.z) < 420
             )
@@ -604,6 +623,7 @@ export function control(o: {
       if (building) {
         const b = building;
         if (b.kind === 'jammer') marks.round(b.x / M, b.z / M, DART.jam / M, COL.ours, 0.6, 4);
+        if (ours(b)) for (const o_ of w.buildings) if (o_ !== b && ours(o_)) way(marks, b, o_);
         const s = BUILDINGS[b.kind];
         if (b.house >= 0) {
           const h = town.houses[b.house];

@@ -2,6 +2,7 @@
 // out at the start of the tick they are meant for.
 import type { Field } from '../company/field';
 import { FNV_OFFSET, hashArray } from '../hash';
+import type { Army } from './armies';
 import { commander, EARNS, HELP, type Level, PATIENCE } from './commander';
 import { type Heap, read, SAVED, type Text, write } from './keep';
 import { type Mission, optionsOf } from './missions';
@@ -12,6 +13,8 @@ export interface Setup {
   seed: number;
   /** where it is fought, Brodna if not said; the Field has to be of the same place */
   map?: MapKey;
+  /** the army of each side, the regular one if not said */
+  armies?: [Army, Army];
   /** which sides the computer plays, and how well */
   computer: [Level | null, Level | null];
   /** a battle of the campaign: what it is about, and what came of those before it. Side 0 plays it. */
@@ -47,13 +50,14 @@ export const sumOf = (f: Field): number => {
 
 /** `from`: a battle to go on with, of the same setup. Throws if this version can not. */
 export function game(f: Field, setup: Setup, from?: Saved) {
-  const { seed, map, computer, income, host, mission } = setup;
+  const { seed, map, armies, computer, income, host, mission } = setup;
   const earns = (l: Level | null) => (l ? EARNS[l] : 100);
   const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
   const patience = (l: Level | null) => (l ? PATIENCE[l] : GRIP.seconds);
   const help = (l: Level | null) => (l ? HELP[l] : RESERVES);
   const w = war(f, seed, {
     map: map && MAPS[map],
+    armies,
     host,
     grip: [patience(computer[0]), patience(computer[1])],
     reserves: [help(computer[0]), help(computer[1])],

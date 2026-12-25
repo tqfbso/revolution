@@ -1,8 +1,9 @@
 // What things are called and what the radio says: recordings of this game's own (lines.ts) and those
 // of the Brodna battle that fit.
 import { SPOKEN } from '../command/radio';
+import { ARMIES, type Army } from '../sim/front/armies';
 import { type BuildingKind, laid, type UnitKind, UNITS } from '../sim/front/kinds';
-import { DART, HOWL, MINES } from '../sim/front/war';
+import { DART, HOWL, MINES, SALVAGE, TUNNEL } from '../sim/front/war';
 import { LINES } from './lines';
 
 export const PLACE: Record<string, string> = {
@@ -25,7 +26,8 @@ export const PLACE: Record<string, string> = {
   eastend: 'the east end',
   farm: 'the farm',
 };
-export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
+type Named = [name: string, what: string];
+const BUILDING: Record<BuildingKind, Named> = {
   command: [
     'Command post',
     'Your headquarters. It trains engineers, buys lorries and takes in what they bring. If it falls, you lose the battle.',
@@ -81,7 +83,7 @@ export const BUILDING: Record<BuildingKind, [name: string, what: string]> = {
     'A floating bridge. Cross the river where the enemy is weak. It can be sunk.',
   ],
 };
-export const UNIT: Record<UnitKind, [name: string, what: string]> = {
+const UNIT: Record<UnitKind, Named> = {
   rifle: [
     'Riflemen',
     "Six soldiers. Cheap, and good at capturing places and holding houses. Can't hurt armour.",
@@ -126,6 +128,9 @@ export const UNIT: Record<UnitKind, [name: string, what: string]> = {
     'Lorry',
     'An investment: it goes to one of your places by itself, and that place yields half as much again. Pays for itself in about three minutes.',
   ],
+  // Nobody else has these.
+  sniper: ['Marksmen', ''],
+  crawler: ['Crawler bomb', ''],
 };
 /** How a number of them is written: `1 tank`, `3 tanks`. */
 const COUNTED: Record<UnitKind, [one: string, many: string]> = {
@@ -140,10 +145,116 @@ const COUNTED: Record<UnitKind, [one: string, many: string]> = {
   howitzer: ['howitzer', 'howitzers'],
   plough: ['mine clearer', 'mine clearers'],
   lorry: ['lorry', 'lorries'],
+  sniper: ['marksman', 'marksmen'],
+  crawler: ['crawler bomb', 'crawler bombs'],
 };
-export const counted = (n: number, kind: UnitKind) => `${n} ${COUNTED[kind][n === 1 ? 0 : 1]}`;
+
+const metres = (mm: number) => `${mm / 1000} m`;
+const { units: theirs } = ARMIES.rebel;
+/** What each army calls its buildings and units, and what it says of them. */
+export const WORDS: Record<
+  Army,
+  {
+    building: Record<BuildingKind, Named>;
+    unit: Record<UnitKind, Named>;
+    counted: Record<UnitKind, [one: string, many: string]>;
+  }
+> = {
+  regular: { building: BUILDING, unit: UNIT, counted: COUNTED },
+  rebel: {
+    building: {
+      ...BUILDING,
+      command: [
+        'Command post',
+        'Your headquarters, and the mouth of every tunnel you dig. It trains sappers, buys lorries and takes in what they bring. If it falls, you lose the battle.',
+      ],
+      depot: [
+        'Supply cache',
+        'Put it near a place you hold: that place then yields half as much again, and its lorries have a shorter trip.',
+      ],
+      barracks: [
+        'Safe house',
+        'Trains fighters, gunners, rocket teams, marksmen and sappers. Most other buildings require one.',
+      ],
+      motors: [
+        'Workshop',
+        'Builds pickups, gun trucks, rocket trucks and crawler bombs, and repairs vehicles parked beside it.',
+      ],
+      forward: [
+        'Tunnel',
+        `Dig it anywhere, ${metres(TUNNEL.clear)} or more from their command post. Your soldiers walk underground from one mouth to another by themselves, unseen. It heals them, and you can build around it.`,
+      ],
+      drones: [
+        'Drone post',
+        'Unlocks the recon drone, so you can look before you attack, drone pilots at the safe house and crawler bombs at the workshop.',
+      ],
+      bunker: [
+        'Gun nest',
+        "A machine gun behind sandbags and logs. Cheap and quick. Stops infantry. Can't hurt tanks. While it stands in a place you hold, the enemy can't capture it.",
+      ],
+    },
+    unit: {
+      ...UNIT,
+      rifle: [
+        'Fighters',
+        'Eight for the price of six. Hidden while they hold still, and hit hardest from hiding. Throw petrol bombs at vehicles close by. Weak against machine guns in the open.',
+      ],
+      gunner: [
+        'Machine gunners',
+        "Three gunners. They pin infantry down, best from a house or a wood. Can't hurt armour.",
+      ],
+      rocket: [
+        'Rocket team',
+        'Three soldiers with rockets. Let tanks come close: from hiding they hit more often, and from the side or behind they hurt most.',
+      ],
+      sniper: [
+        'Marksmen',
+        `Two who kill single soldiers from ${metres(theirs.sniper.reach)}, machine gunners and rocket soldiers first. Hidden while they hold still. Helpless up close, and against vehicles.`,
+      ],
+      pilot: [
+        'Drone pilots',
+        `Two soldiers who fly attack drones on a long wire, up to ${metres(theirs.pilot.reach)}. Jammers can't stop them. Anti-air guns, carriers and rifle fire can.`,
+      ],
+      engineer: [
+        'Sappers',
+        `Two builders. They dig tunnels, repair, take up mines, and get wrecked enemy vehicles going again: they do it by themselves within ${metres(SALVAGE.far)}, or right-click near one.`,
+      ],
+      ifv: [
+        'Pickup',
+        'Very fast, with a heavy machine gun. Good against infantry and drones, and for taking places far off. No armour: rifles can stop it.',
+      ],
+      flak: [
+        'Gun truck',
+        `A lorry with twin anti-air guns. Tears up infantry and carriers, and shoots down drones within ${metres(DART.guns)}. No armour, so shoot from a corner and drive on.`,
+      ],
+      howitzer: [
+        'Rocket truck',
+        `Twelve rockets on one stretch of ground, up to ${metres(theirs.howitzer.reach)} away. They scatter, so aim at crowds and buildings. Slow to load, and each salvo shows where it stands.`,
+      ],
+      crawler: [
+        'Crawler bomb',
+        `A small tracked robot full of explosives. Send it at a tank, a gun or a bunker: it goes off beside it. Rifle fire stops it, and it is gone after one use.`,
+      ],
+      lorry: [
+        'Lorry',
+        'An investment: it goes to one of your places by itself, and that place yields half as much again. Pays for itself in about three minutes.',
+      ],
+    },
+    counted: {
+      ...COUNTED,
+      rifle: ['fighter', 'fighters'],
+      engineer: ['sapper', 'sappers'],
+      ifv: ['pickup', 'pickups'],
+      flak: ['gun truck', 'gun trucks'],
+      howitzer: ['rocket truck', 'rocket trucks'],
+    },
+  },
+};
+export const counted = (n: number, kind: UnitKind, army: Army) =>
+  `${n} ${WORDS[army].counted[kind][n === 1 ? 0 : 1]}`;
 /** What has to stand first, on a card and beside the pointer. */
-export const requires = (kind: BuildingKind) => `Requires a ${BUILDING[kind][0].toLowerCase()}`;
+export const requires = (kind: BuildingKind, army: Army) =>
+  `Requires a ${WORDS[army].building[kind][0].toLowerCase()}`;
 export const FIRES = {
   he: [
     'Mortar strike',
@@ -178,17 +289,48 @@ const both = (k: string) => [k, ...[1, 2, 3, 4, 5].map((n) => `${k}:${n}`)];
 
 export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
 /** What the soldier or crew at the head of those chosen says to an order. */
-export function answer(task: Task, u: { id: number; kind: UnitKind; foot: boolean }): Said | null {
-  const who = u.kind === 'engineer' ? 'eng' : u.foot ? ['one', 'two', 'three'][u.id % 3] : u.kind;
+export function answer(
+  task: Task,
+  u: { id: number; kind: UnitKind; foot: boolean; army: Army },
+): Said | null {
+  const crew = u.army === 'rebel' ? 'crew' : u.kind;
+  const who = u.kind === 'engineer' ? 'eng' : u.foot ? ['one', 'two', 'three'][u.id % 3] : crew;
   const own = u.kind === 'pilot' ? one(both(`pilot:${task}`)) : null;
   const s = own ?? one(both(`${who}:${task}`)) ?? (task === 'pick' ? null : one(both(`${who}:go`)));
   return s && { ...s, rate: 0.95 + ((u.id * 7) % 11) * 0.01 };
 }
 
 const SOLDIERS = ['one', 'two', 'three'];
+/** What the Rebels say where the regular army's words would be wrong, until it is recorded. */
+const REBEL: Record<string, () => string> = {
+  ...Object.fromEntries(
+    ARMIES.rebel.builds
+      .filter((k) => !laid(k) && k !== 'mortars' && k !== 'drones')
+      .map((k) => [`built:${k}`, () => `${WORDS.rebel.building[k][0]} ready.`]),
+  ),
+  ...Object.fromEntries(
+    (['rifle', 'sniper', 'engineer', 'ifv', 'flak', 'howitzer', 'crawler'] as const).map((k) => {
+      const name = WORDS.rebel.counted[k][ARMIES.rebel.units[k].n > 1 ? 1 : 0];
+      return [`up:${k}`, () => `${name[0].toUpperCase()}${name.slice(1)} ready.`];
+    }),
+  ),
+  bottle: () => 'Petrol bombs! Burn it!',
+  salvage: () => 'We are stripping the wrecks.',
+  crawler: () => 'Crawler went off.',
+  ...Object.fromEntries(
+    (['ifv', 'flak', 'tank', 'howitzer', 'plough'] as const).map((k) => [
+      `taken:${k}`,
+      () => `We got their ${COUNTED[k][0]} going. It is ours now.`,
+    ]),
+  ),
+};
 /** Turns what the rules say into words, or null if it is not worth the net. */
-export function report(key: string): Said | null {
+export function report(key: string, army: Army = 'regular'): Said | null {
   const [what, of] = key.split(':');
+  if (army === 'rebel') {
+    const s = one([`R:${key}`, ...both(`reb:${key}`)], REBEL[key]?.());
+    if (s) return s;
+  }
   switch (what) {
     case 'took':
       return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
@@ -234,7 +376,7 @@ export function report(key: string): Said | null {
       return one([`hq:${key}`], `The enemy is taking ${PLACE[of]}!`);
     case 'built':
       if (laid(of as BuildingKind)) return null;
-      return one([`eng:${key}`], `${BUILDING[of as BuildingKind][0]} ready.`);
+      return one([`eng:${key}`], `${WORDS[army].building[of as BuildingKind][0]} ready.`);
     case 'launch':
       return one(both('pilot:launch'));
     case 'close':
