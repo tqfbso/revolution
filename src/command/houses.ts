@@ -741,15 +741,18 @@ export function houses(town: Town, falls = false): Houses {
   const state = new Uint8Array(near.length);
   for (const { s, open, from } of tiles.values()) {
     const g = s.geometry();
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(s.idx), 1));
+    // Not the shell itself: its lists are ten times the size of what is made from them, and what is
+    // named in the functions below stays in memory for the whole battle.
+    const all = new Uint32Array(s.idx);
+    const wall = g.getAttribute('wall').array;
+    g.setIndex(new THREE.BufferAttribute(all.slice(), 1));
     const mesh = new THREE.Mesh(g, whole);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     // Nobody sees the rooms of a house without holes, nor pays for them: they are drawn, and the
     // walls with the shader that cuts holes, from the first shell on.
-    const all = s.idx;
     const index = g.index!;
-    const inner = (i: number) => s.wall[all[i] * 4 + 3] === ROOM;
+    const inner = (i: number) => wall[all[i] * 4 + 3] === ROOM;
     if (open) for (let i = 0; i < all.length; i += 3) if (inner(i)) index.array.fill(0, i, i + 3);
     let rest: { mesh: THREE.Mesh; index: THREE.BufferAttribute; n: number } | null = null;
     if (open) {
@@ -775,7 +778,7 @@ export function houses(town: Town, falls = false): Houses {
         },
         broken() {
           if (!rest) return;
-          rest.index.array.set(all.slice(i0, i1), rest.n);
+          rest.index.array.set(all.subarray(i0, i1), rest.n);
           rest.index.addUpdateRange(rest.n, i1 - i0);
           rest.index.needsUpdate = true;
           rest.n += i1 - i0;
