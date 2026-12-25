@@ -2,9 +2,9 @@
 // and prints what the self-test measured. For the "Mac" workflow, whose machines have an Apple
 // graphics chip behind them: times there compare two versions with each other, not with a real Mac.
 //   node tools/front/mac.mjs OUT safari|chrome "name=front/?bench&host=300" ...
-/* global process, console, fetch, setTimeout, document, Buffer */
-import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+/* global process, console, fetch, setTimeout, document, navigator, Buffer */
+import { execSync, spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const [out, which, ...pages] = process.argv.slice(2);
 const SITE = 'http://127.0.0.1:4173/';
@@ -17,6 +17,7 @@ const look = () => ({
     document.title === 'ready' ||
     !!document.querySelector('#sheet.broken'),
   text: (
+    document.querySelector('#sheet.broken')?.dataset.why ??
     document.getElementById('bench')?.textContent ??
     document.querySelector('#sheet.broken')?.textContent ??
     `${document.title} | ${document.getElementById('build')?.textContent} | ${'gpu' in navigator}`
@@ -70,7 +71,8 @@ async function chrome() {
 const b = await (which === 'safari' ? safari() : chrome());
 for (const page of pages) {
   const cut = page.indexOf('=');
-  const [name, path] = [page.slice(0, cut), page.slice(cut + 1)];
+  const [name, path] = [`${which}-${page.slice(0, cut)}`, page.slice(cut + 1)];
+  if (page.includes('only=') && !page.includes(`only=${which}`)) continue;
   const t = Date.now();
   let said = { done: false, text: 'nothing' };
   try {
@@ -79,11 +81,16 @@ for (const page of pages) {
       await wait(1000);
       said = await b.ask();
     }
-    writeFileSync(`${out}/${which}-${name}.png`, await b.shot());
+    writeFileSync(`${out}/${name}.png`, await b.shot());
+    // Small, as text, for whoever can read the log but not fetch the files.
+    execSync(
+      `sips -Z 900 -s format jpeg -s formatOptions 55 ${out}/${name}.png --out ${out}/${name}.jpg`,
+    );
+    console.log(`PICTURE ${name} ${readFileSync(`${out}/${name}.jpg`).toString('base64')}`);
   } catch (e) {
     said.text += `\n${e.message}`;
   }
-  console.log(`\n== ${which} ${name}: ${Math.round((Date.now() - t) / 1000)} s\n${said.text}`);
+  console.log(`\n== ${name}: ${Math.round((Date.now() - t) / 1000)} s\n${said.text}`);
 }
 await b.end();
 process.exit(0);

@@ -1435,7 +1435,7 @@ function falling(m: THREE.MeshStandardNodeMaterial, rows: THREE.DataTexture) {
 /** `falls`: any house of the fine grids can come down, not only have holes shot in it. */
 export function houses(town: Town, falls = false): Houses {
   const group = new THREE.Group();
-  const whole = new THREE.MeshStandardNodeMaterial();
+  const whole = new THREE.MeshStandardNodeMaterial({ shadowSide: THREE.DoubleSide });
   surface(whole, null);
   const near = town.houses.filter(
     (h) => Math.hypot(h.x - BX, h.z - BZ) < BREAK && h.style !== SHED,
@@ -1468,21 +1468,67 @@ export function houses(town: Town, falls = false): Houses {
   surface(broken, tex);
   if (falls) for (const m of [whole, broken]) falling(m, tex);
 
-  const tiles = new Map<string, Shell>();
+  const tiles = new Map<string, { s: Shell; open: boolean; from: [number, number][] }>();
   for (const h of town.houses) {
     const r = row.get(h.id);
     const open = r !== undefined && r < holed;
     const size = open ? 130 : 512;
     const key = `${open ? 'b' : 'w'}${Math.floor(h.x / size)},${Math.floor(h.z / size)}`;
-    let s = tiles.get(key);
-    if (!s) tiles.set(key, (s = new Shell(h)));
-    s.row = r ?? (falls ? near.length : 0);
-    build(s, h, open, streetSide(town, h));
+    let t = tiles.get(key);
+    if (!t) tiles.set(key, (t = { s: new Shell(h), open, from: [] }));
+    t.s.row = r ?? (falls ? near.length : 0);
+    if (r !== undefined) t.from.push([r, t.s.idx.length]);
+    build(t.s, h, open, streetSide(town, h));
   }
-  for (const [key, s] of tiles) {
-    const mesh = new THREE.Mesh(s.geometry(), key[0] === 'w' ? whole : broken);
+  /** By row: takes a house out of the mesh of the whole ones, and puts it into that of the broken
+   * ones. */
+  const parts: { whole(): void; broken(): void }[] = [];
+  const state = new Uint8Array(near.length);
+  for (const { s, open, from } of tiles.values()) {
+    const g = s.geometry();
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(s.idx), 1));
+    const mesh = new THREE.Mesh(g, whole);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
+    // Nobody sees the rooms of a house without holes, nor pays for them: they are drawn, and the
+    // walls with the shader that cuts holes, from the first shell on.
+    const all = s.idx;
+    const index = g.index!;
+    const inner = (i: number) => s.wall[all[i] * 4 + 3] === ROOM;
+    if (open) for (let i = 0; i < all.length; i += 3) if (inner(i)) index.array.fill(0, i, i + 3);
+    let rest: { mesh: THREE.Mesh; index: THREE.BufferAttribute; n: number } | null = null;
+    if (open) {
+      const b = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(g.attributes)) b.setAttribute(name, a);
+      const index = new THREE.BufferAttribute(new Uint32Array(all.length), 1);
+      b.setIndex(index);
+      b.boundingSphere = g.boundingSphere;
+      b.setDrawRange(0, 3);
+      const m = new THREE.Mesh(b, broken);
+      m.castShadow = m.receiveShadow = true;
+      m.visible = false;
+      group.add(m);
+      rest = { mesh: m, index, n: 0 };
+    }
+    from.forEach(([r, i0], k) => {
+      const i1 = from[k + 1]?.[1] ?? all.length;
+      parts[r] = {
+        whole() {
+          index.array.fill(0, i0, i1);
+          index.addUpdateRange(i0, i1 - i0);
+          index.needsUpdate = true;
+        },
+        broken() {
+          if (!rest) return;
+          rest.index.array.set(all.slice(i0, i1), rest.n);
+          rest.index.addUpdateRange(rest.n, i1 - i0);
+          rest.index.needsUpdate = true;
+          rest.n += i1 - i0;
+          rest.mesh.geometry.setDrawRange(0, rest.n);
+          rest.mesh.visible = true;
+        },
+      };
+    });
   }
   const next = new Uint8Array(near.length);
   return {
@@ -1491,6 +1537,12 @@ export function houses(town: Town, falls = false): Houses {
     hit(h, x, y, z, r, soot) {
       const k = row.get(h.id);
       if (k === undefined || k >= holed) return;
+      if (!state[k]) {
+        // From now on with its rooms, and with holes.
+        state[k] = 1;
+        parts[k].whole();
+        parts[k].broken();
+      }
       const at = k * wide * 4;
       data[at] = 1;
       data[at + 1] = Math.max(data[at + 1], soot);
@@ -1505,6 +1557,11 @@ export function houses(town: Town, falls = false): Houses {
       const at = row.get(h.id);
       if (at === undefined || !falls) return;
       data[at * wide * 4 + 2] = k;
+      if (k >= 1 && !state[at]) {
+        // Under the ground now, whatever is left of it.
+        state[at] = 1;
+        parts[at].whole();
+      }
       tex.needsUpdate = true;
     },
   };

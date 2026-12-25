@@ -77,6 +77,7 @@ function fail(e: unknown) {
   const d = document.createElement('div');
   d.id = 'sheet';
   d.className = 'broken';
+  if (e instanceof Error) d.dataset.why = e.stack;
   d.textContent = `The battle could not load. Reload the page to try again. Error: ${e instanceof Error ? e.message : String(e)}`;
   document.body.append(d);
   throw e;
