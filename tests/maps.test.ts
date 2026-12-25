@@ -134,4 +134,15 @@ describe('the maps', () => {
     expect(said).not.toContain('crossing');
     expect(report('close')!.text).not.toMatch(wet);
   });
+
+  it('gives the Rebels their own voices, and never one of the Army', () => {
+    const own = /^(reb|four|five|crew|howl):/;
+    const all = Object.values(MAPS).flatMap((m) => m.places.map((p) => p.key));
+    for (const key of all)
+      for (const what of ['took', 'gone', 'losing'])
+        expect(report(`${what}:${key}`, 'rebel')!.key, `${what}:${key}`).toMatch(own);
+    // With no recording of their own the words are only read.
+    for (const key of ['lostheld', 'crossing', 'rocket:tank', 'flanked', 'launch', 'shot', 'grip'])
+      expect(report(key, 'rebel')!.key, key).toMatch(/^$|^(reb|four|five|crew|howl):/);
+  });
 });

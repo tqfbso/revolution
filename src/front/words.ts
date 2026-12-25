@@ -301,7 +301,7 @@ export function answer(
   const foot = SOLDIERS[u.army][u.id % SOLDIERS[u.army].length];
   const who = u.foot ? (u.kind === 'engineer' && !rebel ? 'eng' : foot) : rebel ? 'crew' : u.kind;
   const own =
-    u.kind === 'pilot'
+    u.kind === 'pilot' && !rebel
       ? one(both(`pilot:${task}`))
       : rebel && u.kind === 'howitzer'
         ? one(both(`howl:${task}`))
@@ -317,14 +317,21 @@ const REBEL: Record<string, string[]> = {
   kill: ['crew:kill'],
   flak: ['crew:down'],
   howitzer: ['howl:found'],
+  rocket: ['crew:hit'],
+  flanked: ['crew:hit'],
 };
 /** Turns what the rules say into words, or null if it is not worth the net. */
 export function report(key: string, army: Army = 'regular'): Said | null {
+  if (army === 'regular') return ofArmy(key, army);
+  const [what] = key.split(':');
+  const own = one([...both(`reb:${key}`), ...(REBEL[what] ?? []).flatMap(both)]);
+  if (own) return own;
+  // What the Rebels have no recording of is read, not said by the Army.
+  const s = ofArmy(key, army);
+  return s && !/^(four|five):/.test(s.key) ? { ...s, key: '' } : s;
+}
+function ofArmy(key: string, army: Army): Said | null {
   const [what, of] = key.split(':');
-  if (army === 'rebel') {
-    const s = one([...both(`reb:${key}`), ...(REBEL[what] ?? []).flatMap(both)]);
-    if (s) return s;
-  }
   switch (what) {
     case 'took':
       return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
