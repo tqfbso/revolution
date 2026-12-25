@@ -297,6 +297,21 @@ friends can keep it. They type a name and join, before the start or in the middl
 - Each sees where the others look (small map) and what they have selected (rings in their colour), and
   Alt-click points out a spot.
 
+## Saving a battle
+
+A battle can be left and gone on with another evening. What is saved is the war itself and not the
+orders, because the live page changes often and old orders would play out differently under new rules.
+
+- `Game.save()` writes down everything the rules carry from one tick to the next, through a `keep`
+  in each of `war.ts`, `ground.ts`, `commander.ts` and `attack.ts`. **A new variable of that sort has
+  to be added to the `keep` of its file.** `tests/saves.test.ts` goes on from a complete copy and fails
+  if a single number differs.
+- Only the ways to places are left out, because they would be a hundred times the rest. They are
+  found again when it is read, the same on every machine.
+- A new field of a soldier or a building starts, in an old battle, as it does for somebody new. When
+  a field goes or changes its meaning, raise `SAVED` in `keep.ts`: older battles are then turned down
+  politely. The battles in `tests/saves/` were written down by earlier versions and have to go on.
+
 ## Models of the base
 
 Built by scripts in `art/front/`, in the way of `art/command/` (same `lib.py`, same true scale, same

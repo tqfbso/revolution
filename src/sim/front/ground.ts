@@ -4,6 +4,7 @@
 import { icos, idiv, isin, isqrt, TRIG_ONE } from '../fixed';
 import { CELL, cellOf, cellX, cellZ, type Field, H, HALF, HOUSE_WORDS, N } from '../company/field';
 import { nearest, startWay, type Way, workOn } from '../company/ways';
+import { change, changes } from './keep';
 import { type BuildingKind, BUILDINGS, laid } from './kinds';
 
 /** In `house`, numbers from here on are buildings of the armies. */
@@ -32,7 +33,8 @@ export function openGround(f: Field, from: { x: number; z: number }) {
   const n = N * N;
   const foot = f.foot.slice();
   // Vehicles like roads, but take to the grass for a shorter way.
-  const tracks = f.tracks.map((k) => (k === 22 ? 12 : k));
+  const wheels = (k: number) => (f.tracks[k] === 22 ? 12 : f.tracks[k]);
+  const tracks = f.tracks.map((_, k) => wheels(k));
   const cover = f.cover.slice();
   const height = f.height.slice();
   const house = f.house.slice();
@@ -423,7 +425,73 @@ export function openGround(f: Field, from: { x: number; z: number }) {
     changed();
   };
 
+  // ---------------------------------------------------------------- saved and read back
+  const rows = [
+    [foot, (k: number) => f.foot[k]],
+    [tracks, wheels],
+    [cover, (k: number) => f.cover[k]],
+    [height, (k: number) => f.height[k]],
+    [house, (k: number) => f.house[k]],
+    ...(wood ? [[wood, (k: number) => f.wood![k]] as const] : []),
+    [hp, (k: number) => full[k]],
+    [fallen, () => 0],
+  ] as const;
+  /** `exact`: with every way as far as it is worked out, for tests; else they are found again. */
+  const keep = (exact: boolean) => ({
+    rows: rows.map(([row, was]) => changes(row, was)),
+    kept,
+    taken,
+    decks,
+    roads,
+    jobs,
+    exact: exact ? { reach, fresh, stack: stack.slice(0, top), pass } : null,
+  });
+  /** What is written in the place of a way or of the road that has it. */
+  const swap = (o: object, exact: boolean): object => {
+    if ('ring' in o) return { ...o, cost: (o as Way).cost === foot ? 0 : 1 };
+    if (exact || !('stale' in o)) return o;
+    const r = o as Road;
+    return { ...r, now: null, next: null, stale: r.stale ?? r.now?.need ?? r.next?.need ?? [] };
+  };
+  const put_ = (o: ReturnType<typeof keep>) => {
+    if (o.rows.length !== rows.length) throw new Error('another map');
+    rows.forEach(([row, was], i) => change(row, was, o.rows[i]));
+    for (const [to, by] of [
+      [kept, o.kept],
+      [decks, o.decks],
+    ]) {
+      to.clear();
+      for (const [k, v] of by) to.set(k, v);
+    }
+    taken.clear();
+    for (const k of o.taken) taken.add(k);
+    roads.length = jobs.length = 0;
+    roads.push(...o.roads);
+    if (o.exact) {
+      jobs.push(...o.jobs);
+      for (const r of roads)
+        for (const w of [r.now, r.next])
+          if (w) w.cost = (w.cost as unknown as number) ? tracks : foot;
+      for (const i of [0, 1]) {
+        reach[i].set(o.exact.reach[i]);
+        fresh[i].set(o.exact.fresh[i]);
+      }
+      stack.set(o.exact.stack);
+      ({ pass } = o.exact);
+      top = o.exact.stack.length;
+      return;
+    }
+    // All of them now, before anybody takes a step.
+    jobs.push(...roads);
+    flood();
+    work(1 << 30);
+    while (jobs.length) work(1 << 30);
+  };
+
   return {
+    keep,
+    swap,
+    put: put_,
     foot,
     tracks,
     cover,
