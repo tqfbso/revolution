@@ -977,6 +977,18 @@ b {
 .soft + .seg {
   margin-top: 22px;
 }
+/* who fights whom */
+.sides {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  margin-top: 22px;
+  color: #4f5658;
+}
+.sides + .soft {
+  margin: 10px 0 0 20px;
+}
 /* the first sheet shows a single battle or the campaign */
 .sheet #mode {
   margin-bottom: 26px;
@@ -1152,7 +1164,7 @@ b {
 }
 /* Open to friends: the sheet is about the saved battle (.same) or about a new one, not both. */
 .sheet.same.has:has(.friends.open)
-  :is(.seg, .words > p.soft, .words > div > p.soft, .steps, .quiet, .go, .kept > div ~ div),
+  :is(.seg, .sides, .words > p.soft, .words > div > p.soft, .steps, .quiet, .go, .kept > div ~ div),
 .sheet:not(.same.has):has(.friends.open) .kept {
   display: none;
 }
@@ -1165,7 +1177,7 @@ b {
   display: none;
 }
 /* What the maps and the levels are like makes room for the friends. */
-.sheet:has(.friends.open) .words :is(.one, .lev) > .seg + p.soft {
+.sheet:has(.friends.open) .words :is(.one, .lev) > :is(.seg, .sides) + p.soft {
   visibility: hidden;
   height: 0;
   margin: 0;

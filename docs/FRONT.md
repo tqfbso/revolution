@@ -167,6 +167,47 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
   a mine clearer once it knows of mines, sends engineers until then, and runs for it if it has neither.
   The numbers are in `MINES` in `src/sim/front/war.ts`.
 
+## The two sides
+
+Each side of a single battle, and of a match with friends, is the **Army** or the **Rebels**, chosen
+on the first sheet, for oneself and for the computer. All four pairings can be played. The
+campaign is the Army's story. The Army is everything described so far.
+
+The Rebels are the people of the town with what they could find. They have no tanks, no carriers, no
+howitzers, no jammer and no bridges of their own. Nobody on their side beats a tank from the front in
+the open. In return:
+
+- **They hide.** Whoever holds still is seen only from close by, lets the enemy come near and hits half
+  as hard again with the first shots. Moving, they are as easy to see as anybody.
+- **They tunnel.** A tunnel can be dug anywhere, 150 m or more from the enemy's command post, not only
+  near what they hold. Soldiers on foot use it by themselves when it is the shorter way, and nobody
+  sees them on it. Each tunnel is also the forward post. Collapse the mouth and the way is gone.
+- **They come cheap.** Seven fighters for the price of six, cheap buildings, quick to train. They have
+  less strength each.
+- **They throw petrol bombs** at vehicles close by, so a tank in a street without its own infantry is
+  in trouble.
+- **They live off wrecks.** Whoever stands beside a wreck strips it, and fighters with nothing to do walk
+  over to one. Sappers get enemy vehicles going again, tanks too: their only way to have one.
+- **Marksmen** kill single soldiers from far off. The **pickup** is the fastest thing on the map, the
+  **gun truck** tears up infantry and drones, the **rocket truck** puts twelve rockets on one stretch
+  of ground, and the **crawler bomb** drives up to a tank or a bunker and goes off. None of them has
+  armour. Their drones fly on a wire, which no jammer stops.
+- **Easy is tamed for them.** Cheap crowds come early, so on Easy the computer's Rebels earn 26% of a
+  person's income, not 35%, and send fewer at once (`TAME` in `commander.ts`).
+
+An army is an entry in `src/sim/front/armies.ts`: its units, buildings and cards, what it starts with,
+and four ways of fighting that can be switched on (`hides`, `tunnels`, `salvage`, `bottles`). Units and
+buildings share the names of kinds with the other army (a `rifle` takes places, an `ifv` is the light
+vehicle with a gun), so orders, saved battles and the computer player need no second version. A third
+side is one more entry there, a plan in `commander.ts`, its words in `src/front/words.ts`, its models
+and `MAKES` in `src/front/main.ts`, and its lines in `takes.json`.
+
+- `ARMIES=rebel,regular npx vite-node tools/front/battle.ts` plays them against each other, and
+  `tools/front/sides.ts` counts who wins over many wars.
+- `/front/?army=rebel&enemy=regular` sets the first sheet; `&go=1&bring=flak2,howitzer1` starts at
+  once with those vehicles beside what everybody has.
+- `tests/sides.test.ts` holds what makes the sides differ.
+
 ## The maps
 
 Brodna is a town on two banks of a river. Strazna is a village round a castle hill, in snow, on the
@@ -418,6 +459,14 @@ the vehicles, and the origin is on the ground in the middle.
 | `wire`     | A length of coiled wire on stakes                                     | 2 x 1            | 1       |
 | `mines`    | Two metres of a mine belt: plates in turned earth, tape on stakes     | 2 x 4.6          | 1       |
 | `pontoon`  | One bay of a ribbon bridge, afloat; roadway along y                   | 6 x 8            | 1.2     |
+
+The Rebels have six models of their own, from `art/front/village.py`: `rebel_command` (a farmhouse with
+an earth cellar and a yard), `rebel_depot` (a barn with straw and sacks), `rebel_barracks` (a town house
+with boarded windows), `rebel_motors` (a workshop with cars taken apart), `rebel_forward` (the mouth of
+a tunnel) and `rebel_bunker` (a gun nest). Their mortar pit, drone post, sandbags and mines are the
+Army's. Their vehicles are in `art/command/rebels.py` and the soldier is the third in `soldier.py`.
+Jackets, trousers and car paint are grey in the picture and marked by a roughness nothing else has;
+the game dyes them (`men.ts`, `vehicles.ts`), so no two fighters or trucks match. Only the models of the armies that fight are loaded.
 
 Every vertex carries `_part` (as on the vehicles: 1 turret or gun shield, 2 barrel; everything else
 0; the bare ground a building stands on has 9, which the game paints like the ground round it),

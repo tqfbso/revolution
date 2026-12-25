@@ -40,12 +40,12 @@ export interface ArmySpec {
   bottles: boolean;
 }
 
-const foot = { hp: 80 };
+const foot = { hp: 75 };
 const REBEL_UNITS: Record<UnitKind, UnitSpec> = {
   ...UNITS,
-  rifle: { ...UNITS.rifle, ...foot, run: 4500, walk: 3400, reach: 170000, worth: 8, n: 8 },
+  rifle: { ...UNITS.rifle, ...foot, run: 4500, walk: 3400, reach: 170000, worth: 8, n: 7 },
   gunner: { ...UNITS.gunner, ...foot, reach: 250000, worth: 17 },
-  rocket: { ...UNITS.rocket, ...foot, reach: 130000, worth: 16, supplies: 90, bite: 85 },
+  rocket: { ...UNITS.rocket, ...foot, reach: 130000, worth: 16, supplies: 100, bite: 85 },
   pilot: { ...UNITS.pilot, ...foot, reach: 300000, supplies: 160, wired: true },
   engineer: { ...UNITS.engineer, ...foot, supplies: 70 },
   ifv: {
@@ -56,8 +56,8 @@ const REBEL_UNITS: Record<UnitKind, UnitSpec> = {
     reach: 260000,
     worth: 38,
     room: 2,
-    supplies: 110,
-    fuel: 10,
+    supplies: 120,
+    fuel: 15,
     time: s(17),
     soft: true,
     bite: 60,
@@ -69,8 +69,8 @@ const REBEL_UNITS: Record<UnitKind, UnitSpec> = {
     walk: 6400,
     reach: 240000,
     worth: 60,
-    supplies: 170,
-    fuel: 20,
+    supplies: 180,
+    fuel: 30,
     time: s(24),
     soft: true,
   },
@@ -82,8 +82,8 @@ const REBEL_UNITS: Record<UnitKind, UnitSpec> = {
     reach: 480000,
     worth: 80,
     room: 3,
-    supplies: 220,
-    fuel: 40,
+    supplies: 230,
+    fuel: 60,
     time: s(34),
     needs: 'mortars',
     soft: true,
@@ -99,7 +99,6 @@ const REBEL_UNITS: Record<UnitKind, UnitSpec> = {
       what: 'he',
     },
   },
-  lorry: { ...UNITS.lorry, supplies: 120 },
 };
 
 const build = (kind: BuildingKind, o: Partial<BuildingSpec>): BuildingSpec => ({
@@ -109,7 +108,7 @@ const build = (kind: BuildingKind, o: Partial<BuildingSpec>): BuildingSpec => ({
 const REBEL_BUILDINGS: Record<BuildingKind, BuildingSpec> = {
   ...BUILDINGS,
   command: build('command', { hp: 3200 }),
-  depot: build('depot', { hp: 1000, supplies: 160, time: s(30) }),
+  depot: build('depot', { hp: 1000, supplies: 180, time: s(30) }),
   barracks: build('barracks', {
     hp: 900,
     supplies: 150,
@@ -125,7 +124,7 @@ const REBEL_BUILDINGS: Record<BuildingKind, BuildingSpec> = {
   forward: build('forward', { hp: 600, supplies: 120, time: s(24) }),
   mortars: build('mortars', { hp: 700, supplies: 200, time: s(28) }),
   drones: build('drones', { hp: 600, supplies: 160, fuel: 10, time: s(26) }),
-  bunker: build('bunker', { hp: 700, supplies: 80, time: s(18) }),
+  bunker: build('bunker', { hp: 700, supplies: 100, time: s(18) }),
   sandbags: build('sandbags', { supplies: 6 }),
   mines: build('mines', { supplies: 14, time: s(4) }),
 };
@@ -156,7 +155,7 @@ export const ARMIES: Record<Army, ArmySpec> = {
       'sandbags',
       'mines',
     ],
-    start: { engineer: 4, rifle: 12, sniper: 2, ifv: 1 },
+    start: { engineer: 4, rifle: 10, sniper: 2, ifv: 1 },
     // No tanks come: more people and pickups in their place.
     relief: (r) => ({
       ifv: (r.ifv ?? 0) + (r.tank ?? 0),

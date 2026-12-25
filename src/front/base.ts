@@ -25,7 +25,8 @@ import { Crowd, pack } from '../command/crowd';
 import { trodden } from '../command/ground';
 import { model, picture } from '../command/models';
 import { season, snow } from '../command/weather';
-import { type BuildingKind, BUILDINGS, laid } from '../sim/front/kinds';
+import { type Armies, ARMIES } from '../sim/front/armies';
+import { type BuildingKind, laid } from '../sim/front/kinds';
 
 type G = THREE.BufferGeometry;
 
@@ -324,7 +325,20 @@ export interface Marks {
 }
 type P3 = [number, number, number];
 
-export async function baseView() {
+/** What the Rebels have a building of their own for (art/front/village.py). */
+const VILLAGE: readonly BuildingKind[] = [
+  'command',
+  'depot',
+  'barracks',
+  'motors',
+  'forward',
+  'bunker',
+];
+
+/** Draws the buildings of these armies, and loads no others. */
+export async function baseView(armies: Armies = ['regular', 'regular']) {
+  const nameOf = (side: number, kind: BuildingKind) =>
+    armies[side] === 'rebel' && VILLAGE.includes(kind) ? `rebel_${kind}` : kind;
   const group = new THREE.Group();
   const marks = (await (await fetch(`${BUILT}marks.json`)).json()) as Marks;
 
@@ -407,15 +421,20 @@ export async function baseView() {
     far: Crowd;
     ruin: Crowd;
   }
-  const kinds = new Map<BuildingKind, Kind>();
+  const kinds = new Map<string, Kind>();
+  const wanted = new Map<string, BuildingKind>();
+  armies.forEach((army, side) => {
+    for (const kind of ['command', ...ARMIES[army].builds] as const)
+      wanted.set(nameOf(side, kind), kind);
+  });
   await Promise.all(
-    (Object.keys(BUILDINGS) as BuildingKind[]).map(async (kind) => {
+    [...wanted].map(async ([name, kind]) => {
       const [near, far, ruin, map, nor] = await Promise.all([
-        model(kind, BUILT),
-        model(`${kind}_far`, BUILT),
-        model(`${kind}_ruin`, BUILT),
-        picture(kind, true, BUILT),
-        picture(`${kind}_n`, false, BUILT),
+        model(name, BUILT),
+        model(`${name}_far`, BUILT),
+        model(`${name}_ruin`, BUILT),
+        picture(name, true, BUILT),
+        picture(`${name}_n`, false, BUILT),
       ]);
       const [g, gf, gr] = [near, far, ruin].map((o) =>
         pack([...o.values()][0], ['_part', '_rm', '_step']),
@@ -425,7 +444,7 @@ export async function baseView() {
       const crowd = (geo: G, n: THREE.Texture | null, max: number, lost: boolean) => {
         const c = new Crowd(geo, look(map, n, gun, lost), max, 3);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
-        c.mesh.name = kind;
+        c.mesh.name = name;
         group.add(c.mesh);
         return c;
       };
@@ -435,7 +454,7 @@ export async function baseView() {
         ruin: crowd(gr, nor, many > 100 ? 120 : 40, true),
       };
       group.add(k.near.shadeWith(gf, look(map, null, gun, false)));
-      kinds.set(kind, k);
+      kinds.set(name, k);
     }),
   );
 
@@ -580,7 +599,7 @@ export async function baseView() {
           one(poles[o.kind], o, o.x, o.z);
           continue;
         }
-        const k = kinds.get(o.kind)!;
+        const k = kinds.get(nameOf(o.side, o.kind)) ?? kinds.get(o.kind)!;
         const d = Math.hypot(o.x - eye.x, o.y - eye.y, o.z - eye.z);
         const c = o.ruin ? k.ruin : d < CLOSE ? k.near : k.far;
         // A wall is three lengths of two metres.

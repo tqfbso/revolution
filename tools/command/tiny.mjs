@@ -10,6 +10,7 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 const SHARE = {
   ours: 0.24,
   theirs: 0.24,
+  rebels: 0.24,
   tank: 0.22,
   tank_e: 0.22,
   ifv: 0.22,
@@ -20,6 +21,11 @@ const SHARE = {
   howitzer_e: 0.14,
   plough: 0.24,
   plough_e: 0.2,
+  pickup: 0.3,
+  guntruck: 0.18,
+  rockets: 0.26,
+  mule: 0.26,
+  crawler: 0.4,
 };
 const want = process.argv.slice(2);
 const DIR = 'public/models/command';

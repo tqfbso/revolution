@@ -29,7 +29,7 @@ import { type Armies, type Army, isArmy } from '../sim/front/armies';
 import { BUILDINGS, laid, type UnitKind, UNITS } from '../sim/front/kinds';
 import { BATTLES, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
-import { type Dart, type Event, EYES, type Side, TAKE } from '../sim/front/war';
+import { type Dart, type Event, EYES, type Reserves, type Side, TAKE } from '../sim/front/war';
 import {
   friendsBox,
   guestSheet,
@@ -99,29 +99,52 @@ function fail(e: unknown) {
   throw e;
 }
 /** where a building's stoves and engines smoke, in its model: metres across, up, and out in front */
-const STOVES: Partial<Record<Building['kind'], P3[]>> = {
-  barracks: [
-    [-2.44, 8.3, -5.6],
-    [2.44, 8.3, -5.6],
-    [1.1, 3.2, 1.75],
-  ],
-  motors: [[-8.7, 6.2, -7.2]],
-  armour: [[7.85, 7.9, -10.2]],
-  command: [[-5.75, 1.9, 0.5]],
+const STOVES: Record<Army, Partial<Record<Building['kind'], P3[]>>> = {
+  regular: {
+    barracks: [
+      [-2.44, 8.3, -5.6],
+      [2.44, 8.3, -5.6],
+      [1.1, 3.2, 1.75],
+    ],
+    motors: [[-8.7, 6.2, -7.2]],
+    armour: [[7.85, 7.9, -10.2]],
+    command: [[-5.75, 1.9, 0.5]],
+  },
+  rebel: {
+    barracks: [
+      [-1.47, 9.5, -5.8],
+      [5.2, 3.1, -2.8],
+    ],
+    command: [[2.99, 9.9, -7.9]],
+  },
 };
 /** no groups yet */
 const NONE: ReadonlyMap<number, readonly Unit[]> = new Map();
 /** metres from the middle of the small map to its edge */
-const MAKES: Make[] = [
-  ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
-  ...(['howitzer', 'howitzer_e', 'plough', 'plough_e', 'lorry'] as const),
-];
+/** The vehicles of an army, as the first side and as the second. */
+const MAKES: Record<Army, [Make[], Make[]]> = {
+  regular: [
+    ['tank', 'ifv', 'flak', 'howitzer', 'plough', 'lorry'],
+    ['tank_e', 'ifv_e', 'flak_e', 'howitzer_e', 'plough_e', 'lorry'],
+  ],
+  rebel: [
+    ['pickup', 'guntruck', 'rockets', 'mule', 'crawler'],
+    ['pickup', 'guntruck', 'rockets', 'mule', 'crawler'],
+  ],
+};
+const REBEL_MAKES: Partial<Record<UnitKind, Make>> = {
+  ifv: 'pickup',
+  flak: 'guntruck',
+  howitzer: 'rockets',
+  lorry: 'mule',
+  crawler: 'crawler',
+};
 /** The model of a vehicle: by the army and the side it was made for, whoever has it now. */
 const makeOf = (u: { army: Army; side: Side; make: number; kind: UnitKind }): Make => {
   const from = u.make < 0 ? u.side : u.make;
-  const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry' | 'crawler';
-  if (kind === 'lorry' || kind === 'crawler') return 'lorry';
-  return from ? (`${kind}_e` as const) : kind;
+  if (u.army === 'rebel') return REBEL_MAKES[u.kind] ?? 'mule';
+  const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry';
+  return from && kind !== 'lorry' ? (`${kind}_e` as const) : kind;
 };
 /** pictures on the cards, made by tools/front/icons.mjs */
 const icons = new Set<string>([
@@ -140,6 +163,9 @@ const icons = new Set<string>([
   'fire_he',
   'fire_smoke',
   'fire_eyes',
+  ...['command', 'depot', 'barracks', 'motors', 'forward', 'bunker'].map((k) => `rebel_${k}`),
+  ...['rifle', 'gunner', 'rocket', 'sniper', 'pilot', 'engineer'].map((k) => `rebel_${k}`),
+  ...['ifv', 'flak', 'howitzer', 'crawler'].map((k) => `rebel_${k}`),
 ]);
 
 async function start() {
@@ -168,7 +194,12 @@ async function start() {
     const l: Armies = [isArmy(a) ? a : 'regular', isArmy(b) ? b : 'regular'];
     return l.includes('rebel') ? l : undefined;
   })();
-  const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null), scene_.dry);
+  /** which army each side is */
+  const sides: Armies = armies ?? ['regular', 'regular'];
+  const ui = hud((k) => {
+    const own = [`rebel_${k}`, k].slice(sides[0] === 'rebel' ? 0 : 1).find((n) => icons.has(n));
+    return own ? `../models/front/icons/${own}.webp` : null;
+  }, scene_.dry);
   let level = camp?.level ?? ((q.get('level') ?? 'easy') as Level);
   ui.level = level;
   ui.enlist(armies?.[0] ?? 'regular');
@@ -330,9 +361,9 @@ async function start() {
   size();
   addEventListener('resize', size);
   const [people, machines, bases, fx, green] = await Promise.all([
-    menView(),
-    machineView(MAKES),
-    baseView(),
+    menView([sides[0] === 'rebel' ? 'rebels' : 'ours', sides[1] === 'rebel' ? 'rebels' : 'theirs']),
+    machineView([...new Set([...MAKES[sides[0]][0], ...MAKES[sides[1]][1]])]),
+    baseView(sides),
     effects(town.height),
     growing,
   ]);
@@ -344,6 +375,9 @@ async function start() {
 
   // ---------------------------------------------------------------- the war
   const auto = q.get('auto') as Level | null;
+  /** 'flak2,tank3' */
+  const some = (t: string): Reserves =>
+    Object.fromEntries([...t.matchAll(/([a-z]+)(\d+)/g)].map((m) => [m[1], Number(m[2])]));
   const set = (from?: Kept) =>
     play(
       field,
@@ -355,6 +389,7 @@ async function start() {
         ...(mission && { mission }),
         computer: [auto, level],
         host: Number(q.get('host') ?? 0),
+        ...(q.has('bring') && { bring: [some(q.get('bring')!), some(q.get('bring')!)] }),
       },
       from?.war,
     );
@@ -696,7 +731,7 @@ async function start() {
         });
     } else if (e.t === 'howl') {
       const o = bodies.get(e.c);
-      if (o && p.seen(e.c)) fire.howl(o);
+      if (o && p.seen(e.c)) fire[e.c.army === 'rebel' ? 'volley' : 'howl'](o);
       snd.howl(e.c.x / M, p.height(e.c.x / M, e.c.z / M) + 4, e.c.z / M);
     } else if (e.t === 'launch') {
       const [x, z] = [e.d.x / M, e.d.z / M];
@@ -813,9 +848,22 @@ async function start() {
     told.wave = (u.luck % 9 === 0 && p.since(u.told) < 1.7) || p.since(u.threw) < 0.8;
     return told;
   };
+  /** A rebel's: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on the back, 6 radio,
+   * 7 hood, 8 chest rig, 9 long rifle, 10 scarf over the face. */
+  const rebelKit = (u: Unit): number => {
+    let k = 1 << (u.kind === 'gunner' ? 2 : u.kind === 'sniper' ? 9 : 1);
+    if (u.kind === 'engineer' || u.kind === 'pilot' || u.kind === 'gunner') k |= 1 << 4;
+    if (u.kind === 'pilot') k |= 1 << 6;
+    if (u.luck % 10 < 3 || u.kind === 'sniper') k |= 1 << 7;
+    if (u.luck % 7 < 5) k |= 1 << 8;
+    if (u.luck % 11 < 5) k |= 1 << 10;
+    if (u.kind !== 'rocket') return k;
+    return u.tube > 0 ? (k & ~2) | (1 << 3) : k | (1 << 5);
+  };
   /** The parts a man carries: 1 rifle, 2 machine gun, 3 launcher in hand, 4 pack, 5 launcher on
    * the back, 6 radio, 7 goggles, 8 pouches. */
   const kit = (u: Unit): number => {
+    if (u.army === 'rebel') return rebelKit(u);
     let k = u.kind === 'gunner' ? 1 << 2 : 1 << 1;
     if (u.kind === 'engineer') k |= (1 << 4) | (1 << 8);
     // Pack, radio and goggles: the ground station.
@@ -853,6 +901,9 @@ async function start() {
     if (!o) {
       const burnt = u.dead && p.since(u.dead) > 4 ? 1 : 0;
       bodies.set(u, (o = body(makeOf(u), u.id, u.fired, burnt)));
+      // Where both sides drive cars, one finds the pale ones and the other the dark.
+      const luck = (u.luck % 97) / 97;
+      o.paint = sides[0] === sides[1] ? ((u.make < 0 ? u.side : u.make) + luck) / 2 : luck;
     }
     const tank = u.kind === 'tank';
     const lobs = u.kind === 'howitzer';
@@ -863,7 +914,8 @@ async function start() {
       kickHull(o, o.turret, tank ? 0.34 : lobs ? 0.42 : 0.05);
     }
     const paved = roads.road[cell(spot.x, spot.z)] === 1;
-    ride(o, spot, dt, p.height, paved, tank || lobs ? 0.8 : 1);
+    const soft = u.army === 'rebel' && u.kind === 'ifv' ? 1.35 : tank || lobs ? 0.8 : 1;
+    ride(o, spot, dt, p.height, paved, soft);
     const speed = o.pace;
     const s = Math.sin(o.yaw);
     const k = Math.cos(o.yaw);
@@ -976,7 +1028,7 @@ async function start() {
     const [i, j] = [s.hw / M - 0.5, s.hl / M - 0.4];
     const [sn, cs] = [Math.sin(yaw), Math.cos(yaw)];
     puts.push({ kind: 'pole', x: x + i * cs + j * sn, y, z: z + j * cs - i * sn, yaw: 0, ...o });
-    for (const [u, h, v] of STOVES[b.kind] ?? [])
+    for (const [u, h, v] of STOVES[sides[b.side]][b.kind] ?? [])
       if (Math.random() < dt * 1.5)
         fx.wisp({
           x: x + u * cs + v * sn,
@@ -1114,12 +1166,14 @@ async function start() {
     sitting = () => {
       if (kind in BUILDINGS)
         puts.push({ kind: kind as Put['kind'], x, y, z, yaw, done: 1, hurt: 0, side: 0 });
-      else if ((MAKES as string[]).includes(kind)) {
+      else if (kind in UNITS && !UNITS[kind as UnitKind].foot) {
         const o = bodies.get(of('ifv')!)!;
         const q_ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
         things.push({
           ...o,
-          make: kind as Make,
+          make: makeOf({ army: sides[0], side: 0, make: -1, kind: kind as UnitKind }),
+          // A pickup the colour of sand, an olive gun truck, a brick-red rocket truck.
+          paint: kind === 'flak' ? 0.65 : kind === 'howitzer' ? 0.4 : 0.15,
           x,
           y,
           z,
@@ -1133,14 +1187,18 @@ async function start() {
         const f = figures.get(of('rifle')!)!;
         const [pose, kit_] = (
           {
-            rifle: ['aim', (1 << 1) | (1 << 8)],
+            rifle: [sides[0] === 'rebel' ? 'aimk' : 'aim', (1 << 1) | (1 << 8)],
+            sniper: ['aimk', (1 << 9) | (1 << 7)],
             gunner: ['aimk', (1 << 2) | (1 << 4)],
             rocket: ['tube', (1 << 3) | (1 << 8)],
             pilot: ['idle', (1 << 1) | (1 << 4) | (1 << 6) | (1 << 7)],
             engineer: ['idle', (1 << 1) | (1 << 4) | (1 << 8)],
           } as Record<string, [Figure['pose'], number]>
         )[kind];
-        men.push({ ...f, x, y, z, yaw, pose, at: 0.8, since: 9, kit: kit_, hidden: false });
+        // No two Rebels on the cards in the same clothes.
+        const seed =
+          sides[0] === 'rebel' ? ((Object.keys(UNITS).indexOf(kind) + 1) * 0.29) % 1 : f.seed;
+        men.push({ ...f, x, y, z, yaw, pose, at: 0.8, since: 9, kit: kit_, seed, hidden: false });
       }
     };
     view.step(10);
@@ -1845,7 +1903,8 @@ async function start() {
     } else land_ = home();
     run();
     // What the battle is about, said once at its start.
-    if (mission && !from) hear(p.me, `open:${mission.risen ? 'risen' : mission.battle}`, 0, 0);
+    if (!from)
+      hear(p.me, mission ? `open:${mission.risen ? 'risen' : mission.battle}` : 'open', 0, 0);
     ui.onSave = () => save(true);
     if (saves) stay();
   };

@@ -3,11 +3,11 @@
 import type { Field } from '../company/field';
 import { FNV_OFFSET, hashArray } from '../hash';
 import type { Army } from './armies';
-import { commander, EARNS, HELP, type Level, PATIENCE } from './commander';
+import { commander, earnsOf, HELP, type Level, PATIENCE } from './commander';
 import { type Heap, read, SAVED, type Text, write } from './keep';
 import { type Mission, optionsOf } from './missions';
 import { type MapKey, MAPS } from './places';
-import { type Command, GRIP, RESERVES, type Side, START, war } from './war';
+import { type Command, GRIP, type Reserves, RESERVES, type Side, START, war } from './war';
 
 export interface Setup {
   seed: number;
@@ -23,6 +23,8 @@ export interface Setup {
   income?: [number, number];
   /** for measuring: so many more units for each side from the start */
   host?: number;
+  /** for looking at them: what each side has besides what everybody starts with */
+  bring?: [Reserves, Reserves];
 }
 
 export type Game = ReturnType<typeof game>;
@@ -50,20 +52,24 @@ export const sumOf = (f: Field): number => {
 
 /** `from`: a battle to go on with, of the same setup. Throws if this version can not. */
 export function game(f: Field, setup: Setup, from?: Saved) {
-  const { seed, map, armies, computer, income, host, mission } = setup;
-  const earns = (l: Level | null) => (l ? EARNS[l] : 100);
-  const begins = (l: Level | null, k = earns(l)) => (k < 100 ? 500 : START.supplies);
+  const { seed, map, armies, computer, income, host, bring, mission } = setup;
+  const earns = (side: Side) => {
+    const l = computer[side];
+    return l ? earnsOf(l, armies?.[side] ?? 'regular') : 100;
+  };
+  const begins = (side: Side) => ((income?.[side] ?? earns(side)) < 100 ? 500 : START.supplies);
   const patience = (l: Level | null) => (l ? PATIENCE[l] : GRIP.seconds);
   const help = (l: Level | null) => (l ? HELP[l] : RESERVES);
   const w = war(f, seed, {
     map: map && MAPS[map],
     armies,
     host,
+    bring,
     grip: [patience(computer[0]), patience(computer[1])],
     reserves: [help(computer[0]), help(computer[1])],
-    income: income ?? [earns(computer[0]), earns(computer[1])],
+    income: income ?? [earns(0), earns(1)],
     // What it starts with, the computer has less of too.
-    supplies: [begins(computer[0], income?.[0]), begins(computer[1], income?.[1])],
+    supplies: [begins(0), begins(1)],
     ...(mission && optionsOf(mission, computer[1] ?? 'normal')),
   });
   const minds = computer.flatMap((l, side) =>

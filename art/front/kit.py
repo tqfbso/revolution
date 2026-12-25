@@ -157,6 +157,7 @@ def some(k, f, other=gone):
 
 # The game's morning sun is strong: what is pale is painted darker, to sit beside its vehicles.
 SHADE = dict(
+    brick=0.80, tile_x=0.80, tile_y=0.80,
     cloth=0.70, bag=0.76, conc=0.66, clad_x=0.72, clad_y=0.72, oxide=0.74, blue=0.70, rust_y=0.80, light_y=0.72, pale_x=0.74, pale_y=0.74, render=0.74, cabin=0.78, sheet_x=0.82, sheet_y=0.82, tan=0.72,
     ochre=0.74, white=0.78, linen=0.72, ply=0.78, sand=0.78, log=0.85, earth=0.84, tarp=0.84,
     canvas=0.84, oilfloor=0.8, zinc=0.85, wood=0.9, black=0.6, glass=0.8, blad=0.85,
@@ -294,6 +295,16 @@ def paints():
     sheet("light_y", "a5a893", "y", 0.25, 0.1)  # the sheets that let the day in
     sheet("clad_x", "5f6a5b", "x", 0.25, 0.55)
 
+    k = P("brick", "7d5446", 0.94, vary=0.08)  # old brick, limed once, salt and soot on it
+    k.patches("94735f", 1.9, 0.45, 0.72, 0.7, detail=6).patches("5a3b32", 3.4, 0.52, 0.72, 0.7, off=4).patches("a29a88", 0.8, 0.60, 0.68, 0.65, off=9, detail=6)
+    k.over("968c79", k.math("MAXIMUM", k.line("z", 0.085, 0.012), k.math("MULTIPLY", k.line("x", 0.26, 0.012), k.line("y", 0.26, 0.248))), 0.5)
+    k.low("4c4a3c", 0.8, 0.7, 0, 5).relief(k.noise(26, 3, 0.6), 0.006).relief(k.line("z", 0.085, 0.012), -0.006)
+    for key, ax in (("tile_x", "x"), ("tile_y", "y")):  # ridged clay tiles, for a roof whose eaves run along that axis
+        k = P(key, "6c4a3e", 0.92, vary=0.16)
+        k.patches("5c3a30", 1.4, 0.45, 0.7, 0.8, detail=6).patches("84695a", 3.2, 0.52, 0.74, 0.7, off=5).patches("5b5f45", 1.1, 0.60, 0.74, 0.7, off=11, detail=6)
+        w = k.wave(ax, 0.23)
+        k.over("35241d", k.line("z", 0.21, 0.035), 0.7).over("3c2a22", k.inv(w), 0.35)
+        k.relief(w, 0.03).relief(k.line("z", 0.21, 0.035), -0.02)
     s = P("steel", "373735", 0.55, 0.5, 0.05)
     s.worn("8a8880", 0.6, 0.01).patches("4a3a2a", 6, 0.5, 0.75, 0.6)
     f = P("frame", "4d4f46", 0.7, 0.3, 0.05)  # painted structural steel

@@ -1,6 +1,7 @@
 // The Velna with a friend, in a real browser: a host and a guest page play the start sheet, the
 // battle, orders from both, and somebody who joins late. All must work out the same war.
 //   npm run build && npx vite preview --port 4173 &   then   node tools/front/coopcheck.mjs [pictures folder]
+// ARMIES=rebel,regular: the friends' army, and the computer's.
 // PEER=9443 meets through a PeerJS server on that port of this machine and talks over WebRTC;
 // without it the pages are tabs of one browser that talk directly.
 /* global process, console, document, window, URL, WebSocket, fetch */
@@ -8,6 +9,7 @@ import { chromium } from 'playwright';
 
 const shots = process.argv[2];
 const peer = process.env.PEER;
+const armies = process.env.ARMIES?.split(',');
 const base = 'http://127.0.0.1:4173/front/';
 const more = `test&renderer=webgl2&aa=1&shadow=256${peer ? '' : '&net=local'}`;
 const browser = await chromium.launch({
@@ -74,7 +76,8 @@ const join = async (link, name) => {
 };
 let failed = '';
 try {
-  const host = await page(`${base}?map=strazna&seed=7&${more}`);
+  const sides = armies ? `&army=${armies[0]}&enemy=${armies[1]}` : '';
+  const host = await page(`${base}?map=strazna&seed=7${sides}&${more}`);
   await host.click('.ask');
   await until('the host has a link', host, () => !!document.querySelector('.link input')?.value);
   await host.fill('.name input', 'Ana');
@@ -99,6 +102,13 @@ try {
     guest,
     () => window.front.p.war.map.key === 'strazna',
   );
+  if (armies)
+    await until(
+      'the guest is in the same army',
+      guest,
+      (a) => window.front.p.war.units.every((u) => u.army === a[u.side]),
+      armies,
+    );
   await until('the guest follows', guest, () => window.front.p.war.tick > 20);
   await until('the panel shows who is here', guest, text, '#party .who');
 

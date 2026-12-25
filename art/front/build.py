@@ -23,8 +23,10 @@ from mathutils import Vector, noise
 
 import kit
 import sites
+import village
 
 lib = kit.lib
+ALL = {**sites.ALL, **village.ALL}
 HERE = os.path.dirname(os.path.abspath(__file__))
 lib.OUT = os.path.join(HERE, "out")
 lib.PUBLIC = os.path.join(HERE, "..", "..", "public", "models", "front")
@@ -195,7 +197,7 @@ def bake(ob, name, size):
 def look(name, folder, half=0.45):
     """Pictures straight from the paints, before the long work of baking."""
     lib.reset()
-    fn, *_ = sites.ALL[name]
+    fn, *_ = ALL[name]
     s = fn()
     ob = s.finish(name + "_all")
     whole, far, ruin = three(ob, s, name)
@@ -237,7 +239,7 @@ def look(name, folder, half=0.45):
 
 def make(name):
     lib.reset()
-    fn, size = sites.ALL[name]
+    fn, size = ALL[name]
     s = fn()
     ob = s.finish(name + "_all")
     unwrap(ob, s)
@@ -260,10 +262,10 @@ if __name__ == "__main__":
     os.makedirs(lib.PUBLIC, exist_ok=True)
     args = sys.argv[1:]
     if args[:1] == ["--look"]:
-        for n in args[2:] or sites.ALL:
+        for n in args[2:] or ALL:
             look(n, args[1])
     else:
-        for n in args or sites.ALL:
+        for n in args or ALL:
             make(n)
         # Where things are that the game has to find, in its own axes: y up, z ahead.
         turn = lambda v: [turn(i) for i in v] if isinstance(v[0], (list, tuple)) else [round(v[0], 3), round(v[2], 3), round(-v[1], 3)]

@@ -1610,7 +1610,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     p = idiv(p * (1000 - idiv(fear * 7, 10)), 1000);
     if (mg) p = idiv(p * 18, 10);
     if (t.speed > 2600) p = idiv(p * 65, 100);
-    if (!isBuilding(by) && tick < by.sly) p *= 2;
+    if (!isBuilding(by) && tick < by.sly) p = idiv(p * 3, 2);
     if (chance(p)) hurt(t, by.x, by.z);
   };
   /** One round from a marksman. Most of the time nobody can tell where it came from. */
@@ -1629,7 +1629,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     around(t.x, t.z, 7000, (o) => {
       if (o !== t && o.side === t.side && o.foot) scare(o, 120);
     });
-    let p = Math.max(3000, 7600 - idiv(d, 85));
+    let p = Math.max(2400, 6400 - idiv(d, 85));
     p = idiv(p * (t.house >= 0 ? 55 : idiv((t.low ? 65 : 100) * (250 - t.cover), 250)), 100);
     if (t.speed > 2600) p = idiv(p * 60, 100);
     if (chance(idiv(p * (1000 - idiv(u.fear * 7, 10)), 1000))) hurt(t, u.x, u.z, span(85, 170));

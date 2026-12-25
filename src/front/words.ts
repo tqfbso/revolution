@@ -197,7 +197,7 @@ export const WORDS: Record<
       ...UNIT,
       rifle: [
         'Fighters',
-        'Eight for the price of six. Hidden while they hold still, and hit hardest from hiding. Throw petrol bombs at vehicles close by. Weak against machine guns in the open.',
+        'Seven for the price of six. Hidden while they hold still, and hit hardest from hiding. Throw petrol bombs at vehicles close by. Weak against machine guns in the open.',
       ],
       gunner: [
         'Machine gunners',
@@ -288,47 +288,41 @@ function one(keys: string[], text = ''): Said | null {
 const both = (k: string) => [k, ...[1, 2, 3, 4, 5].map((n) => `${k}:${n}`)];
 
 export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
+const SOLDIERS: Record<Army, string[]> = {
+  regular: ['one', 'two', 'three'],
+  rebel: ['four', 'five'],
+};
 /** What the soldier or crew at the head of those chosen says to an order. */
 export function answer(
   task: Task,
   u: { id: number; kind: UnitKind; foot: boolean; army: Army },
 ): Said | null {
-  const crew = u.army === 'rebel' ? 'crew' : u.kind;
-  const who = u.kind === 'engineer' ? 'eng' : u.foot ? ['one', 'two', 'three'][u.id % 3] : crew;
-  const own = u.kind === 'pilot' ? one(both(`pilot:${task}`)) : null;
+  const rebel = u.army === 'rebel';
+  const foot = SOLDIERS[u.army][u.id % SOLDIERS[u.army].length];
+  const who = u.foot ? (u.kind === 'engineer' && !rebel ? 'eng' : foot) : rebel ? 'crew' : u.kind;
+  const own =
+    u.kind === 'pilot'
+      ? one(both(`pilot:${task}`))
+      : rebel && u.kind === 'howitzer'
+        ? one(both(`howl:${task}`))
+        : null;
   const s = own ?? one(both(`${who}:${task}`)) ?? (task === 'pick' ? null : one(both(`${who}:go`)));
   return s && { ...s, rate: 0.95 + ((u.id * 7) % 11) * 0.01 };
 }
 
-const SOLDIERS = ['one', 'two', 'three'];
-/** What the Rebels say where the regular army's words would be wrong, until it is recorded. */
-const REBEL: Record<string, () => string> = {
-  ...Object.fromEntries(
-    ARMIES.rebel.builds
-      .filter((k) => !laid(k) && k !== 'mortars' && k !== 'drones')
-      .map((k) => [`built:${k}`, () => `${WORDS.rebel.building[k][0]} ready.`]),
-  ),
-  ...Object.fromEntries(
-    (['rifle', 'sniper', 'engineer', 'ifv', 'flak', 'howitzer', 'crawler'] as const).map((k) => {
-      const name = WORDS.rebel.counted[k][ARMIES.rebel.units[k].n > 1 ? 1 : 0];
-      return [`up:${k}`, () => `${name[0].toUpperCase()}${name.slice(1)} ready.`];
-    }),
-  ),
-  bottle: () => 'Petrol bombs! Burn it!',
-  salvage: () => 'We are stripping the wrecks.',
-  crawler: () => 'Crawler went off.',
-  ...Object.fromEntries(
-    (['ifv', 'flak', 'tank', 'howitzer', 'plough'] as const).map((k) => [
-      `taken:${k}`,
-      () => `We got their ${COUNTED[k][0]} going. It is ours now.`,
-    ]),
-  ),
+/** The Rebels' drivers have one voice, whatever they drive. A tank killed by a drone pilot is his. */
+const REBEL: Record<string, string[]> = {
+  hit: ['crew:hit'],
+  lost: ['crew:lost'],
+  kill: ['crew:kill'],
+  flak: ['crew:down'],
+  howitzer: ['howl:found'],
 };
 /** Turns what the rules say into words, or null if it is not worth the net. */
 export function report(key: string, army: Army = 'regular'): Said | null {
   const [what, of] = key.split(':');
   if (army === 'rebel') {
-    const s = one([`R:${key}`, ...both(`reb:${key}`)], REBEL[key]?.());
+    const s = one([...both(`reb:${key}`), ...(REBEL[what] ?? []).flatMap(both)]);
     if (s) return s;
   }
   switch (what) {
@@ -403,7 +397,7 @@ export function report(key: string, army: Army = 'regular'): Said | null {
     case 'grenade':
     case 'pinned':
     case 'down':
-      return one(SOLDIERS.flatMap((w) => both(`${w}:${what}`)));
+      return one(SOLDIERS[army].flatMap((w) => both(`${w}:${what}`)));
     default:
       return one(both(`hq:${key}`));
   }

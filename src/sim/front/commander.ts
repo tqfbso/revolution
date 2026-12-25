@@ -162,6 +162,10 @@ export const LEVELS: Record<Level, Nerve> = {
 };
 /** What it earns against a person's 100. */
 export const EARNS: Record<Level, number> = { easy: 35, normal: 65, hard: 100 };
+/** Easy Rebels have less, and raise fewer: somebody new walks into every ambush. */
+const TAME = { earns: 26, room: 32 };
+export const earnsOf = (level: Level, army: Army) =>
+  level === 'easy' && army === 'rebel' ? TAME.earns : EARNS[level];
 /** For how many seconds it has to have the town in its grip to win; and its last reserves. */
 export const PATIENCE: Record<Level, number> = { easy: 480, normal: 300, hard: GRIP.seconds };
 export const HELP: Record<Level, Reserves> = {
@@ -217,7 +221,8 @@ interface Party {
 }
 
 export function commander(w: War, side: Side, level: Level, seed: number) {
-  const nerve = LEVELS[level];
+  const nerve = { ...LEVELS[level] };
+  if (level === 'easy' && w.armies[side] === 'rebel') nerve.room = TAME.room;
   const rng = new Uint32Array(1);
   seedRng(rng, seed);
   const roll = (n: number) => nextInt(rng, n);
@@ -516,16 +521,18 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (pilots && n('pilot') * 100 < foot * 9) make('pilot');
       else if (n('rocket') * 100 < foot * (12 + idiv(o.heavy * 28, 100))) make('rocket');
       else if (n('gunner') * 100 < foot * 14) make('gunner');
-      else if (foot > 24 && n('sniper') * 100 < foot * 8) make('sniper');
+      else if (foot > 24 && n('sniper') < Math.min(6, idiv(foot, 13))) make('sniper');
       else if (foot < 20 || st.supplies > 220) make('rifle');
       return;
     }
     if (from !== 'motors') return;
     const guns = nerve.guns ? Math.min(3, idiv(w.struck[side] + 2, 4)) : 0;
     const late = nerve.howitzers && o.minutes >= nerve.howitzers;
-    const charges = o.heavy > 25 ? 3 : o.strong ? 1 : 0;
-    if (n('flak') < guns) make('flak');
-    else if (late && n('howitzer') < nerve.howitzersMost) make('howitzer');
+    // Whatever fuel lies about is turned into gun trucks and rockets.
+    const rich = Math.min(3, idiv(st.fuel, 250));
+    const charges = (o.heavy > 25 ? 3 : o.strong ? 1 : 0) + rich;
+    if (n('flak') < guns + rich) make('flak');
+    else if (late && n('howitzer') < nerve.howitzersMost + (rich > 1 ? 1 : 0)) make('howitzer');
     else if (nerve.pilots && w.has(side, 'drones') && n('crawler') < charges) make('crawler');
     else if (n('ifv') < 2 + Math.min(4, idiv(o.minutes, 5))) make('ifv');
   };

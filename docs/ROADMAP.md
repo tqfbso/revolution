@@ -16,8 +16,10 @@ matches what fell. They still looked the same to him, so the same day each house
 a ground floor and a yard unlike its neighbour's, and the ground between them allotments, greens and
 market squares. And a second map, Strazna: a village round a castle hill in winter, chosen on the
 start sheet, alone or with friends. And saving: a match, alone or with friends, saves itself and goes on
-another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015). And
-soldiers and vehicles that move with more weight.
+another evening from "Continue" on the start sheet. And a campaign of three linked battles (decision 015).
+And soldiers and vehicles that move with more weight. And a second playable side, the Rebels, chosen for
+oneself and for the computer on the start sheet (decision 017): no tanks, but tunnels, ambushes, petrol
+bombs and captured vehicles.
 
 ## Next
 
@@ -39,8 +41,8 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
 - **Fuel:** too hard to come by for whoever builds many vehicles (Fabio, 25 December, after playing:
   leave it as it is for now, think about it). Either it is what keeps vehicles rare, or there should be
   a way to earn more of it.
-- **Command:** commanders as in version 1 (Fabio, 23 December: leave out for now); playable sides
-  (Russia, China, NATO, Rebels).
+- **Command:** commanders as in version 1 (Fabio, 23 December: leave out for now); more playable
+  sides (the Rebels are in; Russia, China and NATO are left).
 - **Playing together:** units of one's own in co-op, a tougher enemy for more players (both Claude's
   ideas); player against player.
 - **Sound:** radio that rarely repeats (Fabio, 23 December; costs ElevenLabs credits, so a

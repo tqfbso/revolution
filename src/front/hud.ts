@@ -29,6 +29,12 @@ const fuelAt = (places: Play['places']) => {
   return `For more fuel, capture ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
 };
 
+/** What to expect, when it is not the Army on both sides. */
+const AGAINST = {
+  'rebel,regular': 'No tanks. More people, tunnels and ambushes against better armour.',
+  'regular,rebel': 'They have no tanks. They have more people, tunnels and ambushes.',
+  'rebel,rebel': 'No tanks on either side. More people, tunnels and ambushes.',
+};
 /** the armies on the first sheet */
 export const SIDES: Record<Army, string> = { regular: 'Army', rebel: 'Rebels' };
 const LEVELS: Record<Level, [string, string]> = {
@@ -1177,12 +1183,24 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       s.querySelector<HTMLButtonElement>('.quiet')!.onclick = () => openCampaign(false);
       return arm(s, () => go(level));
     }
+    const fights: Armies = armies ?? ['regular', 'regular'];
+    const sideOf = (i: 0 | 1) =>
+      `<div class="seg" role="group" aria-label="${i ? 'The enemy' : 'Your side'}">${Object.entries(
+        SIDES,
+      )
+        .map(
+          ([k, n]) =>
+            `<button data-a="${i}${k}" class="${fights[i] === k ? 'on' : ''}">${n}</button>`,
+        )
+        .join('')}</div>`;
     const seg = (what: 'm' | 'l', list: [string, string][]) =>
       `<div class="seg">${list.map(([k, n]) => `<button data-${what}="${k}">${n}</button>`).join('')}</div>`;
     s.innerHTML = `<div class="words"><h1>The<br>Velna</h1><div class="seg" id="mode"><button data-w="one">Single battle</button><button data-w="all">Campaign</button></div><div class="one">${seg(
       'm',
       Object.entries(SCENES).map(([k, o]) => [k, o.name]),
-    )}<p class="soft">${SCENES[map].what}</p></div><div class="all"></div><div class="lev">${seg(
+    )}<p class="soft">${SCENES[map].what}</p><div class="sides">${sideOf(0)}<span>against</span>${sideOf(1)}</div>${
+      armies ? `<p class="soft">${AGAINST[armies.join() as keyof typeof AGAINST]}</p>` : ''
+    }</div><div class="all"></div><div class="lev">${seg(
       'l',
       Object.entries(LEVELS).map(([k, [n]]) => [k, n]),
     )}<p class="soft" id="level"></p></div><div class="acts one"><button class="go" disabled>Loading</button></div><div class="acts all"><button class="go on"></button></div></div>`;
@@ -1196,18 +1214,20 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       s.querySelector('#level')!.textContent = LEVELS[level][1];
     };
     s.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l], [data-m]');
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l], [data-m], [data-a]');
       if (!b) return;
-      const { l, m } = b.dataset;
+      const { l, m, a } = b.dataset;
       if (l) {
         level = l as Level;
         mark();
-      } else if (m !== map) {
-        // Another place is another page: the battlefield of this one is already on its way.
-        s.querySelectorAll('[data-m]').forEach((o) => o.classList.toggle('on', o === b));
-        s.classList.add('swap');
+      } else if (!b.classList.contains('on')) {
+        // Another place or another army is another page: what this one shows is on its way already.
+        for (const o of b.parentElement!.children) o.classList.toggle('on', o === b);
+        if (m) s.classList.add('swap');
+        if (a) fights[+a[0]] = a.slice(1) as Army;
         const u = new URL(location.href);
-        u.searchParams.set('map', m!);
+        u.searchParams.set('map', m ?? map);
+        enlisted(u, fights);
         u.searchParams.set('level', level);
         location.replace(u);
       }

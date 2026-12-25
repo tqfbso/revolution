@@ -106,27 +106,54 @@ export interface MenView {
   draw(list: readonly Figure[], camera: THREE.PerspectiveCamera): void;
 }
 
-export async function menView(): Promise<MenView> {
-  const [info, raw, ...geos] = await Promise.all([
+/** the models of the men there are, made by art/command/soldier.py */
+export type Look = 'ours' | 'theirs' | 'rebels';
+
+/** What people came in, as it is dyed: jackets, jeans, and the band by which a side knows its own.
+ * Their models are grey there, marked by a roughness of their own. */
+const JACKET = 97;
+const JEANS = 96;
+const BAND = 94;
+const JACKETS = [
+  [0x4b4e36, 0x5f4d3a, 0x776a50, 0x555b4e, 0x36414e, 0x675a44, 0x5f5e5a],
+  [0x3b3d3a, 0x4a3a2e, 0x4a4f38, 0x2e3645, 0x5a3b33, 0x33342f, 0x55503f],
+];
+const TROUSERS = [
+  [0x414c5a, 0x675e4a, 0x535d68, 0x463b30, 0x4c4d3a],
+  [0x323a45, 0x2b2b2d, 0x463b30, 0x414c5a, 0x3a3a30],
+];
+const BANDS = [0x3d5f80, 0x8c3a30];
+
+/** One of these colours, by a number from 0 to 1, over the grey the model has there. */
+const dye = (from: readonly number[], by: F): THREE.Node<'vec3'> => {
+  const of = (i: number) => {
+    const c = new THREE.Color(from[i]).multiplyScalar(1 / 0.38);
+    return vec3(c.r, c.g, c.b);
+  };
+  let out: THREE.Node<'vec3'> = of(0);
+  for (let i = 1; i < from.length; i++)
+    out = by.greaterThan(i / from.length).select(of(i), out) as THREE.Node<'vec3'>;
+  return out;
+};
+
+export async function menView(names: readonly [Look, Look] = ['ours', 'theirs']): Promise<MenView> {
+  const each = [...new Set(names)];
+  const of = <T>(all: readonly T[], at: number) => names.map((n) => all[at + each.indexOf(n)]);
+  const [info, raw, ...loaded] = await Promise.all([
     fetch(`${BASE}moves.json`).then((r) => r.json()) as Promise<{
       bones: number;
       frames: number;
       clips: Record<Pose, Clip>;
     }>,
     fetch(`${BASE}moves.bin`).then((r) => r.arrayBuffer()),
-    model('ours'),
-    model('theirs'),
-    model('ours_far'),
-    model('theirs_far'),
-    model('ours_tiny'),
-    model('theirs_tiny'),
+    ...['', '_far', '_tiny'].flatMap((end) => each.map((n) => model(n + end))),
   ]);
-  const pics = await Promise.all([
-    picture('ours', true),
-    picture('theirs', true),
-    picture('ours_n', false),
-    picture('theirs_n', false),
+  const drawn = await Promise.all([
+    ...each.map((n) => picture(n, true)),
+    ...each.map((n) => picture(`${n}_n`, false)),
   ]);
+  // One of each kind for a side, though two sides may share it.
+  const pics = [...of(drawn, 0), ...of(drawn, each.length)];
   const poses = new THREE.DataTexture(
     new Uint16Array(raw),
     info.bones * 3,
@@ -172,15 +199,31 @@ export async function menView(): Promise<MenView> {
     m.positionNode = place();
     const seed = varying(c.y);
     const map = texture(pics[side], uv());
+    const rough = attribute<'float'>('_rm', 'float');
+    const own = names[side] === 'rebels';
+    const code = rough.add(0.05).floor();
+    const dyed = varying(
+      code
+        .equal(JACKET)
+        .select(
+          dye(JACKETS[side], c.y.mul(17.3).fract()),
+          code
+            .equal(JEANS)
+            .select(
+              dye(TROUSERS[side], c.y.mul(29.9).fract()),
+              code.equal(BAND).select(dye([BANDS[side]], c.y), vec3(1)),
+            ),
+        ),
+    );
     m.colorNode = Fn(() => {
-      const t = map.rgb.toVar();
+      const t = (own ? map.rgb.mul(dyed) : map.rgb).toVar();
       // No two uniforms are washed, worn or muddied the same.
       const k = seed.mul(43.7).fract();
       const mud = smoothstep(-0.2, 0.7, fbm(uv().mul(5).add(seed.mul(31))));
       t.mulAssign(k.mul(0.3).add(1.0));
       return mix(t, vec3(0.115, 0.095, 0.07), mud.mul(0.22));
     })();
-    const rm = varying(float(attribute<'float'>('_rm', 'float')));
+    const rm = varying(float(rough));
     m.roughnessNode = rm.floor().div(100).clamp(0.3, 1);
     m.metalnessNode = float(0);
     if (near) {
@@ -191,11 +234,8 @@ export async function menView(): Promise<MenView> {
   };
   const group = new THREE.Group();
   const crowds: Crowd[] = [];
-  const names = ['ours', 'theirs', 'ours_far', 'theirs_far', 'ours_tiny', 'theirs_tiny'];
-  const shapes = geos.map((g, i) => {
-    const geo = g.get(names[i]) ?? [...g.values()][0];
-    return pack(geo, ['_part', '_bones']);
-  });
+  const packed = loaded.map((g) => pack([...g.values()][0], ['_part', '_bones']));
+  const shapes = [0, 1, 2].flatMap((l) => of(packed, l * each.length));
   shapes.forEach((geo, i) => {
     const c = new Crowd(geo, look(i % 2, i < 2), MOST[i >> 1], 4);
     const rm = geo.getAttribute('_rm');
@@ -205,7 +245,7 @@ export async function menView(): Promise<MenView> {
     group.add(c.mesh);
     // The shadow is the next plainer model's.
     if (i < 4) {
-      const s = c.shadeWith(shapes[i + 2], look(i, false));
+      const s = c.shadeWith(shapes[i + 2], look(i % 2, false));
       s.geometry.setAttribute('_rm', shapes[i + 2].getAttribute('_rm'));
       group.add(s);
     }
