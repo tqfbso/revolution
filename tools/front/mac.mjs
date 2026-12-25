@@ -2,7 +2,7 @@
 // and prints what the self-test measured. For the "Mac" workflow, whose machines have an Apple
 // graphics chip behind them: times there compare two versions with each other, not with a real Mac.
 //   node tools/front/mac.mjs OUT safari|chrome "name=front/?bench&host=300" ...
-/* global process, console, fetch, setTimeout, document, navigator, Buffer */
+/* global process, console, fetch, setTimeout, document, navigator, innerWidth, innerHeight, devicePixelRatio, Buffer */
 import { execSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -22,6 +22,7 @@ const look = () => ({
     document.querySelector('#sheet.broken')?.textContent ??
     `${document.title} | ${document.getElementById('build')?.textContent} | ${'gpu' in navigator}`
   ).slice(0, 6000),
+  size: `window ${innerWidth} x ${innerHeight} at ${devicePixelRatio}, canvas ${document.querySelector('canvas')?.width} x ${document.querySelector('canvas')?.height}, ${document.visibilityState}`,
 });
 
 async function safari() {
@@ -90,7 +91,7 @@ for (const page of pages) {
   } catch (e) {
     said.text += `\n${e.message}`;
   }
-  console.log(`\n== ${name}: ${Math.round((Date.now() - t) / 1000)} s\n${said.text}`);
+  console.log(`\n== ${name}: ${Math.round((Date.now() - t) / 1000)} s, ${said.size}\n${said.text}`);
 }
 await b.end();
 process.exit(0);

@@ -32,11 +32,11 @@ import {
   vec4,
 } from 'three/tsl';
 import { SunLight } from 'three/addons/lights/SunLight.js';
-import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { fbm } from '../client/noisetex';
 import { SHADOW_ONLY } from './crowd';
+import { SunNode, turn } from './shade';
 
-SunLight.registerNode(SunLightNode as Parameters<typeof SunLight.registerNode>[0]);
+SunLight.registerNode(SunNode as unknown as Parameters<typeof SunLight.registerNode>[0]);
 
 export const SUN = new THREE.Vector3(0.74, 0.43, 0.52).normalize();
 export const SUN_COLOUR = new THREE.Color(1.0, 0.86, 0.68);
@@ -154,7 +154,7 @@ function skyDome(): THREE.Mesh {
 
 export interface Light {
   sun: SunLight;
-  /** draws the shadows on one frame in so many; 0 leaves them as they are */
+  /** draws each half of the shadows on one frame in so many; 0 leaves them as they are */
   shadowsEvery: number;
   /** 0 the scene, 1 faded to the paper of the map */
   veil: { value: number };
@@ -292,9 +292,10 @@ export function light(
     keen.value = Math.min(0.4, Math.max(0, full.x / used.value.x - 1));
   };
 
-  // The shadows are drawn on every other frame: a man walks two centimetres between them.
+  // Each half of the shadows is drawn on every other frame: a man walks two centimetres between.
   sun.shadow.autoUpdate = false;
-  let turn = 0;
+  let beat = 0;
+  let far = 0;
 
   const queue = (
     renderer.backend as { device?: { queue: { onSubmittedWorkDone(): Promise<void> } } }
@@ -323,9 +324,18 @@ export function light(
       camera.getWorldDirection(fwd);
       const high = Math.max(camera.position.y, 2);
       const reach = fwd.y < -0.04 ? high / -fwd.y : 500;
-      sun.shadow.camera.far = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1100);
+      // In steps, so the shadows keep still while the camera only drifts.
+      const want = THREE.MathUtils.clamp(reach * 1.9 + 60, 90, 1100);
+      if (want > far || want < far * 0.8) far = want * 1.07;
+      sun.shadow.camera.far = far;
       dome.position.copy(camera.position);
-      if (self.shadowsEvery && turn++ % self.shadowsEvery === 0) sun.shadow.needsUpdate = true;
+      if (self.shadowsEvery) {
+        const k = beat++ % self.shadowsEvery;
+        turn.near = k === 0;
+        turn.far = k === 1 || self.shadowsEvery === 1;
+        if (turn.both) turn.both = false;
+        else if (turn.near || turn.far) sun.shadow.needsUpdate = true;
+      }
       fit();
       const was = renderer.getRenderTarget();
       renderer.setRenderTarget(graded);
