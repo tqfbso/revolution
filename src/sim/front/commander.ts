@@ -4,6 +4,7 @@
 import { iatan2, icos, idiv, isin, TRIG_ONE } from '../fixed';
 import { H, HALF } from '../company/field';
 import { nextInt, seedRng } from '../rng';
+import { type Aim, type Attack, attacks } from './attack';
 import { type BuildingKind, BUILDINGS, laid, type UnitKind, UNITS } from './kinds';
 import {
   type Building,
@@ -53,6 +54,14 @@ interface Nerve {
   minesMost: number;
   /** the greatest army it raises, in `room` */
   room: number;
+  /** attacks from two sides and noise elsewhere: 0 never, 1 now and then, 2 whenever it can */
+  tricks: 0 | 1 | 2;
+  /** attacks at a time, and minutes until it dares one more */
+  fronts: number;
+  second: number;
+  /** sends scouts, takes back at once what it has lost, mends what is damaged, and raises what
+   * beats the army it has seen */
+  sharp: boolean;
 }
 export const LEVELS: Record<Level, Nerve> = {
   easy: {
@@ -78,6 +87,10 @@ export const LEVELS: Record<Level, Nerve> = {
     mines: 0,
     minesMost: 0,
     room: 42,
+    tricks: 0,
+    fronts: 1,
+    second: 0,
+    sharp: false,
   },
   normal: {
     look: 3,
@@ -102,6 +115,10 @@ export const LEVELS: Record<Level, Nerve> = {
     mines: 9,
     minesMost: 9,
     room: 170,
+    tricks: 1,
+    fronts: 1,
+    second: 14,
+    sharp: true,
   },
   hard: {
     look: 2,
@@ -126,6 +143,10 @@ export const LEVELS: Record<Level, Nerve> = {
     mines: 6,
     minesMost: 18,
     room: 420,
+    tricks: 2,
+    fronts: 2,
+    second: 12,
+    sharp: true,
   },
 };
 /** What it earns against a person's 100. */
@@ -172,13 +193,11 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   const out: Command[] = [];
   /** seen some time ago: where, and what it was worth */
   const memory = new Map<number, { x: number; z: number; worth: number; at: number }>();
+  /** what a person is known to have, by what it takes to beat it: in points of `worth` */
+  const foes = { foot: 0, armour: 0 };
   const parties: Party[] = [];
-  /** the main force, and what it is about */
-  let force: number[] = [];
-  let aimAt: { x: number; z: number; b: Building | null; since: number } | null = null;
   let waves = 0;
   let next = TPS * 2 + roll(TPS);
-  let sent = 0;
   /** attacks that came to nothing */
   let beaten = 0;
   /** no new attack before this */
@@ -207,7 +226,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   /** What the other side is known to have about a point. */
   const threat = (x: number, z: number, r: number) => {
     let n = 0;
-    for (const m of memory.values()) if (dist(m.x - x, m.z - z) < r) n += m.worth;
+    for (const m of memory.values())
+      if (w.tick - m.at < TPS * 45 && dist(m.x - x, m.z - z) < r) n += m.worth;
     for (const b of w.found[side])
       if (
         (b.kind === 'bunker' || b.kind === 'gunpit') &&
@@ -225,6 +245,22 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const l = f.length ? 20000 : 62000;
     return { x: from.x + idiv((far.x - from.x) * l, d), z: from.z + idiv((far.z - from.z) * l, d) };
   };
+
+  const ops = attacks({
+    w,
+    side,
+    home,
+    tricks: nerve.tricks,
+    roll,
+    go,
+    order: (c) => void out.push(c),
+    sum,
+    living,
+    middle,
+    threat,
+    post,
+  });
+  ops.places = (i) => PLACES[i];
 
   // ---------------------------------------------------------------- the base
   const tryBuild = (kind: BuildingKind, cx: number, cz: number, reach: number): boolean => {
@@ -266,6 +302,7 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const n = (k: BuildingKind) => mine.filter((b) => b.kind === k).length;
     const count = new Map<BuildingKind, number>();
     const minutes = idiv(w.tick, 60 * TPS);
+    const army = sum(w.live.filter((u) => u.side === side && fighter(u)));
     // Their drones have struck: a jammer at home, then one by those who wait ahead of the base.
     if (nerve.guns && w.struck[side] > 1 + 4 * n('jammer') && n('jammer') < 3) {
       const p = n('jammer') === 1 ? post() : home;
@@ -277,7 +314,8 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       if (n(kind) >= c) continue;
       if (kind === 'mortars' && !nerve.guns) continue;
       if (kind === 'drones' && !nerve.guns) continue;
-      // The later things only once there is an army to speak of.
+      // Soldiers first: each further building only once there is an army to go with it.
+      if (i > 0 && army < Math.min(nerve.room * 5, 90 + i * 70)) break;
       if (i > 4 && minutes < i - 1) break;
       const o = BUILDINGS[kind];
       if (o.needs && !w.has(side, o.needs)) return null;
@@ -293,7 +331,9 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   const outwards = () => {
     const mine = w.buildings.filter((b) => b.side === side && !b.dead);
     if (!w.has(side, 'motors') && !w.has(side, 'armour')) return null;
-    if (mine.filter((b) => b.kind === 'forward').length >= 2) return null;
+    const posts = mine.filter((b) => b.kind === 'forward').length;
+    const army = sum(w.live.filter((u) => u.side === side && fighter(u)));
+    if (posts >= 2 || army < Math.min(nerve.room * 4, 260 + posts * 200)) return null;
     let best = -1;
     let bd = 1 << 30;
     PLACES.forEach((p, i) => {
@@ -383,11 +423,17 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       !mine.some((u) => u.kind === 'engineer' && known.some((b) => b.id === u.work))
     )
       send(mine.filter((u) => u.kind === 'engineer' && u.work < 0).slice(0, 2));
-    if (!aimAt || ploughs.length) return;
-    const stuck = living(force).filter(
-      (u) => !u.foot && u.task === 'idle' && known.some((b) => dist(b.x - u.x, b.z - u.z) < 24000),
-    );
-    go(stuck, aimAt.x, aimAt.z, true);
+    if (ploughs.length) return;
+    for (const a of ops.list) {
+      if (a.stage !== 'strike') continue;
+      const stuck = ops
+        .all(a)
+        .filter(
+          (u) =>
+            !u.foot && u.task === 'idle' && known.some((b) => dist(b.x - u.x, b.z - u.z) < 24000),
+        );
+      go(stuck, a.aim.x, a.aim.z, true);
+    }
   };
   const spotOf = (i: number) => ({ x: PLACES[i].x, z: PLACES[i].z });
 
@@ -426,6 +472,11 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       able && mayTank() && w.has(side, 'armour') && st.fuel >= UNITS.tank.fuel && armour() < most();
     if (tank) put_by = { supplies: Math.max(put_by.supplies, UNITS.tank.supplies), fuel: 0 };
     const minutes = idiv(w.tick, 60 * TPS);
+    // Against armour rockets, against many on foot machine guns and carriers.
+    const heavy = idiv(foes.armour * 100, foes.foot + foes.armour + 60);
+    const crowd = nerve.sharp && foes.foot > 160 && heavy < 40;
+    const rockets = nerve.sharp ? 10 + idiv(heavy * 35, 100) : tanks ? 26 : 12;
+    const gunners = crowd ? 34 : 20;
     const saving = stage < 3 && !w.has(side, 'barracks');
     for (const b of w.buildings) {
       if (b.side !== side || !w.standing(b) || b.queue.length >= nerve.deep) continue;
@@ -450,15 +501,18 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
         const foot = n('rifle') + n('gunner') + n('rocket') + n('pilot') + 1;
         const pilots = nerve.pilots && minutes >= nerve.pilots;
         if (pilots && tanks && w.has(side, 'drones') && n('pilot') * 100 < foot * 8) make('pilot');
-        else if (n('rocket') * 100 < foot * (tanks ? 26 : 12)) make('rocket');
-        else if (n('gunner') * 100 < foot * 20) make('gunner');
+        else if (n('rocket') * 100 < foot * rockets) make('rocket');
+        else if (n('gunner') * 100 < foot * gunners) make('gunner');
         // With armour to be had, do not spend it all on foot.
         else if (foot < 16 || st.supplies > 260) make('rifle');
       } else if (b.kind === 'motors') {
         // Guns against drones once some have struck, and one with every later army.
         const guns = Math.min(3, idiv(w.struck[side] + 2, 4) + (minutes >= nerve.pilots ? 1 : 0));
         if (nerve.guns && n('ifv') && n('flak') < guns) make('flak');
-        else if (n('ifv') + n('flak') < 3 + n('tank') + Math.min(3, idiv(w.struck[side], 4)))
+        else if (
+          n('ifv') + n('flak') <
+          (crowd ? 5 : 3) + n('tank') + Math.min(3, idiv(w.struck[side], 4))
+        )
           make('ifv');
       } else if (b.kind === 'armour') {
         const late = nerve.howitzers && minutes >= nerve.howitzers;
@@ -500,26 +554,44 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     PLACES.forEach((p, i) => {
       const h = w.holds[i];
       if (h.side === side || parties.some((q) => q.place === i)) return;
+      if (ops.list.some((a) => a.aim.place === i)) return;
       const d = dist(p.x - home.x, p.z - home.z);
       if (!nerve.raids && (h.side === foe || d > dist(p.x - far.x, p.z - far.z))) return;
       // Not the other side's doorstep: that is for the main force.
       if (dist(p.x - far.x, p.z - far.z) < 170000) return;
       const t = threat(p.x, p.z, 80000);
-      if (t > 70) return;
-      const v = d + (h.side === foe ? 60000 : 0) + t * 1500 - p.fuel * 1200 + roll(30000);
+      // What was ours a moment ago is taken back before they have dug in.
+      const back = nerve.sharp && h.side === foe && w.tick - lost[i] < TPS * 75;
+      if (t > (back ? idiv(sum(free) * 2, 3) : 70)) return;
+      const v =
+        d +
+        (h.side === foe ? 60000 : 0) +
+        t * 1500 -
+        p.fuel * 1200 -
+        (back ? 400000 : 0) +
+        roll(30000);
       if (v < bv) [best, bv] = [i, v];
     });
     if (best < 0) return;
     const p = spotOf(best);
-    const near = free
-      .map((u) => ({ u, d: dist(u.x - p.x, u.z - p.z) }))
-      .sort((a, b) => a.d - b.d || a.u.id - b.u.id)
-      .slice(0, 5)
-      .map((o) => o.u);
+    const t = threat(p.x, p.z, 80000);
+    const back = nerve.sharp && t > 0 && w.tick - lost[best] < TPS * 75;
+    const near: Unit[] = [];
+    for (const { u } of (back ? idle() : free)
+      .map((o) => ({ u: o, d: dist(o.x - p.x, o.z - p.z) }))
+      .sort((a, b) => a.d - b.d || a.u.id - b.u.id))
+      if (near.length < 5 || (back && sum(near) * 2 < t * 3)) near.push(u);
     parties.push({ ids: near.map((u) => u.id), place: best, ...p, since: w.tick });
     go(near, p.x, p.z);
   };
   const garrison = new Set<number>();
+  /** when each place was last lost to the other side, and when anybody last looked at it */
+  const lost = PLACES.map(() => -(1 << 30));
+  const held = PLACES.map(() => false);
+  const looked = PLACES.map(() => 0);
+  let scouts: { ids: number[]; since: number; x: number; z: number } | null = null;
+  /** those who go back to be mended or treated */
+  const hurt = new Set<number>();
   const nearHouse = (x: number, z: number): number => {
     let best = -1;
     let bd = 42000;
@@ -532,130 +604,198 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
   };
   /** Fighters nobody has a use for just now. */
   const idle = () => {
-    const taken = new Set<number>(force);
+    const taken = new Set<number>(ops.ids());
+    for (const i of hurt) taken.add(i);
+    for (const i of scouts?.ids ?? []) taken.add(i);
     for (const p of parties) for (const i of p.ids) taken.add(i);
     return w.live.filter(
       (u) => u.side === side && fighter(u) && !taken.has(u.id) && !garrison.has(u.id),
     );
   };
 
-  // ---------------------------------------------------------------- the main force
-  /** What to go for next: the nearest thing of theirs to where the force stands. */
-  const choose = (from: { x: number; z: number }) => {
-    let best: { x: number; z: number; b: Building | null } | null = null;
+  // ---------------------------------------------------------------- attacks
+  /** What to go for next: what is worth most for the way there and those who guard it. */
+  const choose = (from: { x: number; z: number }): Aim | null => {
+    let best: Aim | null = null;
     let bv = 1 << 30;
-    const put = (x: number, z: number, b: Building | null, v: number) => {
+    const put = (x: number, z: number, b: Building | null, place: number, v: number) => {
+      if (ops.list.some((a) => dist(a.aim.x - x, a.aim.z - z) < 90000)) return;
       v += dist(x - from.x, z - from.z) + roll(50000);
-      if (v < bv) [best, bv] = [{ x, z, b }, v];
+      if (v < bv) [best, bv] = [{ x, z, b, place }, v];
     };
     const late = w.tick > nerve.peace * TPS;
     PLACES.forEach((p, i) => {
       if (w.holds[i].side !== foe) return;
       if (!late && dist(p.x - far.x, p.z - far.z) < 170000) return;
-      put(p.x, p.z, null, threat(p.x, p.z, 70000) * 250);
+      const back = nerve.sharp && w.tick - lost[i] < TPS * 120 ? 90000 : 0;
+      put(p.x, p.z, null, i, threat(p.x, p.z, 70000) * 250 - p.fuel * 700 - back);
     });
     // It has the town and an army: now the heart of them, and nothing else.
     if (winning()) {
       const b = w.found[side].find((q) => q.kind === 'command');
-      return b ? { x: b.x, z: b.z, b } : { x: far.x, z: far.z, b: null };
+      return b ? { x: b.x, z: b.z, b, place: -1 } : { x: far.x, z: far.z, b: null, place: -1 };
     }
     if (late) {
       for (const b of w.found[side])
         if (!laid(b.kind) && b.kind !== 'pontoon')
-          put(b.x, b.z, b, b.kind === 'command' ? 40000 : 60000);
-      if (waves > 1 || !best) put(far.x, far.z, null, 90000);
+          put(b.x, b.z, b, -1, b.kind === 'command' ? 40000 : 60000);
+      if (waves > 1 || !best) put(far.x, far.z, null, -1, 90000);
     }
-    return best as { x: number; z: number; b: Building | null } | null;
+    return best as Aim | null;
   };
   const winning = () =>
     w.tick > nerve.peace * TPS * 2 &&
-    w.holds.filter((h) => h.side === side).length >= 6 &&
+    w.holds.filter((h) => h.side === side).length * 3 >= PLACES.length * 2 &&
     sum(w.live.filter((u) => u.side === side && fighter(u))) > 420;
-  let last = false;
+  const home_ = (l: Unit[], rush: boolean) => {
+    const p = post();
+    go(l, p.x, p.z, rush);
+  };
   const attack = (busy: boolean) => {
-    // Those who have gathered meanwhile go after the others: an attack that has begun is fed.
-    if (aimAt && (nerve.guns || winning())) {
-      const more = idle();
-      if (sum(more) > (busy ? 260 : 130)) {
-        force.push(...more.map((u) => u.id));
-        go(more, aimAt.x, aimAt.z);
-        sent += sum(more);
-      }
-      if (winning() !== last) {
-        last = !last;
-        if (last) aimAt.since = -(1 << 20);
-      }
-    }
-    const l = living(force);
-    force = l.map((u) => u.id);
-    const free = idle();
-    if (aimAt) {
-      const have = sum(l);
-      if (!l.length) {
-        aimAt = null;
-        calm = w.tick + TPS * nerve.rest;
-        return;
-      }
+    for (const a of ops.list.slice()) {
+      const how = ops.step(a);
+      if (!how) continue;
+      const l = ops.all(a);
       const m = middle(l);
-      const against = threat(m.x, m.z, 110000);
-      if (have * 100 < against * 55 || (have * 3 < sent && against > have)) {
+      const { sent } = a;
+      ops.end(a);
+      if (how === 'gone' || how === 'beaten') {
         // Beaten: back to where the others gather.
         beaten++;
-        const p = post();
-        go(l, p.x, p.z, true);
-        force = [];
-        aimAt = null;
+        home_(l, true);
         calm = w.tick + TPS * nerve.rest;
         next = Math.max(next, w.tick + TPS * 6);
-        return;
+        continue;
       }
-      const done = aimAt.b
-        ? !!aimAt.b.dead
-        : PLACES.some((p, i) => p.x === aimAt!.x && p.z === aimAt!.z && w.holds[i].side === side) ||
-          dist(m.x - aimAt.x, m.z - aimAt.z) < 25000;
-      if (!done && w.tick - aimAt.since < TPS * 210) {
-        // Anyone who has stopped on the way is sent on.
-        const lazy = l.filter(
-          (u) =>
-            u.task === 'idle' &&
-            w.tick - u.told > TPS * 12 &&
-            dist(u.x - aimAt!.x, u.z - aimAt!.z) > 45000 &&
-            w.tick - u.contact > TPS * 4,
-        );
-        if (lazy.length) go(lazy, aimAt.x, aimAt.z);
-        return;
+      if (how === 'won' && a.aim.place >= 0 && nerve.sharp) settle(l, a.aim.x, a.aim.z);
+      // On to the next thing, with whoever has come up since, if enough of them are left.
+      const near = idle().filter((u) => dist(u.x - m.x, u.z - m.z) < 130000);
+      const on = l.filter((u) => !garrison.has(u.id)).concat(near.filter((u) => !l.includes(u)));
+      const to = sum(on) * 5 > sent * 2 ? choose(m) : null;
+      if (to) ops.begin(to, on);
+      else {
+        home_(on, false);
+        calm = w.tick + TPS * nerve.rest;
       }
-      // On to the next thing, with whoever has come up since.
-      const to = choose(m);
-      if (!to) {
-        aimAt = null;
-        return;
-      }
-      const near = free.filter((u) => dist(u.x - m.x, u.z - m.z) < 130000);
-      force.push(...near.map((u) => u.id));
-      set(to);
+    }
+    // Those who have gathered meanwhile go after the others when it is for the whole.
+    const first = ops.list[0] as Attack | undefined;
+    if (nerve.sharp && !busy && first?.stage === 'muster' && w.tick - first.since < TPS * 60) {
+      const more = idle();
+      if (sum(more) > 60) ops.join(first, more);
+    }
+    if (first && winning()) {
+      const more = idle();
+      if (sum(more) > (busy ? 260 : 130)) ops.join(first, more);
       return;
     }
-    // While somebody is at the door, only with plenty to spare.
-    if (w.tick < calm) return;
-    const ready = free;
+    const minutes = idiv(w.tick, 60 * TPS);
+    const fronts = nerve.fronts + (nerve.second && minutes >= nerve.second ? 1 : 0);
+    if (w.tick < calm || ops.list.length >= fronts) return;
+    const ready = idle();
     const want = Math.min(nerve.most, nerve.first + waves * nerve.more);
     const full = w.used(side) * 100 > nerve.room * 86;
+    // While somebody is at the door, only with plenty to spare.
     if (busy && sum(ready) < want * 2) return;
     if (sum(ready) < want && !(full && sum(ready) > 150)) return;
     const to = choose(middle(ready));
     if (!to) return;
-    force = ready.map((u) => u.id);
-    sent = sum(ready);
     waves++;
-    set(to);
+    ops.begin(to, ready);
   };
-  const set = (to: { x: number; z: number; b: Building | null }) => {
-    aimAt = { ...to, since: w.tick };
-    const l = living(force);
-    if (to.b) out.push({ k: 'hit', side, units: force, unit: -1, building: to.b.id });
-    else go(l, to.x, to.z);
-    sent = Math.max(sent, sum(l));
+  /** A few stay in the houses of a place that has been taken. */
+  const settle = (l: Unit[], x: number, z: number) => {
+    const h = nearHouse(x, z);
+    const men = l
+      .filter((u) => u.kind === 'gunner' || u.kind === 'rifle')
+      .map((u) => ({ u, d: dist(u.x - x, u.z - z) }))
+      .sort((a, b) => a.d - b.d || a.u.id - b.u.id)
+      .slice(0, 4)
+      .map((o) => o.u);
+    if (h < 0 || men.length < 4) return;
+    for (const u of men) garrison.add(u.id);
+    out.push({ k: 'house', side, units: men.map((u) => u.id), house: h });
+  };
+  /** Damaged vehicles and wounded go back to where they are put right, and come again. */
+  const mend = () => {
+    const posts = w.buildings.filter(
+      (b) =>
+        b.side === side &&
+        w.standing(b) &&
+        (b.kind === 'forward' ||
+          b.kind === 'motors' ||
+          b.kind === 'armour' ||
+          b.kind === 'command'),
+    );
+    for (const id of hurt) {
+      const u = w.units[id];
+      if (u.dead || u.gone || u.hp * 10 >= UNITS[u.kind].hp * 9) hurt.delete(id);
+      else if (u.task === 'idle' && w.tick - u.told > TPS * 60) hurt.delete(id);
+    }
+    if (!posts.length) return;
+    const back = new Set<number>();
+    for (const u of w.live) {
+      if (u.side !== side || !fighter(u) || u.dead || hurt.has(u.id) || u.house >= 0) continue;
+      if (u.hp * 100 > UNITS[u.kind].hp * (u.foot ? 45 : 48)) continue;
+      let best: Building | null = null;
+      let bd = 420000;
+      for (const b of posts) {
+        if (u.foot && b.kind !== 'forward' && b.kind !== 'command') continue;
+        const d = dist(b.x - u.x, b.z - u.z);
+        if (d < bd) [best, bd] = [b, d];
+      }
+      if (!best || bd < 30000) continue;
+      hurt.add(u.id);
+      back.add(u.id);
+      const a = iatan2(u.x - best.x, u.z - best.z);
+      go(
+        [u],
+        best.x + idiv(isin(a) * 22000, TRIG_ONE),
+        best.z + idiv(icos(a) * 22000, TRIG_ONE),
+        true,
+      );
+    }
+    if (back.size) ops.release(back);
+  };
+  /** Two riflemen go and look at what nobody has seen for longest, and come back when shot at. */
+  const scout = () => {
+    PLACES.forEach((p, i) => {
+      if (
+        w.holds[i].side === side ||
+        w.live.some((u) => u.side === side && dist(u.x - p.x, u.z - p.z) < 110000)
+      )
+        looked[i] = w.tick;
+    });
+    if (scouts) {
+      const l = living(scouts.ids);
+      const met = l.some((u) => w.tick - u.contact < TPS * 5);
+      const there = l.every((u) => u.task === 'idle' && w.tick - u.told > TPS * 20);
+      if (!l.length || met || there || w.tick - scouts.since > TPS * 150) {
+        home_(l, met);
+        scouts = null;
+      }
+      return;
+    }
+    const free = idle().filter((u) => u.kind === 'rifle' && u.task === 'idle');
+    if (free.length < 6 || w.tick < TPS * 150) return;
+    let best = -1;
+    PLACES.forEach((_, i) => {
+      if (w.tick - looked[i] > TPS * 90 && (best < 0 || looked[i] < looked[best])) best = i;
+    });
+    if (best < 0) return;
+    const p = PLACES[best];
+    looked[best] = w.tick;
+    const two = free
+      .map((u) => ({ u, d: dist(u.x - p.x, u.z - p.z) }))
+      .sort((a, b) => a.d - b.d || a.u.id - b.u.id)
+      .slice(0, 2)
+      .map((o) => o.u);
+    const m = middle(two);
+    const d = dist(p.x - m.x, p.z - m.z) || 1;
+    const k = Math.max(0, d - 70000);
+    const [x, z] = [m.x + idiv((p.x - m.x) * k, d), m.z + idiv((p.z - m.z) * k, d)];
+    scouts = { ids: two.map((u) => u.id), since: w.tick, x, z };
+    go(two, x, z);
   };
   /** Somebody is at the door: everyone who has nothing better to do, and the force if it is bad. */
   const defend = (): boolean => {
@@ -686,15 +826,14 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       .filter((u) => u.task === 'idle' || w.tick - u.told > TPS * 15)
       .filter((u) => dist(u.x - e0!.x, u.z - e0!.z) > 60000);
     go(l, e0.x, e0.z);
-    if (aimAt && worst > 200 && dist(x - home.x, z - home.z) < 150000) {
-      const f = living(force);
-      const m = middle(f);
-      if (dist(m.x - x, m.z - z) < 380000) {
+    if (worst > 200 && dist(x - home.x, z - home.z) < 150000)
+      for (const a of ops.list.slice()) {
+        const f = ops.all(a);
+        const m = middle(f);
+        if (dist(m.x - x, m.z - z) > 380000) continue;
         go(f, e0.x, e0.z);
-        force = [];
-        aimAt = null;
+        ops.end(a);
       }
-    }
     return true;
   };
   const guns = () => {
@@ -720,8 +859,9 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     if (w.live.some((u) => u.side === side && dist(u.x - x, u.z - z) < 32000)) return;
     if (w.store[side].fuel > 120 || !w.has(side, 'armour'))
       out.push({ k: 'fire', side, what: 'he', x, z });
-    if (aimAt && w.store[side].fuel > 200)
-      out.push({ k: 'fire', side, what: 'eyes', x: aimAt.x, z: aimAt.z });
+    const on = ops.list[0] as Attack | undefined;
+    if (on && w.store[side].fuel > 200)
+      out.push({ k: 'fire', side, what: 'eyes', x: on.aim.x, z: on.aim.z });
   };
 
   /** Its howitzers stay well behind the attack, or ahead of the base when there is none. They pick
@@ -730,11 +870,12 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
     const l = w.live.filter((u) => u.side === side && u.kind === 'howitzer' && !u.dead);
     if (!l.length) return;
     let p = post();
-    if (aimAt) {
-      const d = dist(home.x - aimAt.x, home.z - aimAt.z) || 1;
+    const aim = (ops.list[0] as Attack | undefined)?.aim;
+    if (aim) {
+      const d = dist(home.x - aim.x, home.z - aim.z) || 1;
       const k = Math.min(d, 400000);
-      const x = aimAt.x + idiv((home.x - aimAt.x) * k, d);
-      const z = aimAt.z + idiv((home.z - aimAt.z) * k, d);
+      const x = aim.x + idiv((home.x - aim.x) * k, d);
+      const z = aim.z + idiv((home.z - aim.z) * k, d);
       if (threat(x, z, 180000) < 40) p = { x, z };
     }
     go(
@@ -754,7 +895,13 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       for (const u of w.inView[side])
         memory.set(u.id, { x: u.x, z: u.z, worth: worth(u), at: w.tick });
       for (const [id, m] of memory)
-        if (w.tick - m.at > TPS * 45 || w.units[id].dead) memory.delete(id);
+        if (w.tick - m.at > TPS * 240 || w.units[id].dead) memory.delete(id);
+      foes.foot = foes.armour = 0;
+      for (const [id, m] of memory) foes[w.units[id].foot ? 'foot' : 'armour'] += m.worth;
+      w.holds.forEach((h, i) => {
+        if (held[i] && h.side === foe) lost[i] = w.tick;
+        held[i] = h.side === side;
+      });
       for (const id of garrison) if (w.units[id].dead) garrison.delete(id);
 
       const all = w.buildings.filter((b) => b.side === side && !b.dead && b.done < b.need);
@@ -774,7 +921,9 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       raise();
       const busy = defend();
       if (!busy || stage % 4 === 0) expand();
+      if (nerve.sharp) mend();
       attack(busy);
+      if (nerve.sharp && stage % 3 === 0) scout();
       if (stage % 2 === 0) guns();
       if (stage % 5 === 0) battery();
       if (stage % 4 === 2) clear();
@@ -791,7 +940,16 @@ export function commander(w: War, side: Side, level: Level, seed: number) {
       return out;
     },
     get state() {
-      return { force: force.length, aimAt, waves, parties: parties.length };
+      return {
+        waves,
+        parties: parties.length,
+        attacks: ops.list.map((a) => ({
+          stage: a.stage,
+          aim: a.aim.b?.kind ?? PLACES[a.aim.place]?.key ?? 'base',
+          columns: a.cols.map((c) => c.ids.length),
+          noise: !!a.noise,
+        })),
+      };
     },
   };
 }

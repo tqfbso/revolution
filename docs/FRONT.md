@@ -72,6 +72,20 @@ places, and long rests between attacks. `tools/front/novice.ts` plays a slow, cl
 order every 15 to 20 seconds) against it; after a change to the balance that person should still not
 be overrun on Easy.
 
+**How it fights** (`commander.ts`, and `attack.ts` for its attacks). On every level it plays with a
+person's orders and knows only what its people have seen. Soldiers come before buildings. An attack
+gathers out of sight about 150 m from what it is after, waits until most are there, and goes in. On
+Normal and Hard it also
+
+- comes from two sides at once when the ground allows, with riflemen and carriers going round;
+- opens with a recon drone, mortars on whoever it knows of, and smoke before a bunker or a gun;
+- sometimes has five riflemen make a noise at another place twelve seconds before;
+- sends two riflemen to look at places nobody has seen for a while, who run when shot at;
+- takes back at once what it has just lost, with half as many again as it knows to be there;
+- sends damaged vehicles and wounded back to be mended;
+- raises rockets against armour, machine guns and carriers against many on foot;
+- fights on a second front from 14 minutes on Normal; on Hard on two, and from 12 minutes on three.
+
 One rule for the cards: whoever can not pay the full price can not pick the card, and it says what is
 missing and how long that takes to earn. The half price in a suitable house is a rebate on top.
 The numbers are in `src/sim/front/kinds.ts`.
