@@ -243,7 +243,18 @@ export interface Options {
   income?: [number, number];
   /** for measuring: so many more soldiers and vehicles for each side from the start */
   host?: number;
+  /** seconds for which each side has to keep its grip on the town to win */
+  grip?: [number, number];
+  /** who comes to help each side once, when it is about to lose */
+  reserves?: [Reserves, Reserves];
 }
+export type Reserves = Partial<Record<UnitKind, number>>;
+
+/** Whoever holds this share of the places has the town in his grip: keep it so for some minutes and
+ * the battle is won. Before `from` it does not count; what was gained runs back, half as fast, when it is broken. */
+export const GRIP = { of: 9, places: 7, from: s(480), seconds: 240, warn: 60 } as const;
+/** the last reserves of a person's side */
+export const RESERVES: Reserves = { tank: 2, ifv: 2, rifle: 12, gunner: 3, rocket: 3 };
 
 export const FIRE = {
   he: { supplies: 0, fuel: 25, wait: s(50), from: 'mortars' as const },
@@ -416,6 +427,18 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   const setUp = new Int32Array(g.nHouses).fill(-1);
   let tick = 0;
   let over: 0 | 1 | null = null;
+  /** seconds each side has had the town in its grip, how many it needs, and whether it has now */
+  const grip = {
+    held: [0, 0],
+    need: opt.grip ?? [GRIP.seconds, GRIP.seconds],
+    on: [false, false],
+    /** how many places it takes */
+    places: idiv(PLACES.length * GRIP.places + GRIP.of - 1, GRIP.of),
+    /** the battle was won so, and not by the fall of a command post */
+    won: false,
+  };
+  /** whether each side has had its last reserves */
+  const called = [false, false];
   let groups = 0;
 
   const said = new Map<string, number>();
@@ -1731,6 +1754,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       ticks,
     });
     later.push({ at: tick + ticks, k: 'grenade', m: u, t: e, x, z });
+    say(u.side, 'grenade', u.x, u.z, s(35));
   };
   let ax = 0;
   let az = 0;
@@ -2940,6 +2964,89 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     });
   };
 
+  const end = (winner: Side) => {
+    over = winner;
+    say(other(winner), grip.won ? 'lostheld' : 'lostwar', 0, 0, 0);
+    say(winner, grip.won ? 'held' : 'won', 0, 0, 0);
+  };
+  /** Once a second: who has the town in his grip, and for how long. */
+  const press = () => {
+    if (over !== null) return;
+    for (const side of [0, 1] as Side[]) {
+      const has_ = holds.reduce((n, h) => n + (h.side === side ? 1 : 0), 0) >= grip.places;
+      const on = has_ && tick >= GRIP.from;
+      const foe = other(side);
+      if (on && !grip.on[side]) {
+        say(side, 'grip', 0, 0, s(45));
+        say(foe, 'gripped', 0, 0, s(45));
+      } else if (!on && grip.on[side] && grip.held[side] > 30) {
+        say(side, 'slipped', 0, 0, s(45));
+        say(foe, 'broke', 0, 0, s(45));
+      }
+      grip.on[side] = on;
+      if (on) grip.held[side]++;
+      // Half as fast back: what was gained counts for something.
+      else if (idiv(tick, TPS) % 2) grip.held[side] = Math.max(0, grip.held[side] - 1);
+      const left = grip.need[side] - grip.held[side];
+      if (on && left === GRIP.warn) {
+        say(side, 'nearly', 0, 0, s(45));
+        say(foe, 'lastminute', 0, 0, s(45));
+      }
+      if (on && grip.held[side] >= 12) relieve(foe);
+      if (on && left <= 0) {
+        grip.won = true;
+        return end(side);
+      }
+    }
+  };
+  /** The last reserves of a side come up the road behind its base, once in a battle. */
+  const relieve = (side: Side) => {
+    const post = buildings.find((b) => b.side === side && b.kind === 'command' && standing(b));
+    if (called[side] || !post) return;
+    called[side] = true;
+    const [to, from] = [BASES[side], BASES[other(side)]];
+    const d = dist(to.x - from.x, to.z - from.z) || 1;
+    const lim = HALF - 16000;
+    const back = 300000;
+    const x = Math.max(-lim, Math.min(lim, to.x + idiv((to.x - from.x) * back, d)));
+    const z = Math.max(-lim, Math.min(lim, to.z + idiv((to.z - from.z) * back, d)));
+    const list: Unit[] = [];
+    for (const kind of ['tank', 'ifv', 'rifle', 'gunner', 'rocket'] as const)
+      for (let i = 0; i < ((opt.reserves?.[side] ?? RESERVES)[kind] ?? 0); i++) {
+        const n = list.length;
+        const wide = UNITS[kind].foot ? 2500 : 9000;
+        const u = raise(
+          side,
+          kind,
+          x + ((n % 6) - 3) * wide,
+          z + (idiv(n, 6) - 1) * wide,
+          angle(to.x - x, to.z - z),
+          i,
+        );
+        list.push(u);
+        events.push({ t: 'raised', u, from: null });
+      }
+    // To the front of the base, the vehicles ahead of the others.
+    const [px, pz] = [
+      post.x - idiv((to.x - from.x) * 45000, d),
+      post.z - idiv((to.z - from.z) * 45000, d),
+    ];
+    send(
+      list.filter((u) => !u.foot),
+      px,
+      pz,
+      'go',
+    );
+    send(
+      list.filter((u) => u.foot),
+      px,
+      pz,
+      'rush',
+    );
+    say(side, 'reserves', x, z, 0);
+    say(other(side), 'theirreserves', 0, 0, 0);
+  };
+
   /** Tells a side when several of the enemy are on its own bank. */
   const watch = (side: Side) => {
     const post = buildings.find((b) => b.side === side && b.kind === 'command' && !b.dead);
@@ -3425,6 +3532,8 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     refuse,
     ready,
     holdsMen,
+    grip,
+    called,
     dist,
     run,
     /** Works out every way at once, before anything moves. */
@@ -3453,7 +3562,10 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       }
       if (tick % 5 === 0) review();
       if (tick % 20 === 3) muster();
-      if (tick % 20 === 7) claim();
+      if (tick % 20 === 7) {
+        claim();
+        press();
+      }
       if (tick % 100 === 11) watch(0);
       if (tick % 100 === 61) watch(1);
       if (tick % 20 === 11) clearing();
@@ -3502,10 +3614,13 @@ export function war(f: Field, seed: number, opt: Options = {}) {
         for (const u of units) if (u.dead && u.foot && tick - u.dead > s(240)) u.gone = true;
       if (tick % 20 === 13 && over === null)
         for (const side of [0, 1] as Side[])
-          if (!buildings.some((b) => b.side === side && b.kind === 'command' && standing(b))) {
-            over = other(side);
-            say(side, 'lostwar', 0, 0, 0);
-            say(over, 'won', 0, 0, 0);
+          if (over === null) {
+            const l = buildings.filter(
+              (b) => b.side === side && b.kind === 'command' && standing(b),
+            );
+            if (!l.length) end(other(side));
+            // Half gone, and the only one: now or never.
+            else if (l.length === 1 && l[0].hp * 2 < l[0].full) relieve(side);
           }
     },
     hash(): number {
@@ -3522,6 +3637,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
       for (const st of store) h = hashNum(h, st.supplies * 65536 + st.fuel);
       for (const p of holds) h = hashNum(h, (p.side + 1) * 65536 + p.supplies);
       h = hashNum(h, fleet[0] * 65536 + fleet[1]);
+      h = hashNum(h, grip.held[0] * 65536 + grip.held[1]);
       return h;
     },
   };

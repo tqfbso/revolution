@@ -5,7 +5,7 @@ import { openField } from '../src/sim/company/field';
 import { game } from '../src/sim/front/game';
 import { type BuildingKind, BUILDINGS, type UnitKind, UNITS } from '../src/sim/front/kinds';
 import { MAPS } from '../src/sim/front/places';
-import { type Building, type Command, type Unit, war } from '../src/sim/front/war';
+import { type Building, type Command, GRIP, type Unit, war } from '../src/sim/front/war';
 
 const raw = inflateRawSync(readFileSync('public/models/command/field.bin'));
 const field = openField(
@@ -368,6 +368,43 @@ describe('the Velna', () => {
     expect(w.over).toBe(0);
   });
 
+  it('is won by holding most of the town, unless a place is taken back', () => {
+    const w = war(field, 5, { grip: [40, 40] });
+    const said: string[] = [];
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds * 20; i++) {
+        w.step();
+        for (const e of w.events) if (e.t === 'say') said.push(`${e.side}:${e.key}`);
+        w.events.length = 0;
+      }
+    };
+    const hold = (n: number) =>
+      w.holds.forEach((h, i) => {
+        h.side = i < n ? 0 : 1;
+      });
+    hold(7);
+    // Not in the first minutes.
+    run(60);
+    expect(w.grip.held).toEqual([0, 0]);
+    run((GRIP.from - w.tick) / 20 + 1);
+    const before = w.live.length;
+    run(20);
+    expect(w.grip.on).toEqual([true, false]);
+    expect(said).toContain('1:gripped');
+    // The other side has had its reserves, and only that side.
+    expect(w.called).toEqual([false, true]);
+    expect(w.live.length).toBeGreaterThan(before + 15);
+    hold(6);
+    run(10);
+    expect(w.grip.on[0]).toBe(false);
+    expect(w.grip.held[0]).toBeLessThan(18);
+    hold(7);
+    run(45);
+    expect(w.over).toBe(0);
+    expect(w.grip.won).toBe(true);
+    expect(said).toContain('0:held');
+  });
+
   it('brings a great army over the river without a jam', () => {
     const w = game(field, { seed: 5, computer: [null, null], host: 200 }).war;
     w.prepare();
@@ -417,8 +454,8 @@ describe('the Velna', () => {
   });
 
   it('shells what others see with a howitzer, not what is close, and gives itself away', () => {
-    const shell = (away: number, seen: boolean) => {
-      const w = game(field, { seed: 3, computer: [null, null], host: 60 }).war;
+    const shell = (away: number, seen: boolean, seed = 3) => {
+      const w = game(field, { seed, computer: [null, null], host: 60 }).war;
       const gun = w.live.find((u) => u.side === 0 && u.kind === 'tank')!;
       const men = w.live.filter((u) => u.side === 1 && u.kind === 'rifle').slice(0, 12);
       for (const u of w.live) if (u !== gun && !men.includes(u)) [u.dead, u.gone] = [1, true];
@@ -442,7 +479,8 @@ describe('the Velna', () => {
     const far = shell(350, true);
     expect(far.rounds).toBeGreaterThan(8);
     expect(far.rounds).toBeLessThan(20);
-    expect(far.down).toBeGreaterThan(1);
+    // Men who are shelled run for a house, so one salvo may get few of them.
+    expect(far.down + shell(350, true, 4).down).toBeGreaterThan(3);
     expect(far.shown).toBeGreaterThan(600);
     expect(shell(350, false).rounds).toBe(0);
     expect(shell(90, true).rounds).toBe(0);

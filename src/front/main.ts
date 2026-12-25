@@ -256,7 +256,10 @@ async function start() {
     if (side !== p.me || unseen) return;
     const s = report(key);
     if (!s) return;
-    const bad = /^(gone|losing|convoyhit|lost|base|posthit|rocket|hit|pinned|down)/.test(key);
+    const bad =
+      /^(gone|losing|convoyhit|lost|last|base|posthit|rocket|hit|pinned|down|fall|flank|gripped|slip|theirres)/.test(
+        key,
+      );
     const at = x || z ? { x: x / M, z: z / M } : undefined;
     if (at) {
       alerts.push({ ...at, until: performance.now() + 5000, bad });
