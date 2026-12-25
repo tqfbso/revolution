@@ -8,7 +8,7 @@ dropped, change both.
 
 Nothing is being built; the next step is Fabio's match. Finished and not yet judged by him: the new
 UI on version 1's layout, attack drones, the anti-air gun, the howitzer, mines and the mine clearer,
-armies of 500 a side, co-op, and new models for the large base buildings.
+large armies, co-op, and new models for the large base buildings.
 
 Finished on 25 December and not yet judged by him: varied town buildings, which he asked for on 24
 December. About 35 makes of house, landmarks, walls and roofs of different materials, and rubble that
@@ -34,6 +34,9 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
 - **Units:** supply and rescue robot, heavy bomber drone, cable-guided drones that no jammer stops (all
   three offered to Fabio and not picked); air strikes on call and perhaps helicopters, with a new model;
   smoother movement of soldiers and tanks.
+- **Fuel:** too hard to come by for whoever builds many vehicles (Fabio, 25 December, after playing:
+  leave it as it is for now, think about it). Either it is what keeps vehicles rare, or there should be
+  a way to earn more of it.
 - **Command:** commanders as in version 1 (Fabio, 23 December: leave out for now); playable sides
   (Russia, China, NATO, Rebels).
 - **Playing together:** units of one's own in co-op, a tougher enemy for more players (both Claude's
@@ -43,7 +46,7 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
 
 ## Decided against
 
-Commanding squads or companies instead of single units; a pause during a battle; low unit limits;
+Commanding squads or companies instead of single units; a pause during a battle; unit limits;
 units tinted in team colours when zoomed out; room-by-room building fights; heavy rain.
 
 # Earlier directions

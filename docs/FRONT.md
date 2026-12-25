@@ -61,16 +61,17 @@ there and the soldiers can go to the attack.
 
 All soldiers come out of a barracks. The command post trains only engineers and lorries.
 
-**An army as large as you can pay for.** The only limit is 500 a side (`ROOM`: a soldier is 1, a
-carrier 3, a tank 4), set by what a computer can move, draw and send, and it shows on screen only
-from 400 up. One price buys six riflemen, or three gunners or rocket soldiers. Shift trains five
-lots at once.
+**An army as large as you can pay for.** There is no limit, neither to the army nor to how much a
+building has waiting (Fabio, 25 December 2026; it was 500 a side and eight in a queue). Only lorries
+stop at what the held places can use. One price buys six riflemen, or three gunners or rocket
+soldiers. Shift trains five lots at once.
 
 **The computer.** It earns 35% of a person's income on Easy, 65% on Normal and 100% on Hard, and
-raises an army of up to 42, 170 and 420. Easy is for somebody in their first match: one tank at a time and none before 20 minutes, no raids on
-places, and long rests between attacks. `tools/front/novice.ts` plays a slow, clumsy person (one
-order every 15 to 20 seconds) against it; after a change to the balance that person should still not
-be overrun on Easy.
+raises an army of up to 42, 170 and 420 (`room` in `kinds.ts`: a soldier is 1, a carrier 3, a tank
+4). Easy is for somebody in their first match: one tank at a time and none before 20 minutes, no
+raids on places, and long rests between attacks. `tools/front/novice.ts` plays a slow, clumsy person
+(one order every 15 to 20 seconds) against it; after a change to the balance that person should
+still not be overrun on Easy.
 
 **How it fights** (`commander.ts`, and `attack.ts` for its attacks). On every level it plays with a
 person's orders and knows only what its people have seen. Soldiers come before buildings. An attack
@@ -109,6 +110,11 @@ a drone post stands) kneel anywhere within 420 m of a vehicle, bunker or anti-ta
 of their side has seen, and fly a drone with a warhead into it. They need no clear view of it. About
 three hits finish a tank, one or two a carrier, and the next drone takes 32 to 42 seconds. They never go for
 soldiers, and up close the pilots are easy prey.
+
+So they keep their distance (`PILOT` in `war.ts`). Told to attack something, alone or with others, they
+stop 340 m from it and strike from there. Sent along with others they stay 150 m behind, as howitzers
+do. They go no nearer than 250 m to an armed enemy their side sees, and move back from one who comes
+within 130 m. When a mixed group is sent into a house they stay outside. Told to run, they run.
 
 What stops them, each worth having for something else as well except the first:
 
@@ -209,7 +215,7 @@ of the house that fell, dulled by dust.
 
 ## Great armies
 
-What keeps hundreds of units fast; look here before raising `ROOM` or adding to what each one does.
+What keeps hundreds of units fast; look here before adding to what each one does.
 
 - **Rules.** `npx vite-node tools/front/host.ts 400 260` puts that many more units on each side and
   has them fight; about 2 ms a tick at 400 a side, 4 ms at 800 (a tick lasts 50 ms). Who stands next
@@ -221,7 +227,11 @@ What keeps hundreds of units fast; look here before raising `ROOM` or adding to 
   `tools/command/tiny.mjs`) serves beyond 170 and 320 m and throws the shadow of the middle one.
   With `&host=400` the page has that many more a side from the start. 400 a side in view add about a
   third to the triangles of the empty town.
-- **Friends.** An order may name 600 units and stays below half of what one message can hold.
+- **Friends.** An order names its units as steps from one to the next (`wrap` in `coop/wire.ts`), so
+  that one to 6,000 units still fits in one message.
+- **Without a limit.** 2,000 men and vehicles in one order against 300 take 11 ms a tick in the cloud,
+  2,000 against 2,000 about 37. Room to draw ends at about 4,500 soldiers and 730 vehicles of one make
+  a side; whoever comes after that is there but not seen.
 
 ## How it ends
 

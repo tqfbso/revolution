@@ -3,7 +3,7 @@ import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Link } from '../src/front/coop/link';
 import { guesting, hosting, type Team } from '../src/front/coop/team';
-import { type Entry, type Msg, order, pack, parse } from '../src/front/coop/wire';
+import { type Entry, type Msg, order, pack, parse, wrap } from '../src/front/coop/wire';
 import type { Order } from '../src/front/play';
 import { received } from '../src/front/saves';
 import { openField } from '../src/sim/company/field';
@@ -27,7 +27,7 @@ function wire(): [Link, Link] {
   const ends: [Link, Link] = [make(), make()];
   ends.forEach((e, i) => {
     e.send = (m) => {
-      const text = JSON.stringify(m);
+      const text = JSON.stringify(wrap(m));
       expect(text.length).toBeLessThan(16000);
       const v = open ? parse(JSON.parse(text)) : null;
       if (v) ends[1 - i].onMessage(v);
@@ -240,8 +240,18 @@ describe('playing with friends', () => {
     expect(parse({ t: 'f', to: 5, l: [[1, { k: 'win' }]] })).toBeNull();
   });
 
+  it('sends an order to thousands in one message, and keeps who is named first', () => {
+    const units = Array.from({ length: 6000 }, (_, i) => 20 + i * 2 - (i % 7 ? 0 : 9));
+    const m: Msg = { t: 'give', o: go(1, 2, units) };
+    const text = JSON.stringify(wrap(m));
+    expect(text.length).toBeLessThan(16000);
+    expect(parse(JSON.parse(text))).toEqual(m);
+    for (const bad of ['a b', '-5', '+99999999', 'A', [1, 2], 7])
+      expect(order({ ...m.o, units: bad })).toBeNull();
+  });
+
   it('cuts a long record into pieces that never vouch for half a tick', () => {
-    const units = Array.from({ length: 300 }, (_, i) => 1000 + i);
+    const units = Array.from({ length: 1200 }, (_, i) => 1000 + i);
     const l: Entry[] = Array.from({ length: 40 }, (_, i) => [i >> 2, go(i, i, units)]);
     const parts = pack(l, 99) as Extract<Msg, { t: 'f' }>[];
     expect(parts.length).toBeGreaterThan(3);

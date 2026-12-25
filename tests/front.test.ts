@@ -502,6 +502,75 @@ describe('the Velna', () => {
     expect(left(gun)).toBeLessThan(160);
   });
 
+  it('keeps drone pilots far from what the others attack, and they strike from there', () => {
+    for (const alone of [false, true]) {
+      const w = game(field, { seed: 3, computer: [null, null], host: 40 }).war;
+      const ours = w.live.filter((u) => u.side === 0 && u.foot).slice(0, 14);
+      const pilots = ours.slice(0, 4);
+      for (const u of w.live) if (!ours.includes(u)) [u.dead, u.gone] = [1, true];
+      for (const u of pilots) u.kind = 'pilot';
+      const b = w.buildings.find((q) => q.side === 1)!;
+      const units = (alone ? pilots : ours).map((u) => u.id);
+      w.run({ k: 'hit', side: 0, units, unit: -1, building: b.id });
+      const left = (u: Unit) => Math.hypot(u.x - b.x, u.z - b.z) / M;
+      const hp = b.hp;
+      let least = 1e9;
+      let sent = 0;
+      for (let i = 0; i < 420 * 20 && sent < 4; i++) {
+        w.step();
+        sent += w.events.filter((e) => e.t === 'launch').length;
+        w.events.length = 0;
+        least = Math.min(least, ...pilots.map(left));
+      }
+      expect(sent).toBeGreaterThan(3);
+      expect(least).toBeGreaterThan(300);
+      for (let i = 0; i < 40 * 20; i++) w.step();
+      expect(b.hp).toBeLessThan(hp);
+      if (!alone) expect(Math.min(...ours.slice(4).map(left))).toBeLessThan(250);
+    }
+  });
+
+  it('stops drone pilots short of soldiers they meet, and moves them back from any who come', () => {
+    const w = game(field, { seed: 3, computer: [null, null], host: 40 }).war;
+    const [pilot] = w.live.filter((u) => u.side === 0 && u.foot);
+    const [foe] = w.live.filter((u) => u.side === 1 && u.kind === 'rifle');
+    for (const u of w.live) if (u !== pilot && u !== foe) [u.dead, u.gone] = [1, true];
+    pilot.kind = 'pilot';
+    const from = { x: pilot.x, z: pilot.z };
+    // Seen all the time, and harmless.
+    const far = () => Math.hypot(foe.x - pilot.x, foe.z - pilot.z) / M;
+    const on = (n: number) => {
+      let least = 1e9;
+      for (let i = 0; i < n * 20; i++) {
+        foe.seen = w.tick;
+        foe.wait = 1e9;
+        w.step();
+        w.events.length = 0;
+        least = Math.min(least, far());
+      }
+      return least;
+    };
+    [foe.x, foe.z] = [foe.slotX, foe.slotZ] = [from.x, from.z - 330 * M];
+    w.run({ k: 'go', side: 0, units: [pilot.id], x: foe.x, z: foe.z, rush: false });
+    expect(on(90)).toBeGreaterThan(225);
+    w.run({ k: 'stop', side: 0, units: [pilot.id] });
+    [foe.x, foe.z] = [foe.slotX, foe.slotZ] = [pilot.x, pilot.z - 90 * M];
+    on(40);
+    expect(far()).toBeGreaterThan(110);
+  });
+
+  it('trains as many as there is money for', () => {
+    const w = game(field, { seed: 3, computer: [null, null], host: 600 }).war;
+    const b = w.buildings.find((q) => q.side === 0)!;
+    w.store[0].supplies = 100000;
+    const n = b.queue.length;
+    for (let i = 0; i < 60; i++)
+      expect(w.run({ k: 'train', side: 0, building: b.id, kind: 'engineer' })).toBe(true);
+    expect(b.queue.length).toBe(n + 60);
+    w.store[0].supplies = 0;
+    expect(w.run({ k: 'train', side: 0, building: b.id, kind: 'engineer' })).toBe(false);
+  });
+
   it('blows vehicles up on mines, stops them there, and lets a mine-clearing tank open the way', () => {
     /** A belt on the way north from the base of the south, laid by the other side. */
     const drive = (what: string[], side: 0 | 1 = 1) => {

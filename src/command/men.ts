@@ -88,7 +88,7 @@ export interface Figure {
 const NEAR = 60;
 const FAR = 170;
 /** the most of one side drawn with each of the three models; who finds no room gets the next */
-const MOST = [90, 420, 1600];
+const MOST = [90, 420, 4000];
 
 export interface MenView {
   group: THREE.Group;

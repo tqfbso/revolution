@@ -2,7 +2,7 @@
 // clock and the menu at the top, the round map bottom right, who is selected at the bottom, and what
 // a building can do in a fan round the building itself. Nothing else shows until it is of use.
 import { type BuildingKind, BUILDINGS, KINDS, type UnitKind, UNITS } from '../sim/front/kinds';
-import { type Building, FIRE, GRIP, ROOM, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
+import { type Building, FIRE, GRIP, SERVE, TAKE, TRICKLE, type Unit } from '../sim/front/war';
 import { type BattleKey, type Help, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
 import { briefing, ending, helper, open as openCampaign, overview } from './campaign/sheets';
@@ -484,18 +484,10 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
         off: 'Every place you hold has all the lorries it can use. Capture another place first.',
         need: 'Capture a place',
       };
-    const o = UNITS[c.kind];
-    if ((many ?? w.used(me)) + o.room * o.n > ROOM)
-      return {
-        ...free,
-        off: `Your army is as large as it can be: ${ROOM}.`,
-        need: 'Your army is full',
-      };
     return free;
   };
   /** the same for all the cards of one round */
   let gain: { supplies: number; fuel: number } | null = null;
-  let many: number | null = null;
 
   // ---------------------------------------------------------------- what the pointer is on
   let told: (() => void) | null = null;
@@ -580,16 +572,16 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
         '',
       )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a supply depot near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
   };
+  const army = (w: Play['war'], me: Play['me']) =>
+    w.live.filter((u) => u.side === me && !u.dead && !u.gone && u.kind !== 'lorry');
   const roll = () => {
     if (!play) return '';
     const { war: w, me } = play;
     const n = new Map<UnitKind, number>();
-    for (const u of w.live)
-      if (u.side === me && !u.dead && !u.gone && u.kind !== 'lorry')
-        n.set(u.kind, (n.get(u.kind) ?? 0) + 1);
+    for (const u of army(w, me)) n.set(u.kind, (n.get(u.kind) ?? 0) + 1);
     return `<b>Your army</b><table>${RAISE.filter((k) => n.has(k))
       .map((k) => `<tr><td>${label(2, k)}</td><td>${n.get(k)}</td></tr>`)
-      .join('')}</table><p>It can grow to ${ROOM}. Vehicles count for more than one.</p>`;
+      .join('')}</table><p>There is no limit. Raise as many as you can pay for.</p>`;
   };
   hover(cells.supplies, income);
   hover(cells.fuel, income);
@@ -672,15 +664,12 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     const { war: w, me } = p;
     const st = w.store[me];
     gain = w.earns(me);
-    many = w.used(me);
     for (const k of ['supplies', 'fuel'] as const) {
       put(cells[k].querySelector('b')!, number(st[k]));
       put(cells[k].querySelector('span')!, `+${number(gain[k])}`);
     }
-    // The limit is so far off that it only shows when it comes near.
-    put(cells.army.querySelector('b')!, many < ROOM * 0.8 ? String(many) : `${many} / ${ROOM}`);
+    put(cells.army.querySelector('b')!, String(army(w, me).length));
     cells.supplies.classList.toggle('low', st.supplies < 60);
-    cells.army.classList.toggle('low', many >= ROOM);
     put(time, clock(p.now));
     hold(w, me);
     const free = w.live.filter(
@@ -730,7 +719,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       if (busy) put(o.q, String(busy.n));
       o.el.style.setProperty('--k', `${busy ? Math.round(busy.k * 100) : 0}%`);
     }
-    gain = many = null;
+    gain = null;
     told?.();
     // Out of the way while a spot is being picked for it.
     if (self.armed) look(-1);
