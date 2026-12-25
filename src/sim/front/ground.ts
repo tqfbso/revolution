@@ -33,8 +33,8 @@ export function openGround(f: Field, from: { x: number; z: number }) {
   const n = N * N;
   const foot = f.foot.slice();
   // Vehicles like roads, but take to the grass for a shorter way.
-  const wheels = (k: number) => (f.tracks[k] === 22 ? 12 : f.tracks[k]);
-  const tracks = f.tracks.map((_, k) => wheels(k));
+  const driven = f.tracks.map((v) => (v === 22 ? 12 : v));
+  const tracks = driven.slice();
   const cover = f.cover.slice();
   const height = f.height.slice();
   const house = f.house.slice();
@@ -427,14 +427,14 @@ export function openGround(f: Field, from: { x: number; z: number }) {
 
   // ---------------------------------------------------------------- saved and read back
   const rows = [
-    [foot, (k: number) => f.foot[k]],
-    [tracks, wheels],
-    [cover, (k: number) => f.cover[k]],
-    [height, (k: number) => f.height[k]],
-    [house, (k: number) => f.house[k]],
-    ...(wood ? [[wood, (k: number) => f.wood![k]] as const] : []),
-    [hp, (k: number) => full[k]],
-    [fallen, () => 0],
+    [foot, f.foot],
+    [tracks, driven],
+    [cover, f.cover],
+    [height, f.height],
+    [house, f.house],
+    ...(wood ? [[wood, f.wood!] as const] : []),
+    [hp, full],
+    [fallen, 0],
   ] as const;
   /** `exact`: with every way as far as it is worked out, for tests; else they are found again. */
   const keep = (exact: boolean) => ({

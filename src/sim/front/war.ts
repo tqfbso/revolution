@@ -3678,7 +3678,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
   review();
 
   // ---------------------------------------------------------------- saved and read back
-  const none = () => -1;
+  const none = -1;
   /** Everything that goes on from one tick to the next: a new variable of that sort belongs here
    * too (tests/saves.test.ts plays on from it and compares). */
   const keep = (exact = false) => ({
@@ -3696,7 +3696,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     store,
     tally,
     holds,
-    inN: changes(inN, () => 0),
+    inN: changes(inN, 0),
     inSide: changes(inSide, none),
     setUp: changes(setUp, none),
     tick,
@@ -3776,7 +3776,7 @@ export function war(f: Field, seed: number, opt: Options = {}) {
     }
     Object.assign(grip, o.grip);
     Object.assign(goal, o.goal);
-    change(inN, () => 0, o.inN);
+    change(inN, 0, o.inN);
     change(inSide, none, o.inSide);
     change(setUp, none, o.setUp);
     for (const i of [0, 1]) {
