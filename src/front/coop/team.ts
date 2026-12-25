@@ -5,6 +5,7 @@
 // who comes late, or lost the line, is sent what they miss and plays it through. A battle that is
 // gone on with has no orders from before: its saved text goes to everybody first.
 import type { Level } from '../../sim/front/commander';
+import type { Armies } from '../../sim/front/armies';
 import type { Mission } from '../../sim/front/missions';
 import type { MapKey } from '../../sim/front/places';
 import type { Order } from '../play';
@@ -75,6 +76,7 @@ export function hosting(o: {
   match: string;
   seed: number;
   map: MapKey;
+  armies?: Armies;
   mission?: Mission | null;
   name: string;
 }) {
@@ -108,6 +110,7 @@ export function hosting(o: {
         map: o.map,
         level,
         live,
+        ...(o.armies && { armies: o.armies }),
         ...(mission && { mission }),
         you: i + 1,
         seats: seats(),
@@ -266,6 +269,7 @@ export interface Joined {
   map: MapKey;
   level: Level;
   live: boolean;
+  armies?: Armies;
   mission?: Mission;
   /** the battle that is gone on with, or '' for a new one */
   saved: string;
@@ -327,14 +331,14 @@ export function guesting(o: {
       line = 'open';
       // The host has begun another battle.
       if (begun && room && m.match !== room.match) return self.onOther();
-      const { match, seed, map, level, live, mission, saved } = m;
+      const { match, seed, map, level, live, armies, mission, saved } = m;
       if (match !== room?.match) {
         // What there is of another battle must not get into this one.
         [parts, orders, read, known] = [[], [], 0, 0];
         hashes.clear();
       }
       wanted = saved;
-      room = { match, seed, map, level, live, mission, saved: parts.join('') };
+      room = { match, seed, map, level, live, armies, mission, saved: parts.join('') };
       ({ seats, you } = m);
       self.onChange();
     } else if (m.t === 'saved') {

@@ -24,7 +24,8 @@ import { yards } from '../command/yards';
 import { openTown, type TownFile, WATER } from '../command/town';
 import { machineView, type Machine, type Make } from '../command/vehicles';
 import { cell, ways } from '../command/ways';
-import { BUILDINGS, laid, UNITS } from '../sim/front/kinds';
+import { type Armies, type Army, isArmy } from '../sim/front/armies';
+import { BUILDINGS, laid, type UnitKind, UNITS } from '../sim/front/kinds';
 import { BATTLES, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
 import { type Dart, type Event, EYES, type Side, TAKE } from '../sim/front/war';
@@ -114,6 +115,13 @@ const MAKES: Make[] = [
   ...(['tank', 'tank_e', 'ifv', 'ifv_e', 'flak', 'flak_e'] as const),
   ...(['howitzer', 'howitzer_e', 'plough', 'plough_e', 'lorry'] as const),
 ];
+/** The model of a vehicle: by the army and the side it was made for, whoever has it now. */
+const makeOf = (u: { army: Army; side: Side; make: number; kind: UnitKind }): Make => {
+  const from = u.make < 0 ? u.side : u.make;
+  const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry' | 'crawler';
+  if (kind === 'lorry' || kind === 'crawler') return 'lorry';
+  return from ? (`${kind}_e` as const) : kind;
+};
 /** pictures on the cards, made by tools/front/icons.mjs */
 const icons = new Set<string>([
   ...Object.keys(BUILDINGS),
@@ -150,9 +158,19 @@ async function start() {
   const wanted = mission ? BATTLES[mission.battle].map : (q.get('map') ?? first?.map ?? '');
   const key = wanted in SCENES ? (wanted as MapKey) : 'brodna';
   const scene_ = SCENES[key];
+  /** Who fights here, for the models that are loaded: as in the battle to go on with, or as the
+   * address of the page says. */
+  const armies = ((): Armies | undefined => {
+    if (mission) return undefined;
+    const [a, b] = [q.get('army'), q.get('enemy')];
+    if (!a && !b && first?.map === key) return first.armies as Armies | undefined;
+    const l: Armies = [isArmy(a) ? a : 'regular', isArmy(b) ? b : 'regular'];
+    return l.includes('rebel') ? l : undefined;
+  })();
   const ui = hud((k) => (icons.has(k) ? `../models/front/icons/${k}.webp` : null), scene_.dry);
   let level = camp?.level ?? ((q.get('level') ?? 'easy') as Level);
   ui.level = level;
+  ui.enlist(armies?.[0] ?? 'regular');
   let seed = Number(q.get('seed') ?? Date.now() % 9973);
   let chosen = false;
   /** friends on our side, if there are any */
@@ -178,13 +196,14 @@ async function start() {
                 },
               }
             : undefined,
+          armies,
         );
   let begin: ((from?: Kept) => void) | null = null;
   /** the battle that friends go on with, for a guest */
   let theirs: Kept | undefined;
   let openToFriends = () => false;
   if (invited)
-    ui.sheet = guestSheet(invited, key, (g, r) => {
+    ui.sheet = guestSheet(invited, key, armies, (g, r) => {
       ({ seed } = r);
       ui.level = level = r.level;
       mission = r.mission ?? null;
@@ -204,6 +223,7 @@ async function start() {
       seed,
       map: key,
       level,
+      armies,
       mission: () => mission,
       again: q.has('friends'),
       kept: !!first && first.map === key && (first.friends || q.has('match')),
@@ -234,6 +254,7 @@ async function start() {
     try {
       const o = JSON.parse(m.data) as Kept;
       if (o.war.setup.map !== key) throw new Error('another map');
+      if (String(o.war.setup.armies) !== String(armies)) throw new Error('other armies');
       // Of another build: first tried where nobody sees it.
       if (m.build !== __BUILD__ && !goesOn(field, o.war)) throw new Error('too old');
       const was = match;
@@ -253,7 +274,12 @@ async function start() {
     }
   };
   if (loaded)
-    ui.offer(kept, first?.map === key ? first : undefined, resume, (m) => void forget(m.id));
+    ui.offer(
+      kept,
+      first?.map === key && String(first.armies) === String(armies) ? first : undefined,
+      resume,
+      (m) => void forget(m.id),
+    );
 
   const [file, field] = await Promise.all([
     fetch(`${BASE}${scene_.town}`).then((r) => r.json()) as Promise<TownFile>,
@@ -324,6 +350,7 @@ async function start() {
       from?.war.setup ?? {
         seed,
         map: key,
+        ...(armies && { armies }),
         ...(mission && { mission }),
         computer: [auto, level],
         host: Number(q.get('host') ?? 0),
@@ -375,7 +402,7 @@ async function start() {
   let unseen = false;
   const hear = (side: Side, key: string, x: number, z: number) => {
     if (side !== p.me || unseen) return;
-    const s = report(key);
+    const s = report(key, armies?.[0]);
     if (!s) return;
     const bad =
       /^(gone|losing|convoyhit|lost|last|base|posthit|rocket|hit|pinned|down|fall|flank|gripped|slip|theirres)/.test(
@@ -403,7 +430,12 @@ async function start() {
     const { far } = scene_;
     return far && mission && BATTLES[mission.battle].swap ? far : scene_;
   };
-  let guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
+  let guide = steps(
+    stand().tips,
+    (text, card) => ui.hint(text, card),
+    mission?.battle,
+    armies?.[0],
+  );
   ui.onTips = (on) => guide.quiet(!on);
   ui.onLook = (x, z) => view.to(x, z, Math.min(view.dist, 160));
   ui.onSound = () => snd.mute();
@@ -603,7 +635,7 @@ async function start() {
   };
 
   /** grenades in the air */
-  const tossed: { a: P3; b: P3; t: number; long: number }[] = [];
+  const tossed: { a: P3; b: P3; t: number; long: number; fire: boolean }[] = [];
   const toss = (dt: number) => {
     for (let i = tossed.length - 1; i >= 0; i--) {
       const o = tossed[i];
@@ -616,6 +648,19 @@ async function start() {
       const high = 4 * o.t * (1 - o.t) * (1 + Math.hypot(o.b[0] - o.a[0], o.b[2] - o.a[2]) * 0.16);
       const small = { grow: 0, life: 0.05, alpha: 1, r: 0.07, g: 0.08, b: 0.06 };
       fx.puff({ x, y: y + high, z, size: 0.16, ...small });
+      // The rag in the neck of the bottle burns.
+      if (o.fire)
+        fx.puff({
+          x,
+          y: y + high + 0.1,
+          z,
+          size: 0.2,
+          ...small,
+          life: 0.12,
+          r: 1,
+          g: 0.5,
+          b: 0.12,
+        });
     }
   };
 
@@ -632,8 +677,24 @@ async function start() {
     } else if (e.t === 'gun') gun(e.c, m3(e.at), m3(e.to), e.big);
     else if (e.t === 'rocket') rocket(e.m, m3(e.at), m3(e.to));
     else if (e.t === 'grenade')
-      tossed.push({ a: m3(e.at), b: m3(e.to), t: 0, long: e.ticks * TICK });
-    else if (e.t === 'howl') {
+      tossed.push({ a: m3(e.at), b: m3(e.to), t: 0, long: e.ticks * TICK, fire: e.fire });
+    else if (e.t === 'blaze') {
+      const [x, z] = [e.x / M, e.z / M];
+      const y = p.height(x, z);
+      const left = e.ticks * TICK;
+      fx.source({ x, y, z, left, every: 0.16, kind: 'fire', size: 0.8 });
+      fx.source({ x, y: y + 0.8, z, left, every: 0.5, kind: 'black', size: 0.6 });
+      snd.play('impact', x, y, z, 0.5, 0.7);
+    } else if (e.t === 'salvaged') {
+      const [x, z] = [e.u.x / M, e.u.z / M];
+      if (e.side === p.me)
+        gains.push({
+          id: `g${++gained}`,
+          text: gives(e),
+          at: [x, town.height(x, z) + 4, z],
+          t: p.now,
+        });
+    } else if (e.t === 'howl') {
       const o = bodies.get(e.c);
       if (o && p.seen(e.c)) fire.howl(o);
       snd.howl(e.c.x / M, p.height(e.c.x / M, e.c.z / M) + 4, e.c.z / M);
@@ -809,14 +870,13 @@ async function start() {
     if (fell) f.at = 99;
     f.y = p.height(f.x, f.z);
     f.kit = kit(u);
-    f.hidden = u.house >= 0 || !p.seen(u);
+    f.hidden = u.house >= 0 || u.under > 0 || !p.seen(u);
     men.push(f);
   };
   const drawCar = (u: Unit, a: number, dt: number) => {
     let o = bodies.get(u);
     if (!o) {
-      const kind = u.kind as 'ifv' | 'flak' | 'tank' | 'howitzer' | 'plough' | 'lorry';
-      const make = kind === 'lorry' || !u.side ? kind : (`${kind}_e` as const);
+      const make = makeOf(u);
       bodies.set(
         u,
         (o = {
@@ -1047,12 +1107,12 @@ async function start() {
       const chosenOnes = hand?.units ?? [];
       for (const u of chosenOnes) {
         const o = drawn(u);
-        if (o) marks.ring(o.x, o.z, u.foot ? 0.62 : 4.1, COL.pick);
+        if (o && !u.under) marks.ring(o.x, o.z, u.foot ? 0.62 : 4.1, COL.pick);
       }
       const picked = new Set(chosenOnes);
       for (const u of w.live) {
-        if (u.dead || u.gone || !p.seen(u) || u.house >= 0) continue;
-        const k = u.hp / UNITS[u.kind].hp;
+        if (u.dead || u.gone || !p.seen(u) || u.house >= 0 || u.under) continue;
+        const k = u.hp / w.specOf(u).hp;
         if (k > 0.98 || !(picked.has(u) || !u.foot)) continue;
         const o = drawn(u);
         if (o)
@@ -1203,8 +1263,26 @@ async function start() {
       full.add(id);
       pin(`h${id}`, 'tag s0', String(n), [h.x, h.base + h.h + 2, h.z], view.dist < 260);
     }
+    // Who is on the way through a tunnel, over the mouth they come out of.
+    if (!w.kit[p.me].tunnels) return;
+    const coming_ = new Map<number, { n: number; at: number }>();
+    for (const u of w.live)
+      if (u.side === p.me && u.under && !u.dead && u.way) {
+        const o = coming_.get(u.way.to) ?? { n: 0, at: u.under };
+        coming_.set(u.way.to, { n: o.n + 1, at: Math.min(o.at, u.under) });
+      }
+    for (const id of mouths) if (!coming_.has(id)) pin(`t${id}`, 'tag s0', '', [0, 0, 0], false);
+    mouths.clear();
+    for (const [id, { n, at }] of coming_) {
+      const b = w.buildings[id];
+      mouths.add(id);
+      const s = Math.max(1, Math.ceil((at - w.tick) * TICK));
+      const [x, z] = [b.x / M, b.z / M];
+      pin(`t${id}`, 'tag s0', `${n} below, out in ${s} s`, [x, footOf(b) + 6, z], true);
+    }
   };
   const full = new Set<number>();
+  const mouths = new Set<number>();
 
   // ---------------------------------------------------------------- the start, and every frame
   let going = false;
@@ -1453,7 +1531,7 @@ async function start() {
       if (!l || i === team!.you) return;
       for (const id of l.units.slice(0, 60)) {
         const u = p.war.units[id];
-        const o = u && !u.dead && !u.gone && u.house < 0 ? drawn(u) : null;
+        const o = u && !u.dead && !u.gone && u.house < 0 && !u.under ? drawn(u) : null;
         if (o) marks.ring(o.x, o.z, u.foot ? 0.85 : 4.7, SEAT[i]);
       }
     });
@@ -1486,6 +1564,7 @@ async function start() {
       build: __BUILD__,
       map: key,
       level,
+      ...(armies && { armies }),
       ...(mission && { run: mission.run, battle: mission.battle }),
       played: Math.round(p.now),
       data: JSON.stringify(data),
@@ -1789,7 +1868,7 @@ async function start() {
       mission = m;
       if (host.it) host.it.mission = m;
     }
-    guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle);
+    guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle, armies?.[0]);
     land_ = stand().base;
     if (team) {
       band(team);

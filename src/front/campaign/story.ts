@@ -87,7 +87,7 @@ const LARGE: UnitKind[] = ['tank', 'howitzer', 'ifv', 'flak', 'plough'];
 export function along(m: Mission): string {
   const kinds = Object.keys(m.army) as UnitKind[];
   const l = [...LARGE.filter((k) => m.army[k]), ...kinds.filter((k) => !LARGE.includes(k))].map(
-    (k) => counted(m.army[k] ?? 0, k),
+    (k) => counted(m.army[k] ?? 0, k, 'regular'),
   );
   const some = m.battle === 'castle' ? volunteers(m.people) : 0;
   if (some) l.push(`${some} volunteer${some === 1 ? '' : 's'}`);

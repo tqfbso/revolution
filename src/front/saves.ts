@@ -2,6 +2,7 @@
 // down every half minute into IndexedDB, and once more into localStorage as the page goes away,
 // because that is finished before the page is. Campaign progress is not here (src/front/campaign).
 import type { Saved } from '../sim/front/game';
+import { readArmies } from '../sim/front/armies';
 import { BATTLES, readMission } from '../sim/front/missions';
 import type { Row } from './past';
 
@@ -30,6 +31,8 @@ export interface Match {
   level: string;
   /** seconds played */
   played: number;
+  /** which armies fought in it, if they were not both the regular one */
+  armies?: string[];
   /** played with friends */
   friends: boolean;
   /** a battle of the campaign: whose, and which */
@@ -52,7 +55,8 @@ export function received(text: string, map: string): Kept {
   if (!Number.isSafeInteger(seed) || !Array.isArray(computer) || computer.length !== 2)
     throw new Error('not a setup');
   if (!computer.every((l) => levels.includes(l as string | null))) throw new Error('not a level');
-  const { mission } = war.setup as Record<string, unknown>;
+  const { mission, armies } = war.setup as Record<string, unknown>;
+  if (armies !== undefined && !readArmies(armies)) throw new Error('not armies');
   if (mission !== undefined) {
     const m = readMission(mission);
     if (!m || BATTLES[m.battle].map !== map) throw new Error('not a mission');

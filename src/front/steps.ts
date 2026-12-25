@@ -1,5 +1,6 @@
 // The first steps of somebody new, one line at a time. A step goes when it has been done, whether
 // or not it was asked for yet.
+import type { Army } from '../sim/front/armies';
 import type { Card } from './hud';
 import type { BattleKey } from '../sim/front/missions';
 import type { Scene } from './maps';
@@ -82,6 +83,40 @@ const steps_ = (tips: Scene['tips']): Step[] => [
   },
 ];
 
+/** The same for the Rebels, with what is theirs alone in place of what they do not have. */
+const rebels = (tips: Scene['tips']): Step[] => {
+  const l = steps_(tips);
+  const change = (kind: string, o: Partial<Step>) => {
+    const s = l.find((s) => s.card?.kind === kind);
+    if (s) Object.assign(s, o);
+  };
+  change('barracks', {
+    text: 'Build a safe house. Pick its card, then click near your command post. In a highlighted house it costs half.',
+  });
+  change('rifle', {
+    text: 'Train more fighters. While they hold still the enemy sees them only from close by, and their first shots hit hardest.',
+  });
+  change('bunker', {
+    text: "Put a gun nest inside a place you hold. While it stands the enemy can't capture the place, so your fighters are free to attack.",
+  });
+  change('rocket', {
+    text: `Get ready for enemy tanks. Train a rocket team, and hide it in a house or a wood ${tips.tanks}.`,
+  });
+  change('motors', {
+    text: 'Build a workshop, then a pickup. It is fast: take the places far from the fighting.',
+  });
+  l.splice(6, 0, {
+    text: 'Dig a tunnel near a place you want. Pick its card and click far from your base: your soldiers then walk underground to it by themselves.',
+    card: { t: 'build', kind: 'forward' },
+    done: (p) => up(p, 'forward', true),
+  });
+  l.splice(-1, 0, {
+    text: 'Let two sappers stand by a wrecked enemy tank. They get it going again, and it is yours.',
+    done: (p) => p.war.live.some((u) => u.side === p.me && u.make >= 0),
+  });
+  return l;
+};
+
 /** What a battle of the campaign wants, for somebody who has played the first one or none. */
 const LOOK = (tips: Scene['tips']) => steps_(tips).slice(0, 2);
 const CAMPAIGN: Partial<Record<BattleKey, (tips: Scene['tips']) => Step[]>> = {
@@ -158,8 +193,9 @@ export function steps(
   tips: Scene['tips'],
   show: (text: string, card?: Card) => void,
   battle?: BattleKey,
+  army: Army = 'regular',
 ) {
-  const STEPS = ((battle && CAMPAIGN[battle]) ?? steps_)(tips);
+  const STEPS = ((battle && CAMPAIGN[battle]) ?? (army === 'rebel' ? rebels : steps_))(tips);
   const did = new Set<string>();
   let i = 0;
   let quiet = false;
@@ -186,17 +222,25 @@ export function steps(
       // A tank in sight and nothing against it comes before everything else.
       if (danger(p)) {
         show(
-          "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses, an anti-tank gun or a tank of your own.",
+          army === 'rebel'
+            ? "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses or a crawler bomb, or let it come close: fighters throw petrol bombs."
+            : "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses, an anti-tank gun or a tank of your own.",
           { t: 'train', kind: 'rocket' },
         );
         return;
       }
       if (told < 40 && hunted(p)) {
         told += dt;
-        show(
-          'Enemy drones are hunting your vehicles and guns. A jammer drops every drone that comes near it. Anti-air guns shoot them down from far away.',
-          { t: 'build', kind: 'jammer' },
-        );
+        if (army === 'rebel')
+          show(
+            'Enemy drones are hunting your vehicles. Pickups and gun trucks shoot them down. Keep one near whatever they go for.',
+            { t: 'train', kind: 'flak' },
+          );
+        else
+          show(
+            'Enemy drones are hunting your vehicles and guns. A jammer drops every drone that comes near it. Anti-air guns shoot them down from far away.',
+            { t: 'build', kind: 'jammer' },
+          );
         return;
       }
       if (i >= STEPS.length) return show('');

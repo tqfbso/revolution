@@ -1,5 +1,6 @@
 // What friends' browsers say to each other, and the check on everything that comes in: another
 // browser is never trusted to send something the rules can read.
+import { type Armies, readArmies } from '../../sim/front/armies';
 import { BUILDINGS, UNITS } from '../../sim/front/kinds';
 import type { Level } from '../../sim/front/commander';
 import { BATTLES, type Mission, readMission } from '../../sim/front/missions';
@@ -42,6 +43,8 @@ export type Msg =
       map: MapKey;
       level: Level;
       live: boolean;
+      /** if they are not both the regular army */
+      armies?: Armies;
       /** a battle of the host's campaign */
       mission?: Mission;
       you: number;
@@ -165,6 +168,8 @@ export function parse(v: unknown): Msg | null {
       if (!Array.isArray(seats) || seats.length > PLAYERS || !int(you, 0, seats.length - 1))
         return null;
       if (!int(saved, 0, PIECES)) return null;
+      const armies = readArmies(m.armies);
+      if (m.armies !== undefined && !armies) return null;
       const all = seats.map((s: Any | null) => ({ name: clean(s?.name), here: s?.here === true }));
       const room = {
         match,
@@ -175,6 +180,7 @@ export function parse(v: unknown): Msg | null {
         you,
         seats: all,
         saved,
+        ...(armies && { armies }),
       };
       if (m.mission === undefined) return { t: 'room', ...room };
       const mission = readMission(m.mission);

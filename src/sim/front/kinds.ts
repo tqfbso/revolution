@@ -15,7 +15,9 @@ export type UnitKind =
   | 'tank'
   | 'howitzer'
   | 'plough'
-  | 'lorry';
+  | 'lorry'
+  | 'sniper'
+  | 'crawler';
 export type BuildingKind =
   | 'command'
   | 'depot'
@@ -51,6 +53,31 @@ export interface UnitSpec {
   time: number;
   /** what has to stand, besides the building it comes out of */
   needs?: BuildingKind;
+  /** a vehicle without armour: rifles and machine guns do it harm */
+  soft?: boolean;
+  /** what its shots do to a vehicle, in % of what such shots do */
+  bite?: number;
+  /** its salvos, if they are not those of a howitzer */
+  salvo?: Salvo;
+  /** drones that hang on a thread of glass: no jammer stops them */
+  wired?: boolean;
+}
+/** Shells that come down out of sight of whoever sends them. */
+export interface Salvo {
+  /** how near is too near; how far apart they fall, and how far they fly in a tick */
+  near: number;
+  wide: number;
+  pace: number;
+  /** rounds of a salvo, and the ticks between them as they leave and as they come down */
+  rounds: number;
+  gap: number;
+  fall: number;
+  /** ticks to the next salvo: least and most */
+  wait: readonly [number, number];
+  /** ticks for which each round gives it away */
+  shown: number;
+  /** how heavy each is */
+  what: 'he' | 'heavy';
 }
 
 export const UNITS: Record<UnitKind, UnitSpec> = {
@@ -197,6 +224,35 @@ export const UNITS: Record<UnitKind, UnitSpec> = {
     supplies: 150,
     fuel: 0,
     time: s(14),
+  },
+  // The Rebels' own: see armies.ts.
+  sniper: {
+    foot: true,
+    hp: 80,
+    run: 4000,
+    walk: 3200,
+    reach: 380000,
+    worth: 30,
+    room: 1,
+    n: 2,
+    supplies: 140,
+    fuel: 0,
+    time: s(18),
+  },
+  crawler: {
+    foot: false,
+    hp: 60,
+    run: 5600,
+    walk: 4800,
+    reach: 0,
+    worth: 30,
+    room: 1,
+    n: 1,
+    supplies: 110,
+    fuel: 5,
+    time: s(18),
+    needs: 'drones',
+    soft: true,
   },
 };
 
