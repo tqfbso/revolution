@@ -209,9 +209,21 @@ export function noise(p: V2): F {
   return texture(noiseTexture(), p.div(NOISE_CELLS)).r;
 }
 
-/** Four octaves of gradient noise, base cell one unit of `p`; stands in for mx_fractal_noise_float. */
-export function fbm(p: V2): F {
-  return texture(noiseTexture(), p.div(FBM_CELLS)).g;
+/** Four octaves of gradient noise, base cell one unit of `p`; stands in for mx_fractal_noise_float.
+ * Inside a branch only some pixels take, give `wide`, how much of `p` one pixel covers: the graphics
+ * card cannot work out the mip level there by itself. */
+export function fbm(p: V2, wide?: F): F {
+  const t = texture(noiseTexture(), p.div(FBM_CELLS));
+  return (
+    wide
+      ? t.level(
+          wide
+            .mul(SIZE / FBM_CELLS)
+            .max(1)
+            .log2(),
+        )
+      : t
+  ).g;
 }
 
 /** Squared distances to the nearest two Worley points, one cell per unit of `p`; stands in

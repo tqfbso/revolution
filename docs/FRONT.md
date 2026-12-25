@@ -159,6 +159,12 @@ panels, wooden ones), long buildings cut up by the survey share one look, and th
 tower, silos and round towers are kept apart from each other. A map names its own landmarks in
 `landmarks` in its `town.json`: pairs of a building's number and a make, such as `[1126, "spire"]`.
 
+A look also says what its walls are made of (`skin`: plaster, brick, timber frame, boards, concrete
+panels, metal sheets, stone, or concrete with long rows of windows) and what covers its roof (`cover`:
+plain or hollow tiles, slate, seamed or corrugated metal). `Shell` packs both into one number with the
+sort of house, and `surface` in `src/command/houses.ts` draws them, all with one material and no
+pictures. Fine patterns fade with distance, or they would shimmer. Timber frames keep to a few streets.
+
 All of this is only for the eye. Footprints, strength and sort of house come from `field.bin` as
 before, so a house may be drawn taller than the rules think but never lower.
 

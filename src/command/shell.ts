@@ -16,6 +16,22 @@ export const BRICK = 6;
 export const FRONT = 7;
 export const GABLE = 8;
 
+/** what a wall is made of */
+export const PLASTER = 0;
+export const BRICKS = 1;
+export const TIMBER = 2; // dark beams with plaster between them
+export const BOARDS = 3;
+export const PANELS = 4; // concrete, a piece to a window
+export const CLAD = 5; // ribbed metal sheets above a concrete foot
+export const ASHLAR = 6; // blocks of stone
+export const STRIPS = 7; // concrete with windows in long rows
+/** what a roof is covered with */
+export const PLAIN = 0;
+export const PAN = 1; // hollow clay tiles, in rows up the slope
+export const SLATES = 2;
+export const SEAMS = 3; // metal in long bays with a raised seam
+export const RIBS = 4; // corrugated sheets
+
 export const hash = (a: number, b: number) => {
   const r = Math.sin(a * 91.17 + b * 47.63) * 43758.5453;
   return r - Math.floor(r);
@@ -57,6 +73,9 @@ export class Shell {
   info: number[] = [];
   idx: number[] = [];
   row = 0;
+  /** what the walls and the roof put in from now on are made of */
+  skin = PLASTER;
+  cover = PLAIN;
   private c = new THREE.Color();
   constructor(private h: House) {}
   at(h: House) {
@@ -75,7 +94,12 @@ export class Shell {
       this.col.push(this.c.r, this.c.g, this.c.b);
       this.wall.push(uv[i][0], uv[i][1], len, kind);
       // Whole numbers, rounded again per pixel: a seed that drifts across a wall would flicker.
-      this.info.push(h.style, Math.round(h.seed * 512), h.floorH, this.row * 32 + h.floors);
+      this.info.push(
+        h.style + this.skin * 16 + this.cover * 256,
+        Math.round(h.seed * 512),
+        h.floorH,
+        this.row * 32 + h.floors,
+      );
     });
     // Wind it to face n.
     let d = 0;
