@@ -163,9 +163,9 @@ Picked by Fabio on 24 December 2026 from a list of real ones. The models are in
 
 ## The maps
 
-Brodna is a town on two banks of a river. Strazna (`?map=strazna` until the first sheet offers it) is
-a village round a castle hill, in snow, on the ground of a real place in the Czech highlands. No river
-and no bridge to hold: the fight is about the castle and about who sees whom.
+Brodna is a town on two banks of a river. Strazna is a village round a castle hill, in snow, on the
+ground of a real place in the Czech highlands. No river and no bridge to hold: the fight is about the
+castle and about who sees whom.
 
 - Whoever holds the castle sees 340 m from its tower, 34 m up, over open ground. Men among trees stay
   hidden from it.
@@ -174,8 +174,12 @@ and no bridge to hold: the fight is about the castle and about who sees whom.
   there and is seen from 170 m.
 - The computer wants the castle early, and has no bridge to think about.
 
+The first sheet offers both. Another map is another page (`?map=strazna`), so a page only ever holds
+one battlefield. With friends the host chooses; a guest who opened the other map is sent over.
+
 A map is an entry in `src/sim/front/places.ts` (places, bases, what a place sees) and one in
-`src/front/maps.ts` (files, first view, snow). Its two files are made by `tools/command/survey.py`
+`src/front/maps.ts` (name, files, first view, tips, snow), a name for each place in `words.ts`, and
+a miniature in `src/front/model/<map>`. Its two files are made by `tools/command/survey.py`
 (the survey, with the castle's towers) and then `npx vite-node tools/command/field.ts <map>` (what
 the rules know of it). `MAP=<map> npx vite-node tools/front/ways.ts` prints how far each place is from
 both bases, and `MAP=<map> SWAP=1` before `battle.ts` starts each side from the other's base.

@@ -23,7 +23,10 @@ const { places: PLACES, bases: BASES } = map;
 const home = BASES[0];
 const far = BASES[1];
 /** the places in the order somebody new goes for them: his own bank, then over the bridges */
-const ORDER = ['south', 'estate', 'works', 'west', 'cross', 'old', 'junction', 'square', 'station'];
+const ORDER =
+  key === 'strazna'
+    ? ['westend', 'sawmill', 'brewery', 'ridge', 'castle', 'market', 'lumber', 'eastend', 'farm']
+    : ['south', 'estate', 'works', 'west', 'cross', 'old', 'junction', 'square', 'station'];
 const near = ORDER.slice(0, 4);
 
 export function novice(seed: number, tell: (s: string) => void) {

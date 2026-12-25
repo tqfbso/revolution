@@ -325,5 +325,45 @@
       "tank:fight:3": "Hold it steady. Firing.",
       "tank:kill:3": "That one is burning."
     }
+  },
+  "voice-brigade-strazna": {
+    "lines": {
+      "hq:took:castle": "We have the castle. We can see the whole town from up here.",
+      "hq:took:westend": "We have the west end.",
+      "hq:took:sawmill": "The sawmill is ours.",
+      "hq:took:market": "We hold the market.",
+      "hq:took:ridge": "The ridge is ours.",
+      "hq:took:brewery": "We have the brewery.",
+      "hq:took:lumber": "The lumber yard is ours.",
+      "hq:took:eastend": "We have the east end.",
+      "hq:took:farm": "The farm is ours.",
+      "hq:gone:castle": "They have the castle. They can see everything now.",
+      "hq:gone:westend": "We have lost the west end.",
+      "hq:gone:sawmill": "We have lost the sawmill.",
+      "hq:gone:market": "They have taken the market.",
+      "hq:gone:ridge": "They hold the ridge now.",
+      "hq:gone:brewery": "We have lost the brewery.",
+      "hq:gone:lumber": "The lumber yard is gone.",
+      "hq:gone:eastend": "They have the east end back.",
+      "hq:gone:farm": "We have lost the farm."
+    },
+    "starts": [
+      0.175, 3.983, 5.535, 7.535, 8.975, 10.815, 12.255, 14.303, 15.743, 17.535, 20.639, 22.559,
+      24.319, 25.935, 27.535, 29.215, 31.055, 32.799
+    ]
+  },
+  "voice-brigade-strazna-losing": {
+    "lines": {
+      "hq:losing:castle": "They are at the castle. Throw them off the hill!",
+      "hq:losing:westend": "They are in the west end. Stop them.",
+      "hq:losing:sawmill": "They are at the sawmill. Get somebody there.",
+      "hq:losing:market": "They are in the market. Push them out.",
+      "hq:losing:ridge": "They are on the ridge.",
+      "hq:losing:brewery": "They are at the brewery. Hold it!",
+      "hq:losing:lumber": "They are in the lumber yard.",
+      "hq:losing:eastend": "They are taking the east end back.",
+      "hq:losing:farm": "They are at the farm."
+    },
+    "starts": [0.239, 3.205, 5.925, 8.885, 11.445, 13.173, 15.505, 17.253, 19.365]
   }
 }
