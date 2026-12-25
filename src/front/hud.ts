@@ -155,6 +155,8 @@ const arc = (i: number, n: number) => {
   const a = ((i - (n - 1) / 2) * Math.PI) / 6;
   return { x: 226 * Math.sin(a), y: 192 * Math.cos(a) };
 };
+/** The round map: its middle, from the right and the bottom, and how near a choice may come to it. */
+const MAP = { at: 131, clear: 150 };
 
 export function hud(icon: (kind: string) => string | null, dry = false) {
   /** the army at this screen: its tables, its words and its keys */
@@ -287,8 +289,18 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       const off = !p || p.x < -80 || p.y < -80 || p.x > innerWidth + 80 || p.y > innerHeight + 80;
       if (fan.classList.contains('off') !== off) fan.classList.toggle('off', off);
       if (!p || off) return;
-      const x = Math.max(w, Math.min(innerWidth - w, p.x));
-      const y = Math.max(96, Math.min(innerHeight - h - 24, p.y));
+      let x = Math.max(w, Math.min(innerWidth - w, p.x));
+      let y = Math.max(96, Math.min(innerHeight - h - 24, p.y));
+      // Its choices stay clear of the groups at the bottom and of the round map.
+      const under = innerHeight - 32 - (cards.hidden ? foot.offsetHeight : 0);
+      if (n) y = Math.max(96, Math.min(y, under - h));
+      for (let i = 0; i < n; i++) {
+        const c = arc(i, n);
+        const down = y + c.y - (innerHeight - MAP.at);
+        if (Math.abs(down) < MAP.clear)
+          x = Math.min(x, innerWidth - MAP.at - Math.sqrt(MAP.clear ** 2 - down ** 2) - c.x);
+      }
+      x = Math.max(w, x);
       fan.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     },
     /** What the pointer is on on the small map: a place, by its number. */
