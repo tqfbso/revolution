@@ -4067,3 +4067,14 @@ Fabio played 0.1: units turned into red and blue shapes when the camera drew bac
 - The odd run had the same cause: men covered 8 metres a second with short legs. A rifleman now jogs at 4.8 metres a second and a tank does 35 km/h (`pace` in `FIELD`), and a man's stride fits his size and his speed. Full detail and jointed men reach further out, since the camera here stands further off.
 - Houses and walls take three times as much: four tanks need about 50 seconds for a three-storey house instead of 17. Everything on the ground takes half as much again (`TOUGHNESS_DEN`). A building that falls now sinks into its dust over 2 to 4 seconds (`topple` in `structures.ts`) instead of turning into a ruin in one frame.
 - Left alone: the helicopter models. The new version 2 battle Fabio chose the same day replaces every unit model.
+
+## 202. Units that stood and shook (2026-12-27)
+
+Fabio: "massive bug on troop movement, they get stuck and jiggly". Measured by playing computers against each other and counting units under a move order, not fighting, that got nowhere in ten seconds. Four causes, all in the simulation:
+
+- Heartland's slower pace (decision 201) put men at 0.12 units a tick, under what a crowd can push (`MAX_PUSH`, 0.2). Men in front of a vehicle held it, it held its column, and the column shook in place. Now a push straight against a unit's way takes at most half its step (`yieldTo`); sideways it is as strong as before.
+- With all 96 route slots taken, routes made old by falling houses were no longer redrawn, and units without a slot walked straight at walls. Both held their slots by waiting, so it never cleared. Redrawing now goes by the tick's budget alone, and a unit with no slot borrows the route that ends nearest its goal (`routeField`). Since version 1.5 houses fall in parts and change the ground far more often, so this came up more.
+- A vehicle whose destination was buried by rubble waited beside it for good, with its escorts. The route now ends beside it. Where rubble it can't clear is the only way on, it stops, as it does at its own army's wall.
+- Units sent one by one to one spot (a rally point) pushed each other off it for ever. Within two unit widths of the spot, a unit the crowd keeps off has arrived (`crowdedOut`).
+
+Units getting nowhere, before and after: Heartland (10 minutes, seed 1) 1,397 and 19 of about 19,000 samples; the city (20 minutes) 453 and 140 of about 35,000. What is left is mostly columns waiting for the one ahead to draw away. The pinned hashes moved with it.

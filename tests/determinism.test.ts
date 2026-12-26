@@ -13,14 +13,14 @@ describe('golden games', () => {
     const { marks, alive, deaths } = play('city', 2, 8);
     // Hashes at the end of every minute: the first that differs says when the game changed.
     expect(marks).toEqual([
-      '20001d2',
-      'b958e7e1',
-      '2e79ff5b',
-      '3c659bf5',
-      'c787b745',
-      '4635bf48',
-      'a48cff47',
-      '424bfd6e',
+      '2e43f65a',
+      '98bce84c',
+      'feec8832',
+      '93d70c0e',
+      'd2faf5fb',
+      '63e3654a',
+      '88822f63',
+      '6a3c2e00',
     ]);
     // A pinned game that never reaches the fighting would pin very little.
     expect(alive).toBeGreaterThan(200);
@@ -29,7 +29,7 @@ describe('golden games', () => {
 
   it('four armies on the four corners map play out exactly as pinned', () => {
     const { marks, alive, deaths } = play('four', 4, 6);
-    expect(marks).toEqual(['9d16fb3b', 'dc38c4dc', '812d2e39', '30cb7a6', 'e4c2d719', '8517495b']);
+    expect(marks).toEqual(['403f4e0', '419514f', 'e7d8de72', 'e90c7046', '84d5a04e', 'fc4c3b1f']);
     expect(alive).toBeGreaterThan(400);
     expect(deaths).toBeGreaterThan(100);
   });
