@@ -74,6 +74,7 @@ import {
   WORK_BOMB,
   applyWorkCommand,
   blastWorks,
+  WORK_RUBBLE,
   canBreach,
   hitWork,
   isCover,
@@ -298,6 +299,8 @@ const SEP_RADIUS_SQ = SEP_RADIUS * SEP_RADIUS;
 // (thousands of units on one spot) so a tick can never go quadratic.
 const MAX_NEIGHBOUR_TESTS = 64;
 const MAX_PUSH = fx(0.2);
+/** This near its spot, a unit the crowd keeps off it has arrived (see `crowdedOut`). */
+const CROWD = 2 * SEP_RADIUS;
 // Below this speed a hull does not swing to follow its own drift.
 const FACE_MIN_SPEED_SQ = fx(0.05) * fx(0.05);
 const FORMATION_SPACING = LARGE ? fx(3.6) : fx(2.6);
@@ -1656,6 +1659,37 @@ function acquireField(w: World, goal: number, layer: number): number {
   return slot;
 }
 
+/**
+ * The field unit `i` follows to `goal`: that goal's own, or, with every slot taken, the one
+ * that ends nearest to it, if that takes the unit at least half of the way (at its end it
+ * asks again, see steer). -1 if there is neither yet: it walks straight. Walking straight
+ * was once all there was when the slots ran out, and in a big battle whole columns stood
+ * pushing at a wall, keeping the slots they had, so that none ever came free.
+ */
+function routeField(w: World, i: number, goal: number, layer: number): number {
+  const own = acquireField(w, goal, layer);
+  // (This tick's budget is spent, or there was a slot: nothing to borrow for.)
+  if (own >= 0 || (w.fieldsBuiltTick === w.tick && w.fieldsBuilt >= FIELDS_PER_TICK)) return own;
+  const cls = w.map.shared[layer];
+  const gx = goal & (MAP_CELLS - 1);
+  const gy = goal >> ROW_SHIFT;
+  const ux = (w.posX[i] >> CELL_SHIFT) - gx;
+  const uy = (w.posY[i] >> CELL_SHIFT) - gy;
+  let best = -1;
+  // Half the distance is a quarter of its square.
+  let near = (ux * ux + uy * uy) >> 2;
+  for (let f = 0; f < MAX_FIELDS; f++) {
+    if (w.fieldGoal[f] < 0 || w.fieldClass[f] !== cls) continue;
+    const dx = (w.fieldGoal[f] & (MAP_CELLS - 1)) - gx;
+    const dy = (w.fieldGoal[f] >> ROW_SHIFT) - gy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= near) continue;
+    near = d2;
+    best = f;
+  }
+  return best;
+}
+
 /** (Re)compute field `f` for its goal and class. */
 function fillField(w: World, f: number): void {
   const dist = (w.fieldDist[f] ??= newField());
@@ -1730,7 +1764,10 @@ function fieldDirection(w: World, cls: number, f: number, cell: number): number 
 
 /** Bring stale field `f` up to date if this tick's budget allows. True if it was rebuilt. */
 function rebuildField(w: World, f: number): boolean {
-  if (w.fieldsFullTick === w.tick) return false;
+  // Only this tick's budget counts here, not `fieldsFullTick`, which also says that every
+  // slot is taken: redrawing a field takes no new slot. When it was refused for that, the
+  // units on old routes waited, held their slots by waiting, and none ever moved again.
+  if (w.fieldsBuiltTick === w.tick && w.fieldsBuilt >= FIELDS_PER_TICK) return false;
   fillField(w, f);
   return true;
 }
@@ -3628,7 +3665,7 @@ function steer(w: World): void {
         let dir = -1;
         if ((flags & FLAG_DIRECT) === 0) {
           field = w.path[i];
-          if (field < 0) field = w.path[i] = acquireField(w, routeGoal(map, cls, w.goal[i]), cls);
+          if (field < 0) field = w.path[i] = routeField(w, i, routeGoal(map, cls, w.goal[i]), cls);
         }
         if (field >= 0) {
           dir = fieldDirection(w, cls, field, cell);
@@ -3651,7 +3688,7 @@ function steer(w: World): void {
                 w.flags[i] = flags;
                 field = -1;
               } else {
-                field = w.path[i] = acquireField(w, own, cls);
+                field = w.path[i] = routeField(w, i, own, cls);
                 if (field >= 0) dir = fieldDirection(w, cls, field, cell);
               }
             }
@@ -3679,8 +3716,18 @@ function steer(w: World): void {
             if (map.cost[cls][next] === 0) {
               // The only way on is through a field work. An enemy's is breached by whoever
               // can (the order goes on when it is down); the others wait at it. At one of
-              // its own army's the unit gives up: there is no gate.
-              if (map.workTeam[next] === w.team[i]) {
+              // its own army's the unit gives up: there is no gate. So it does at rubble it
+              // can't shift, which is nobody's to open: waiting there, it held up its column.
+              if (next === w.fieldGoal[field]) {
+                // The place itself is blocked since the order (a house fell on it): the
+                // route ends beside it instead.
+                w.path[i] = -1;
+                vx = 0;
+                vy = 0;
+              } else if (
+                map.workTeam[next] === w.team[i] ||
+                (w.wKind[next] === WORK_RUBBLE && !canBreach(kindOf(w, i), WORK_RUBBLE))
+              ) {
                 w.flags[i] = flags & ~(FLAG_MOVING | FLAG_AMOVE | FLAG_DIRECT);
                 vx = 0;
                 vy = 0;
@@ -3799,6 +3846,41 @@ function separate(w: World): void {
   }
 }
 
+/**
+ * A crowd slows a unit that is on its way, and never stops it: the part of the push on `i`
+ * that is straight against where it walks takes at most half its step. Sideways it is pushed
+ * as hard as ever, so it finds its way round. Without this, wherever units walk slower than
+ * the crowd can push (MAX_PUSH), men in front of a vehicle hold it, it holds the column, and
+ * the column shakes on the spot for good.
+ */
+function yieldTo(w: World, i: number): void {
+  const vx = w.velX[i];
+  const vy = w.velY[i];
+  const against = -(vx * pushX[i] + vy * pushY[i]);
+  if (against <= 0) return;
+  const v2 = vx * vx + vy * vy;
+  const over = against - (v2 >> 1);
+  if (over <= 0) return;
+  pushX[i] += Math.trunc((vx * over) / v2);
+  pushY[i] += Math.trunc((vy * over) / v2);
+}
+
+/**
+ * Is unit `i` as good as at its spot, with others of the crowd on it? Units sent to one
+ * place one by one (a rally point) can't all stand on it: they would push and be pushed
+ * there for ever, so the nearest it gets is where it stops. Not for whoever still has
+ * something to do there: a house to enter, a vehicle to board, a job.
+ */
+function crowdedOut(w: World, i: number): boolean {
+  if ((w.flags[i] & (FLAG_MOVING | FLAG_DIRECT)) !== (FLAG_MOVING | FLAG_DIRECT)) return false;
+  if ((w.flags[i] & ORDER_FLAGS & ~FLAG_AMOVE) !== 0 || w.job[i] !== JOB_NONE) return false;
+  if (w.attack[i] !== NO_TARGET || IS_AIR[w.kind[i]]) return false;
+  const dx = w.targetX[i] - w.posX[i];
+  const dy = w.targetY[i] - w.posY[i];
+  if (dx > CROWD || dx < -CROWD || dy > CROWD || dy < -CROWD) return false;
+  return dx * pushX[i] + dy * pushY[i] < 0 && dx * dx + dy * dy <= CROWD * CROWD;
+}
+
 function integrate(w: World): void {
   const n = w.count;
   const map = w.map;
@@ -3806,6 +3888,11 @@ function integrate(w: World): void {
     if (w.state[i] !== STATE_ALIVE || w.inside[i] >= 0 || w.carrier[i] >= 0) continue;
     const x = w.posX[i];
     const y = w.posY[i];
+    yieldTo(w, i);
+    if (crowdedOut(w, i)) {
+      w.flags[i] &= ~(FLAG_MOVING | FLAG_AMOVE | FLAG_DIRECT);
+      w.velX[i] = w.velY[i] = 0;
+    }
     let nx = clampInt(x + w.velX[i] + pushX[i], 0, POS_MAX);
     let ny = clampInt(y + w.velY[i] + pushY[i], 0, POS_MAX);
     // Impassable ground is a hard wall: slide along it. (A unit that somehow stands on

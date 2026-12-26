@@ -7,7 +7,7 @@ vi.hoisted(() => {
 });
 
 import { play } from '../tools/golden';
-import { CMD_SPAWN, type Command } from '../src/sim/commands';
+import { CMD_MOVE, CMD_SPAWN, type Command } from '../src/sim/commands';
 import { fx } from '../src/sim/fixed';
 import { HL_BRIDGES } from '../src/sim/heartland-data';
 import { HOLD_SECONDS, Hold, holdFlags } from '../src/sim/hold';
@@ -21,8 +21,11 @@ import {
   SITE_SUPPLIES,
   S_BRIDGE,
   START_PLOT,
+  T_WATER,
   cellOfPos,
+  flatMap,
   generateMap,
+  refreshPassability,
 } from '../src/sim/map';
 import { falloff } from '../src/sim/nerve';
 import { step } from '../src/sim/sim';
@@ -189,7 +192,32 @@ describe('fighting on the large ground', () => {
     const { marks, alive } = play('heartland', 2, 3);
     expect(alive).toBeGreaterThan(250);
     // (Three minutes: the same game in tools/crossbrowser.mjs would need its own page.)
-    expect(marks).toEqual(['d9120289', '3e8ead9f', 'baf18435']);
+    expect(marks).toEqual(['194038e8', '41d9a5', '515f24c8']);
+  });
+
+  it('two columns that meet in a lane get past each other (decision 202)', () => {
+    // A lane one cell wide between two fields. Men here walk slower than a crowd can push.
+    const map = flatMap();
+    for (let y = 235; y <= 265; y++) {
+      for (let x = 90; x < 110; x++) if (y !== 250) map.type[y * MAP_CELLS + x] = T_WATER;
+    }
+    map.baseType.set(map.type);
+    refreshPassability(map);
+    const w = createWorld(3, map);
+    const men = (x: number): Command =>
+      ({ ...squads(0, 14, x, 0), y: fx(1002), radius: fx(6) }) as Command;
+    step(w, [men(345), men(455)]);
+    const west = Array.from({ length: 14 }, (_, i) => i);
+    const east = west.map((i) => i + 14);
+    step(w, [
+      { type: CMD_MOVE, units: west, x: fx(470), y: fx(1002) },
+      { type: CMD_MOVE, units: east, x: fx(330), y: fx(1002) },
+    ]);
+    for (let t = 0; t < 2400; t++) step(w, []);
+    const late = [...west, ...east].filter(
+      (i) => Math.hypot(w.posX[i] - w.targetX[i], w.posY[i] - w.targetY[i]) > fx(6),
+    );
+    expect(late).toEqual([]);
   });
 
   it('moves at a pace a man or a tank could keep, and fights slowly (decision 201)', () => {
