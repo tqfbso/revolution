@@ -26,25 +26,3 @@ export const BUILDS: Record<Army, readonly BuildingKind[]> = {
 /** laid in lengths, side by side */
 export const LAID: readonly BuildingKind[] = ['sandbags', 'wire', 'mines'];
 export const laid = (kind: BuildingKind) => LAID.includes(kind);
-
-/** A drone in the air that only looks, as `drones.ts` draws it. */
-export interface Drone {
-  side: number;
-  x0: number;
-  z0: number;
-  x1: number;
-  z1: number;
-  from: number;
-  /** ticks it takes to get there */
-  go: number;
-}
-/** A drone that strikes: where it is now, in thousandths of a metre. */
-export interface Dart {
-  id: number;
-  side: number;
-  m: { yaw: number };
-  x: number;
-  z: number;
-  /** how high above the ground */
-  y: number;
-}

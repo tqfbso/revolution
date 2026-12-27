@@ -162,6 +162,8 @@ const PLASTER: [number, number, number] = [0.52, 0.47, 0.41];
 /** The most there is at once of what guns make, however many fire. When it is reached the nearest
  * to the eye are kept. */
 const MOST = { blasts: 36, skirts: 20, flames: 110, sparks: 220, puffs: 240 };
+/** the most clouds of smoke and dust in the air */
+const PUFFS = 1700;
 /** m from the eye within which small arms smoke and stir up dust */
 const FINE = 230;
 /** a light wind from the west */
@@ -261,7 +263,7 @@ export async function effects(ground: (x: number, z: number) => number) {
     m.opacityNode = clamp(A.w.mul(alpha).mul(low), 0, 1);
     return m;
   };
-  const clouds = [0, 1, 2].map((i) => new Crowd(quad, cloud(i), i === 1 ? 900 : 90, 3));
+  const clouds = [0, 1, 2].map((i) => new Crowd(quad, cloud(i), i === 1 ? 1500 : i ? 240 : 90, 3));
   clouds.forEach((c, i) => {
     c.mesh.renderOrder = 10 + (i === 2 ? 0 : i === 1 ? 1 : 2);
     group.add(c.mesh);
@@ -419,7 +421,7 @@ export async function effects(ground: (x: number, z: number) => number) {
     m.fog = false;
     return m;
   };
-  const streakCrowd = new Crowd(quad, streakMat, 480, 2);
+  const streakCrowd = new Crowd(quad, streakMat, 900, 2);
   streakCrowd.mesh.renderOrder = 20;
   group.add(streakCrowd.mesh);
 
@@ -547,7 +549,7 @@ export async function effects(ground: (x: number, z: number) => number) {
   };
 
   const puff = (o: Partial<Puff> & { x: number; y: number; z: number }) => {
-    if (puffs.length > 1000) return;
+    if (puffs.length > PUFFS) return;
     puffs.push({
       sheet: 1,
       vx: 0,

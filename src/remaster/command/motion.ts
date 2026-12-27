@@ -187,7 +187,11 @@ export function moveMan(
   }
   const n = clips[now];
   // The feet go at the pace of the ground under them. A man in a hurry gets up faster.
-  const rate = n.speed ? Math.max(0.35, Math.min(1.4, v / n.speed)) : now in WAY && v > 1 ? 1.4 : 1;
+  const rate = n.speed
+    ? Math.max(0.35, Math.min(now === 'run' ? 1.85 : 1.4, v / n.speed))
+    : now in WAY && v > 1
+      ? 1.4
+      : 1;
   f.at += dt * rate;
   if (now.startsWith('fire') && f.at > n.n / n.fps) f.at = 0;
   f.since += dt;

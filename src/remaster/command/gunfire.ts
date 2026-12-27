@@ -18,6 +18,8 @@ const MUZZLE: Partial<Record<Pose, P3>> = {
   prone: [-0.04, 0.26, 1.48],
   tube: [-0.14, 1.0, 0.8],
 };
+/** m/s of a rocket from the shoulder */
+export const ROCKET = 240;
 /** a machine gun is that much longer */
 const LONGER = 0.14;
 
@@ -184,7 +186,7 @@ export function gunfire(
       fx.flame(...at, dx, dy, dz, 0.45);
       fx.jet(bx, by, bz, -dx, -dy, -dz, 6, 2.4, 0.45, 25);
       fx.skirt(bx - dx * 2, bz - dz * 2, -dx, -dz, 7, onRoad(bx, bz) ? 0.25 : 0.6, 3);
-      fx.fly(...at, ...to, 140);
+      fx.fly(...at, ...to, ROCKET);
     },
   };
 }

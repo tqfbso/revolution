@@ -95,6 +95,9 @@ export interface Figure {
 
 /** metres to where a man gets the plain model, and the plainest, of a few pixels */
 const NEAR = 60;
+/** They are drawn larger than life beside the houses: from as high up as this game is played, men
+ * of their true size are specks, and the pace the rules give them would be a sprinter's. */
+export const GROWN = 1.2;
 const FAR = 170;
 /** the most of one side drawn with each of the three models; who finds no room gets the next */
 const MOST = [90, 420, 4000];
@@ -136,7 +139,9 @@ const dye = (from: readonly number[], by: F): THREE.Node<'vec3'> => {
   return out;
 };
 
-export async function menView(names: readonly [Look, Look] = ['ours', 'theirs']): Promise<MenView> {
+/** `names`: what the men of each army are dressed as. */
+export async function menView(names: readonly Look[]): Promise<MenView> {
+  const N = names.length;
   const each = [...new Set(names)];
   const of = <T>(all: readonly T[], at: number) => names.map((n) => all[at + each.indexOf(n)]);
   const [info, raw, ...loaded] = await Promise.all([
@@ -152,7 +157,7 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
     ...each.map((n) => picture(n, true)),
     ...each.map((n) => picture(`${n}_n`, false)),
   ]);
-  // One of each kind for a side, though two sides may share it.
+  // One of each kind for a side, though several may share it.
   const pics = [...of(drawn, 0), ...of(drawn, each.length)];
   const poses = new THREE.DataTexture(
     new Uint16Array(raw),
@@ -191,7 +196,7 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
       };
       const n = turn(vec4(normalLocal, 0)).toVar();
       normalLocal.assign(n);
-      const o = turn(vec4(positionLocal, 1)).toVar();
+      const o = turn(vec4(positionLocal, 1)).mul(GROWN).toVar();
       // The higher up, the further over; and on a slope he lies along it.
       const over = vec3(o.y.mul(e.x), o.x.mul(e.z).add(o.z.mul(e.w)), o.y.mul(e.y));
       return o.add(over).mul(on).add(a.xyz);
@@ -206,12 +211,12 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
       code
         .equal(JACKET)
         .select(
-          dye(JACKETS[side], c.y.mul(17.3).fract()),
+          dye(JACKETS[side % 2], c.y.mul(17.3).fract()),
           code
             .equal(JEANS)
             .select(
-              dye(TROUSERS[side], c.y.mul(29.9).fract()),
-              code.equal(BAND).select(dye([BANDS[side]], c.y), vec3(1)),
+              dye(TROUSERS[side % 2], c.y.mul(29.9).fract()),
+              code.equal(BAND).select(dye([BANDS[side % 2]], c.y), vec3(1)),
             ),
         ),
     );
@@ -227,7 +232,7 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
     m.roughnessNode = rm.floor().div(100).clamp(0.3, 1);
     m.metalnessNode = float(0);
     if (near) {
-      m.normalMap = pics[2 + side];
+      m.normalMap = pics[N + side];
       m.normalScale.set(0.9, 0.9);
     }
     return m;
@@ -237,21 +242,22 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
   const packed = loaded.map((g) => pack([...g.values()][0], ['_part', '_bones']));
   const shapes = [0, 1, 2].flatMap((l) => of(packed, l * each.length));
   shapes.forEach((geo, i) => {
-    const c = new Crowd(geo, look(i % 2, i < 2), MOST[i >> 1], 4);
+    const c = new Crowd(geo, look(i % N, i < N), MOST[Math.floor(i / N)], 4);
     const rm = geo.getAttribute('_rm');
     c.mesh.geometry.setAttribute('_rm', rm);
     c.mesh.castShadow = c.mesh.receiveShadow = true;
     crowds.push(c);
     group.add(c.mesh);
     // The shadow is the next plainer model's.
-    if (i < 4) {
-      const s = c.shadeWith(shapes[i + 2], look(i % 2, false));
-      s.geometry.setAttribute('_rm', shapes[i + 2].getAttribute('_rm'));
+    if (i < 2 * N) {
+      const s = c.shadeWith(shapes[i + N], look(i % N, false));
+      s.geometry.setAttribute('_rm', shapes[i + N].getAttribute('_rm'));
       group.add(s);
     }
   });
 
   const { clips } = info;
+  for (const c of Object.values(clips)) c.speed *= GROWN;
   const frames = (f: Figure): [number, number, number] => {
     const c = clips[f.pose];
     let t = f.at * c.fps;
@@ -283,7 +289,7 @@ export async function menView(names: readonly [Look, Look] = ['ours', 'theirs'])
         let c = crowds[f.side];
         let k = -1;
         for (let l = away < NEAR ? 0 : away < FAR ? 1 : 2; l < 3 && k < 0; l++)
-          k = (c = crowds[f.side + l * 2]).next();
+          k = (c = crowds[f.side + l * N]).next();
         if (k < 0) continue;
         const [i, j, t] = frames(f);
         const fade = Math.max(0, 1 - f.since / f.fade);

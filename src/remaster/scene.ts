@@ -4,7 +4,9 @@
 import * as THREE from 'three/webgpu';
 import type { GameMap } from '../sim/map';
 import type { Fog } from '../client/fog';
+import type { Air } from './air';
 import { noiseSharpness } from './client/noisetex';
+import { effects } from './command/fx';
 import { greenery } from './command/greenery';
 import { ground } from './command/ground';
 import { houses } from './command/houses';
@@ -12,9 +14,10 @@ import { light } from './command/light';
 import { plots } from './command/plots';
 import { sight } from './command/sight';
 import { drawStreet, layStreet } from './command/street';
-import { ways } from './command/ways';
+import { cell, ways } from './command/ways';
 import { season } from './command/weather';
 import { yards } from './command/yards';
+import { type Forces, forces } from './forces';
 import { HALF, openWorld, toX, UNIT } from './world';
 
 /** The most pixels the scene is drawn with, before it is enlarged to the page. */
@@ -23,6 +26,8 @@ const PIXELS = 4.6e6;
 export interface Stage {
   /** what the game draws over the land, in its own units */
   over: THREE.Group;
+  /** draws the armies, for `UnitView.painter` */
+  forces: Forces;
   /** puts the eye where the game's camera is */
   look(camera: THREE.PerspectiveCamera): void;
   step(dt: number): void;
@@ -35,6 +40,10 @@ export async function openStage(
   map: GameMap,
   fog: Fog,
   snow: boolean,
+  air: Air,
+  /** the faction of each army, and which of them is the player's */
+  factions: readonly number[],
+  mine: number,
 ): Promise<Stage> {
   noiseSharpness(8);
   const samples = 4;
@@ -48,11 +57,18 @@ export async function openStage(
   const lay = layStreet(town, roads);
   const own = plots(town, roads, lay.walls);
   const growing = greenery(town, roads, samples, own);
+  const smoke = effects(town.height);
   const green = await growing;
   const land = ground(town, renderer, own);
   const plot = yards(town, own);
   const homes = houses(town, true);
   const street = await drawStreet(town, lay);
+  const fx = await smoke;
+  air.fx = fx;
+  const paved = (x: number, z: number) => roads.road[cell(x, z)] === 1;
+  const army = await forces(town, fx, paved, factions, mine);
+  army.onMove = (x, z) => plot.crush(x, z, 2.3);
+  scene.add(army.group, fx.group);
   scene.add(street, land.group, homes.group, plot.group, green.group);
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
   scene.updateMatrixWorld(true);
@@ -65,6 +81,7 @@ export async function openStage(
 
   return {
     over,
+    forces: army,
     look(camera) {
       eye.position.set(toX(camera.position.x), camera.position.y / UNIT, toX(camera.position.z));
       eye.quaternion.copy(camera.quaternion);
@@ -77,7 +94,9 @@ export async function openStage(
       eye.updateProjectionMatrix();
       eye.updateMatrixWorld();
     },
-    step() {
+    step(dt) {
+      army.draw(eye);
+      fx.step(dt, eye);
       green.step(eye);
       plot.step(eye);
     },

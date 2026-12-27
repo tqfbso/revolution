@@ -45,6 +45,7 @@ import { bakeSurfaces } from './client/surfaces';
 import { Clutter } from './client/clutter';
 import { Decks } from './client/decks';
 import { Effects } from './client/effects';
+import { Air } from './remaster/air';
 import { Fog } from './client/fog';
 import { GridOverlay, gridRef } from './client/grid';
 import { RouteView } from './client/routes';
@@ -261,7 +262,8 @@ async function start(): Promise<void> {
   const map = generateMap(seed, layout);
   fog.setMap(map);
   const terrain = new Terrain(map, fog, look);
-  const effects = new Effects(look, fog.cloud());
+  const air = REMASTER ? new Air() : null;
+  const effects = air ? (air as unknown as Effects) : new Effects(look, fog.cloud());
   const structures = new StructureView(map, terrain, fog, effects, look);
   const works = new WorksView(map, terrain, fog, effects, look);
   const scars = new Scars(fog, terrain, look);
@@ -796,8 +798,18 @@ async function start(): Promise<void> {
   const stage = __REMASTER__
     ? await (
         await import('./remaster/scene')
-      ).openStage(renderer, scene, map, fog, weather === WEATHER_SNOW)
+      ).openStage(
+        renderer,
+        scene,
+        map,
+        fog,
+        weather === WEATHER_SNOW,
+        air!,
+        match.armies.map((_, t) => factionOf(t)),
+        myTeam,
+      )
     : null;
+  if (stage) units.painter = stage.forces;
   if (!stage) scene.add(terrain.mesh, terrain.water, terrain.trees, clutter.group, decks.group);
   (stage?.over ?? scene).add(
     structures.group,
