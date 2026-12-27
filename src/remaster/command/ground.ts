@@ -335,7 +335,7 @@ export function ground(
       smoothstep(0.02, 0.11, fleck.a.sqrt().sub(fleck.b.sqrt())),
       close,
     );
-    const sett = mix(color(0x3f3e3a), color(0x66635d), joint).mul(small.mul(0.18).add(0.98));
+    const sett = mix(color(0x56534d), color(0x85817a), joint).mul(small.mul(0.18).add(0.98));
     const flags = m.g.mul(
       smoothstep(-0.9, -0.3, mid.add(small.mul(0.5)))
         .mul(0.35)
@@ -368,7 +368,7 @@ export function ground(
     // Asphalt: old, patched, wet in the hollows, muddy at the edges.
     const road = smoothstep(0.4, 0.6, b.r);
     const patch = smoothstep(0.2, 0.5, wide_.r);
-    const tar = mix(color(0x45464a), color(0x36373a), patch.mul(calm.mul(0.6).add(0.4))).toVar();
+    const tar = mix(color(0x464442), color(0x373634), patch.mul(calm.mul(0.6).add(0.4))).toVar();
     tar.mulAssign(small.mul(0.13).add(grit.mul(0.1)).add(1));
     const crack = float(0).toVar();
     If(road.mul(close).greaterThan(0), () => {
@@ -430,8 +430,9 @@ export function ground(
       .mul(field.oneMinus())
       .mul(calm.mul(0.8).add(0.2));
     c.mulAssign(pool.mul(0.26).oneMinus());
+    // Paving is even: under 0.68 the clods and hollows below leave it alone.
     const rough = mix(
-      mix(float(0.97), float(0.86), mud),
+      mix(mix(float(0.97), float(0.86), mud), float(0.66), flags),
       mix(float(0.72), float(0.62), patch),
       road,
     );

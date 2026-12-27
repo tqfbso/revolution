@@ -14,6 +14,7 @@ import { houses } from './command/houses';
 import { light } from './command/light';
 import { plots } from './command/plots';
 import { sight } from './command/sight';
+import { marks } from './marks';
 import { steady } from './command/steady';
 import { drawStreet, layStreet } from './command/street';
 import { cell, ways } from './command/ways';
@@ -94,7 +95,7 @@ export async function openStage(
   army.onStrike = built.struck;
   scene.add(built.group);
   scene.add(army.group, fx.group);
-  scene.add(street, land.group, walls.group, plot.group, green.group);
+  scene.add(street, land.group, marks(town), walls.group, plot.group, green.group);
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
   scene.updateMatrixWorld(true);
   for (const o of scene.children) o.matrixWorldAutoUpdate = false;
