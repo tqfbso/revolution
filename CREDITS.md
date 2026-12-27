@@ -21,6 +21,11 @@ data of a Czech river town, renamed for the game:
 The derived tables are in `src/sim/heartland-data.ts` and `src/client/heartland-view.ts`, made
 by `tools/heartland/pull.py` and `tools/heartland/build.py`.
 
+## The remaster's sound (`/remaster/`)
+
+Its radio voices and some of its sounds, in `remaster/audio`, are those of The Velna (branch `v2`) and
+were generated with ElevenLabs.
+
 ## Everything else
 
 Models, textures, sounds and code are the project's own, made in code, or CC0.

@@ -33,7 +33,19 @@ const RELEASES: { version: string; notes: string[] }[] = [
           ],
         },
       ]
-    : []),
+    : REMASTER
+      ? [
+          {
+            version: 'Remastered',
+            notes: [
+              'The same game, rules, maps and opponents, with the units, bases, houses, trees, light, gunfire and sounds of The Velna.',
+              'Houses are holed where they are hit and come down in their own dust. Shells leave holes in the ground.',
+              'Soldiers and crews answer over the radio when you pick them or send them.',
+              'No team colours painted on units. The rings and marks say whose they are.',
+            ],
+          },
+        ]
+      : []),
   {
     version: '2.0',
     notes: [

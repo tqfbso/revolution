@@ -18,6 +18,7 @@ import { CMD_DUTY, type Command } from '../sim/commands';
 import type { Frame, NetReport } from '../worker/protocol';
 import { NAME_MAX, cleanName, isVersus, type Match } from '../sim/match';
 import { DUTY_KINDS } from '../sim/units';
+import { REMASTER } from './remaster';
 import { GameLog, expand } from './replay';
 import { fieldLabel, matchFromParams } from './setup';
 import { MAX_PLAYERS, esc, parseMsg, type Msg } from './wire';
@@ -465,7 +466,8 @@ export class Coop {
       suspect: false,
       ping: 0,
       behind: 0,
-      grace: 0,
+      // The remaster has more to load, and one computer may need much longer than the other.
+      grace: REMASTER ? performance.now() + 90000 : 0,
       desync: -1,
       orders: 0,
       second: 0,
