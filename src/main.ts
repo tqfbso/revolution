@@ -826,6 +826,7 @@ async function start(): Promise<void> {
     : null;
   if (stage) {
     units.painter = stage.forces;
+    units.wrecks.painter = stage.forces.wreck;
     structures.homes = stage.homes;
     scars.painter = stage.scar;
   }

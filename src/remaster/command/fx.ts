@@ -158,7 +158,7 @@ export interface Source {
 
 const rnd = (a = 1, b?: number) =>
   b === undefined ? Math.random() * a : a + Math.random() * (b - a);
-const DUST: [number, number, number] = [0.42, 0.37, 0.3];
+const DUST: [number, number, number] = [0.34, 0.29, 0.22];
 const PLASTER: [number, number, number] = [0.52, 0.47, 0.41];
 /** The most there is at once of what guns make, however many fire. When it is reached the nearest
  * to the eye are kept. */
@@ -614,9 +614,10 @@ export async function effects(ground: (x: number, z: number) => number) {
   const api = {
     group,
     puff,
-    /** A shell or grenade going off. `r` is the size of the hole it leaves, in metres. */
-    blast(x: number, y: number, z: number, r: number, inHouse = false) {
-      const c = inHouse ? PLASTER : DUST;
+    /** A shell or grenade going off. `r` is the size of the hole it leaves, in metres; `soot` less
+     * than one for what burns, whose smoke is darker than dust. */
+    blast(x: number, y: number, z: number, r: number, inHouse = false, soot = 1) {
+      const c = (inHouse ? PLASTER : DUST).map((k) => k * soot);
       const dark = inHouse ? 0.75 : 0.62;
       puff({
         sheet: 0,

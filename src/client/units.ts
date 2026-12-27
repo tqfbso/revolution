@@ -91,7 +91,7 @@ import { Batch } from './batch';
 import { ARM_MG, ARM_RIFLE, ARM_TUBE, Soldiers, stillPose } from './soldiers';
 import { CREW, WEAPON_LAUNCHER, WEAPON_MORTAR, serve } from './drills';
 import { Bodies } from './bodies';
-import { Wrecks } from './wrecks';
+import { type WreckPainter, Wrecks } from './wrecks';
 import type { Effects } from './effects';
 import type { Fog } from './fog';
 import { COMMANDER_RGB, ICON_FROM, ICON_FULL, ICON_PENNANT, Icons } from './icons';
@@ -368,6 +368,8 @@ export interface Painter {
   fell(i: number, gen: number, k: number, x: number, z: number, yaw: number, team: number): void;
   /** Unit `i` fires from one point at another: `lob`, high over whatever is between. */
   shoot(i: number, kind: number, from: Spot, to: Spot, lob: boolean): void;
+  /** A helicopter falling, or down for good. Answers whether it drew it. */
+  wreck: WreckPainter;
   end(): void;
 }
 
