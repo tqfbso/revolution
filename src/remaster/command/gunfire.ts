@@ -124,9 +124,10 @@ export function gunfire(
         return;
       }
       fx.flame(x, y, z, dx, dy, dz, 1.7);
-      fx.jet(x, y, z, dx, dy, dz, 14, 3.4, 0.85);
+      // Thinner and shorter than for a single tank: here twenty of them fire at once.
+      fx.jet(x, y, z, dx, dy, dz, 12, 2.6, 0.6);
       const high = y - ground(x, z);
-      if (high < 6) fx.skirt(x + dx, z + dz, dx, dz, 20, 0.7 * soil);
+      if (high < 6) fx.skirt(x + dx, z + dz, dx, dz, 14, 0.42 * soil, 2.8);
       // What the bore goes on breathing out.
       fx.source({ x, y, z, left: 1.3, every: 0.3, kind: 'wisp', size: 0.35 });
       if (o) shaken(o, soil);
