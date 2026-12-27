@@ -4078,3 +4078,14 @@ Fabio: "massive bug on troop movement, they get stuck and jiggly". Measured by p
 - Units sent one by one to one spot (a rally point) pushed each other off it for ever. Within two unit widths of the spot, a unit the crowd keeps off has arrived (`crowdedOut`).
 
 Units getting nowhere, before and after: Heartland (10 minutes, seed 1) 1,397 and 19 of about 19,000 samples; the city (20 minutes) 453 and 140 of about 35,000. What is left is mostly columns waiting for the one ahead to draw away. The pinned hashes moved with it.
+
+## 203. The first game with the look and sound of The Velna (2026-12-27)
+
+Fabio played both games with his family and the first one was more fun: more units, faster building, an army to coordinate together. The Velna (Revolution II, branch `v2`) looks and sounds better. He asked for the first game with the second one's graphics, without overwriting either, so he can compare and pick.
+
+- A third build of `main`: `REMASTER=1`, published at `/remaster/`. Without the flag everything is what it was, and none of its code is in the other builds (`src/client/remaster.ts` is a constant the bundler folds).
+- The simulation is the first game's, untouched. An Easy battle of ten minutes gave the same state hash in both builds at all 593 points compared.
+- Drawn by The Velna's own code, copied from `v2` to `src/remaster/command` and `src/remaster/front`, with its models and recordings in `remaster/`. What joins the two is ours: `world.ts` (the map as its town), `forces.ts` and `air.ts` (the units), `homes.ts` (bases, falling houses), `recordings.ts` (sound), `scene.ts` (the stage). It is a copy, not a merge: the branches have grown apart, and a later improvement there has to be brought over by hand.
+- The scene is in metres, at 0.36 map units to the metre as the first game draws its men, so everything from The Velna keeps its own scale (`UNIT` in `world.ts`).
+- Smoothness is kept by drawing the scene coarser and enlarging it (`command/steady.ts`), as there. The first game's governor is off in this build.
+- Still the first game's own: helicopters, jet, transport plane, helipad, supply dumps and field works.

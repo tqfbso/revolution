@@ -19,6 +19,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { LARGE } from '../sim/size';
+import { REMASTER } from './remaster';
 import type { Look } from './look';
 import { SURF_SCALE } from './surfaces';
 
@@ -170,7 +171,8 @@ export function fieldPaint(
     chipped = smoothstep(0.5, 0.62, band.mul(0.6).add(grain.x.mul(0.75))).mul(step(0.02, band));
     const hard = chipped.mul(float(1).sub(cloth));
     // Paint chips to primer and bare steel; dark steel and rubber polish paler at the rim.
-    c = mix(c, mix(c.mul(1.9).add(0.012), vec3(0.2, 0.19, 0.175), isPaint), hard.mul(0.8));
+    const bare = REMASTER ? 0.16 : 0.8;
+    c = mix(c, mix(c.mul(1.9).add(0.012), vec3(0.2, 0.19, 0.175), isPaint), hard.mul(bare));
     // Cloth and webbing fray and fade along seams and corners.
     c = mix(c, c.mul(1.35).add(0.02), band.mul(cloth).mul(0.55));
     // Creases hold dirt and no light.

@@ -2,7 +2,8 @@
 
 A real-time strategy game for the browser: large battles over cities, against the computer
 or with friends. It includes **City of Ash**, a three-operation solo campaign. The same code
-built with `HEARTLAND=1` is Revolution: Heartland, a larger battle on a real place.
+built with `HEARTLAND=1` is Revolution: Heartland, a larger battle on a real place,
+and with `REMASTER=1` it is the same game with the look and sound of Revolution II.
 Revolution II, a separate squad-scale game, is on the branch `v2`.
 Run `npm ci` and `npm run dev` to play. For static hosting, run
 `npm run build` and serve the contents of `dist/` over HTTP.

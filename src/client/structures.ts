@@ -6,6 +6,7 @@ import { factionOf } from './army';
 import { FACTION_REBEL } from '../sim/factions';
 import { TOWN_FOLK } from '../sim/rebels';
 import { CELL_FX, CELL_SHIFT } from '../sim/map';
+import { REMASTER } from './remaster';
 import * as THREE from 'three/webgpu';
 import {
   attribute,
@@ -3373,7 +3374,17 @@ interface Fall {
 /** At most this many are seen falling at once; the rest are gone in a frame, as before. */
 const MAX_FALLS = 10;
 
+/** The town and the bases as something else draws them (the remaster), in this game's units. */
+export interface Homes {
+  /** The height of the highest roof that stands, or null where it draws nothing. */
+  top(s: number): number | null;
+  /** A window in an outer wall and the way it faces, or null. */
+  wall(s: number): { x: number; y: number; z: number; nx: number; nz: number } | null;
+}
+
 export class StructureView {
+  homes: Homes | null = null;
+
   readonly landmarks = new Map<number, Landmark>();
   private readonly debris: Debris;
 
@@ -3616,7 +3627,7 @@ export class StructureView {
       (x, y, z) => effects.dust(x, y, z, false, 0.45),
     );
     this.group.add(this.debris.mesh);
-    for (const [id, kind] of sites(map)) {
+    for (const [id, kind] of REMASTER ? [] : sites(map)) {
       const h = map.sFloors[id] * FLOOR;
       const landmark = new Landmark(
         kind,
@@ -3668,6 +3679,8 @@ export class StructureView {
 
   /** Height of the roof (or deck) of a structure, for effects and picking. */
   topOf(s: number): number {
+    const top = this.homes?.top(s) ?? null;
+    if (top !== null) return top;
     const m = this.map;
     if (m.sKind[s] === S_BRIDGE) return Math.max(fromFx(m.sBase[s]), fromFx(m.sEast[s]));
     if (this.hp[s] === 0) return fromFx(m.sBase[s]) + 0.8;
@@ -3928,6 +3941,13 @@ export class StructureView {
       );
     }
     const m = this.map;
+    // The remaster draws its own houses in their place (src/remaster).
+    const post = m.sKind[s] === S_BASE && this.baseType[s] !== B_HELIPAD;
+    if (REMASTER && (m.sKind[s] === S_BUILDING || post)) {
+      this.falling.delete(s);
+      this.shown[s] = key;
+      return;
+    }
     const old = this.meshes[s];
     if (old) {
       this.group.remove(old);
@@ -4230,6 +4250,8 @@ export class StructureView {
 
   /** A shell hitting a wall, and a structure coming down. */
   hit(s: number): { x: number; y: number; z: number } {
+    const at = this.homes?.wall(s);
+    if (at) return at;
     const m = this.map;
     const k = Math.random();
     const x = (m.sX[s] + k * m.sW[s]) * CELL;
@@ -4243,6 +4265,7 @@ export class StructureView {
 
   /** The roof and floors of a building come down inside its walls. */
   gut(s: number): void {
+    if (this.homes) return;
     const { x, z } = this.centreOf(s);
     const y = this.topOf(s);
     for (let i = 0; i < 5; i++) {
@@ -4261,6 +4284,7 @@ export class StructureView {
     const c = this.centreOf(s);
     const x = c.x + (alongX ? 0 : (side * m.sW[s] * CELL) / 2);
     const z = c.z + (alongX ? (side * m.sH[s] * CELL) / 2 : 0);
+    if (this.homes) return { x, z };
     const y = fromFx(m.sBase[s]) + 0.6;
     this.debris.burst(x, y, z, alongX ? 0 : side * 2, alongX ? side * 2 : 0, 18);
     for (let i = 0; i < 4; i++) {
@@ -4274,6 +4298,7 @@ export class StructureView {
   }
 
   collapse(s: number, pancake = false): void {
+    if (this.homes && this.map.sKind[s] === S_BUILDING) return;
     const { x, z } = this.centreOf(s);
     const y = this.terrain.heightAt(x, z);
     if (this.map.sKind[s] === S_BUILDING) {
@@ -4338,6 +4363,7 @@ export class StructureView {
     const dz = cz - this.eye.z;
     if (dx * dx + dz * dz + this.eye.y * this.eye.y > 700 * 700) return;
     if (Math.random() > dt * (3 + lit * 2.5)) return;
+    if (this.homes) return this.lick(s, 1);
     const stands = this.standing(s);
     const top = Math.max(1, Math.min(lit, stands));
     const w = m.sW[s] * CELL - 1;
@@ -4362,6 +4388,12 @@ export class StructureView {
       floor === top - 1 ? 1 : 0.6,
     );
     if (Math.random() < 0.35) this.effects.wreckSmoke(x, this.topOf(s) - 0.6, z, 0.4);
+  }
+
+  /** Fire out of a window of a building that something else draws. */
+  private lick(s: number, heat: number): void {
+    const p = this.homes!.wall(s);
+    if (p && this.fog.sees(p.x, p.z)) this.effects.windowFire(p.x, p.y, p.z, p.nx, p.nz, heat);
   }
 
   /**
@@ -4392,6 +4424,7 @@ export class StructureView {
     const level = gutted ? 1 : Math.min(m.sFloors[s] + 1, r ? r.loss[pick] : 1);
     const share = r ? Math.min(1, (2 * open) / r.loss.length) : 1;
     if (Math.random() > dt * (0.8 + level * 0.6) * heat * 3 * share) return;
+    if (this.homes) return this.lick(s, heat);
     const base = fromFx(m.sBase[s]);
     // The section's own ground: its middle and size.
     const gx = r ? r.gx : 1;

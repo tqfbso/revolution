@@ -7,6 +7,8 @@ A browser RTS made for Fabio to play, not to sell. How the code is built is in
 
 - `main` is two games from one code base: Revolution, and Revolution: Heartland when built
   with `HEARTLAND=1`. A change to shared code has to work in both.
+- `REMASTER=1` builds the first game a third time, with the look and sound of Revolution II's battle
+  "The Velna" (`src/remaster`, `remaster/`, decision 203). Same rules, so it never touches `src/sim`.
 - `v2` is Revolution II, a different, squad-scale game with a `CLAUDE.md` and rules of its own. For
   work on it, start from `origin/v2` and read those. The two have grown apart, so don't merge one
   into the other. `docs/v2/` and `docs/V2-ROADMAP.md` here describe an earlier idea of it.

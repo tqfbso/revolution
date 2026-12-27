@@ -8,6 +8,7 @@ import './dawn.css';
 import { FACTIONS, factionByName } from '../sim/factions';
 import { MAPS, mapInfo } from '../sim/map';
 import { DEFAULT_MAP, HEARTLAND, LARGE_MAPS } from '../sim/size';
+import { REMASTER } from './remaster';
 import { FREE_MAP, MATCH_KEYS, matchFromParams, matchToParams } from './setup';
 import { esc } from './wire';
 
@@ -32,7 +33,19 @@ const RELEASES: { version: string; notes: string[] }[] = [
           ],
         },
       ]
-    : []),
+    : REMASTER
+      ? [
+          {
+            version: 'Remastered',
+            notes: [
+              'The same game, rules, maps and opponents, with the units, bases, houses, trees, light, gunfire and sounds of The Velna.',
+              'Houses are holed where they are hit and come down in their own dust. Shells leave holes in the ground.',
+              'Soldiers and crews answer over the radio when you pick them or send them.',
+              'No team colours painted on units. The rings and marks say whose they are.',
+            ],
+          },
+        ]
+      : []),
   {
     version: '2.0',
     notes: [
@@ -130,7 +143,11 @@ const MAP_CHOICES: Choice[] = MAPS.filter((m) => LARGE_MAPS.includes(m.id) === H
   (m) => [m.id, m.name, m.blurb],
 );
 /** Where the choices of the last battle are kept: both games may live on one site. */
-const SAVED_SETUP = HEARTLAND ? 'heartland.setup' : 'revolution.setup';
+const SAVED_SETUP = HEARTLAND
+  ? 'heartland.setup'
+  : REMASTER
+    ? 'remaster.setup'
+    : 'revolution.setup';
 const ARMIES: Choice[] = [
   ['2', 'Two', 'You against one computer.'],
   [
@@ -325,7 +342,7 @@ export function openMenu(params: URLSearchParams): void {
       // no last battle
     }
     return (
-      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION</h1>${HEARTLAND ? '<h2>HEARTLAND</h2>' : ''}</div><nav>` +
+      `<div class="identity"><small><em></em> REAL-TIME STRATEGY</small><h1>REVOLUTION</h1>${HEARTLAND ? '<h2>HEARTLAND</h2>' : REMASTER ? '<h2>REMASTERED</h2>' : ''}</div><nav>` +
       actions
         .map(
           ([id, label, path]) =>

@@ -1,6 +1,7 @@
 import { factionOf, kindIn } from './army';
 import { FACTIONS } from '../sim/factions';
 import * as THREE from 'three/webgpu';
+import { REMASTER } from './remaster';
 import { attribute, float, smoothstep, uv, vec3 } from 'three/tsl';
 import {
   AIR_HEIGHT,
@@ -68,6 +69,7 @@ import {
   STATE_ALIVE,
   STATE_FREE,
   TICK_MS,
+  TICK_RATE,
   unpackX,
   unpackY,
 } from '../sim/world';
@@ -115,6 +117,7 @@ import {
   HUM_DRONE,
   HUM_PLANE,
   HUM_ROTOR,
+  HUM_TRACKS,
   SND_AUTOCANNON,
   SND_CANNON,
   SND_COLLAPSE,
@@ -247,9 +250,16 @@ interface VehicleDraw {
   far: Batch;
 }
 /** How a foot unit is drawn: figures (men, a launcher) around the unit's centre. */
+/** A man's place in his squad, or that of its weapon. */
+export interface Post {
+  weapon?: number;
+  x: number;
+  z: number;
+  turn?: number;
+}
 interface SquadDraw {
   /** With `weapon` the figure is the team's weapon on the ground; without, a soldier, who may turn to face it. */
-  figures: { weapon?: number; x: number; z: number; turn?: number }[];
+  figures: Post[];
   /** What the men do when halted: see DRILL_*. */
   drill: number;
   /** The weapon the team serves (drills.ts WEAPON_*), 0 for none. */
@@ -305,6 +315,60 @@ export function flareHeight(
 ): number {
   const t = Math.min(1, Math.max(0, (seconds - f.from) / (f.until - f.from)));
   return f.y + 46 - 24 * t;
+}
+
+export type Spot = readonly [number, number, number];
+
+/** A unit in the open that the player is to see, as told to a `Painter`. Lengths in map units. */
+export interface Seen {
+  i: number;
+  /** changes when another unit takes the number */
+  gen: number;
+  kind: number;
+  team: number;
+  alive: boolean;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  /** the way its gun points, or NaN when it is laid on nothing; and the unit it is laid on */
+  aim: number;
+  target: number;
+  /** units a second */
+  speed: number;
+  /** seconds since its last shot, and since it died */
+  since: number;
+  dead: number;
+  hp: number;
+  /** men left, where they stand round the middle of their squad, and how a team's weapon counts */
+  men: number;
+  figures: readonly Post[];
+  pinned: boolean;
+  broken: boolean;
+  onRoof: boolean;
+  /** height still to fall, under a canopy */
+  fall: number;
+  /** seconds since it climbed out of a carrier, and that carrier's door */
+  leaving: number;
+  doorX: number;
+  doorZ: number;
+  jammed: boolean;
+  /** a strike jet, among the planes */
+  jet: boolean;
+}
+
+/**
+ * Draws the armies some other way than with this file's own models (the remaster). It is told of
+ * every unit in sight each frame, and answers whether it drew it.
+ */
+export interface Painter {
+  begin(seconds: number, dt: number): void;
+  unit(o: Seen): boolean;
+  /** Man `k` of unit `i` has fallen where he stood. */
+  fell(i: number, gen: number, k: number, x: number, z: number, yaw: number, team: number): void;
+  /** Unit `i` fires from one point at another: `lob`, high over whatever is between. */
+  shoot(i: number, kind: number, from: Spot, to: Spot, lob: boolean): void;
+  end(): void;
 }
 
 export interface LodStats {
@@ -602,7 +666,7 @@ export class UnitView {
     this.sideRings = new Batch(
       new THREE.RingGeometry(0.89, 1, 32).rotateX(-Math.PI / 2),
       ownerMaterial,
-      LARGE ? MAX_UNITS : 1,
+      LARGE || REMASTER ? MAX_UNITS : 1,
       1,
     );
     this.group.add(this.sideRings.mesh);
@@ -901,7 +965,10 @@ export class UnitView {
     if (sound) {
       // Engines in the air: heard whether seen or not, as they would be.
       for (let i = 0; i < n; i++) {
-        const hum = HUM_OF[this.kind[i]];
+        let hum = HUM_OF[this.kind[i]];
+        // On the ground, where there is a recording of it: only what is moving and seen.
+        if (REMASTER && hum < 0 && this.moving[i] !== 0 && IS_VEHICLE[this.kind[i]])
+          if (this.fog.sees(curr[2 * i], curr[2 * i + 1])) hum = HUM_TRACKS;
         if (hum < 0 || !this.isAlive(i)) continue;
         sound.engine(hum, curr[2 * i], curr[2 * i + 1]);
       }
@@ -910,12 +977,7 @@ export class UnitView {
   }
 
   /** Men `from` to `to` - 1 of squad `i` have fallen: note where, to lay them down. */
-  private dropMen(
-    i: number,
-    from: number,
-    to: number,
-    figures: readonly { weapon?: number; x: number; z: number }[],
-  ): void {
+  private dropMen(i: number, from: number, to: number, figures: readonly Post[]): void {
     const pos = this.renderPos;
     const x = pos[3 * i];
     const z = pos[3 * i + 2];
@@ -931,6 +993,10 @@ export class UnitView {
       const mx = x + f.x * cos + f.z * sin;
       const mz = z - f.x * sin + f.z * cos;
       const seen = team === this.playerTeam || this.fog.sees(mx, mz) ? 1 : 0;
+      if (this.painter) {
+        if (seen) this.painter.fell(i, this.gen[i], k, mx, mz, h, team);
+        continue;
+      }
       this.fallen.push(i, mx, mz, h, team, ((i + k * 5) % SEEDS) + coat + BURN_BASE, seen);
     }
   }
@@ -1301,6 +1367,11 @@ export class UnitView {
         const ux = (unpackX(b) - pos[3 * a]) / d;
         const uz = (unpackY(b) - pos[3 * a + 2]) / d;
         this.turret[a] = Math.atan2(ux, uz);
+        if (this.painter) {
+          const from: Spot = [pos[3 * a], pos[3 * a + 1], pos[3 * a + 2]];
+          this.painter.shoot(a, this.kind[a], from, [unpackX(b), 0, unpackY(b)], true);
+          continue;
+        }
         fx.thin = this.lodOf[a] >= 2 ? 1 : 0;
         if (tube) {
           // A small flash and a puff at the muzzle, up and forward.
@@ -1432,6 +1503,10 @@ export class UnitView {
   ): void {
     const fx = this.effects;
     const kind = this.kind[a];
+    if (this.painter) {
+      this.painter.shoot(a, kind, [ax, ay, az], [bx, by, bz], false);
+      return;
+    }
     const veh = this.drawOf(a);
     if (kind === KIND_STRIKE) {
       // The drone dives into its target.
@@ -1584,6 +1659,101 @@ export class UnitView {
     return out;
   }
 
+  /** Set for the remaster: draws what it can of the armies in place of the models here. */
+  painter: Painter | null = null;
+  private readonly told: Seen = {
+    i: 0,
+    gen: 0,
+    kind: 0,
+    team: 0,
+    alive: true,
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    aim: 0,
+    target: NO_AIM,
+    speed: 0,
+    since: 0,
+    dead: 0,
+    hp: 0,
+    men: 0,
+    figures: [],
+    pinned: false,
+    broken: false,
+    onRoof: false,
+    fall: 0,
+    leaving: 0,
+    doorX: 0,
+    doorZ: 0,
+    jammed: false,
+    jet: false,
+  };
+
+  private tell(
+    i: number,
+    x: number,
+    y: number,
+    z: number,
+    aim: number,
+    fall: number,
+    onRoof: boolean,
+    seconds: number,
+  ): Seen {
+    const o = this.told;
+    const task = this.task[i];
+    o.i = i;
+    o.gen = this.gen[i];
+    o.kind = this.kind[i];
+    o.team = this.teamOf(i);
+    o.alive = (this.info[i] & INFO_STATE_MASK) === STATE_ALIVE;
+    o.x = x;
+    o.y = y;
+    o.z = z;
+    o.heading = this.headingGoal[i];
+    o.aim = aim;
+    o.target = this.aim[i];
+    o.speed = this.moving[i]
+      ? Math.hypot(
+          this.curr[2 * i] - this.prev[2 * i],
+          this.curr[2 * i + 1] - this.prev[2 * i + 1],
+        ) * TICK_RATE
+      : 0;
+    o.since = seconds - this.shotAt[i];
+    o.dead = seconds - this.diedAt[i];
+    o.hp = this.hp[i] / 255;
+    o.figures = this.figuresOf(o.kind);
+    o.men = Math.ceil(o.hp * o.figures.length);
+    o.pinned = seconds < this.pinnedUntil[i] || (task & TASK_PINNED) !== 0;
+    o.broken = (task & TASK_BROKEN) !== 0;
+    o.onRoof = onRoof;
+    o.fall = fall;
+    o.leaving = seconds - this.dismountAt[i];
+    o.doorX = this.doorX[i];
+    o.doorZ = this.doorZ[i];
+    o.jammed = IS_DRONE[o.kind] && this.load[i] > 0;
+    o.jet = this.jets[i] !== 0;
+    return o;
+  }
+
+  private figuresOf(kind: number): readonly Post[] {
+    return (this.squads[kind] ?? this.squads[KIND_INFANTRY]!).figures;
+  }
+
+  private canopy(x: number, y: number, z: number, sin: number, cos: number, c: readonly number[]) {
+    const g = MAN_GROWN;
+    this.chutes.put(x, y + 3.1 * g, z, sin * g, cos * g, g, c[0], c[1], c[2], BURN_BASE);
+  }
+
+  private smoulder(i: number, x: number, y: number, z: number, seconds: number, dt: number): void {
+    const age = seconds - this.diedAt[i];
+    if (age < WRECK_SMOKE_SECONDS && Math.random() < dt * 3) {
+      // At night it burns for as long as the sim counts it a fire (decision 113).
+      const glow = this.night ? 0.3 * Math.max(0, 1 - age / BURN_SECONDS) : 0;
+      this.effects.wreckSmoke(x, y, z, Math.max(glow, 1 - age / 12));
+    }
+  }
+
   update(now: number, dt: number, camera: THREE.PerspectiveCamera): void {
     const n = this.count;
     const seconds = now / 1000;
@@ -1635,6 +1805,7 @@ export class UnitView {
     lodCount[0] = lodCount[1] = lodCount[2] = 0;
     let culled = 0;
     let ringCount = 0;
+    this.painter?.begin(seconds, dt);
     const r = this.rings.instanceMatrix.array as Float32Array;
 
     for (let i = 0; i < n; i++) {
@@ -1794,7 +1965,7 @@ export class UnitView {
       const sin = Math.sin(h);
       const cos = Math.cos(h);
 
-      if (LARGE && alive) {
+      if ((LARGE || REMASTER) && alive) {
         const dist = Math.sqrt(d2);
         const show = Math.min(1, (dist - SIDE_FROM) / (SIDE_FULL - SIDE_FROM)) * (1 - iconAlpha);
         if (show > 0) {
@@ -1817,7 +1988,10 @@ export class UnitView {
         const a = 0.35 + 0.15 * Math.sin(seconds * 3 + i);
         this.jamRings.put(x, y + 0.4, z, 0, jam, 1, 1, mine ? 0.72 : 0.22, mine ? 0.15 : 0.18, a);
       }
-      if (veh) {
+      const drawn = this.painter?.unit(this.tell(i, x, y, z, aimAngle, fall, onRoof, seconds));
+      if (veh && drawn) {
+        if (!alive) this.smoulder(i, x, y, z, seconds, dt);
+      } else if (veh) {
         // A jammed drone flickers: its link is gone.
         const jammedNow = IS_DRONE[kindNow] && alive && this.load[i] > 0;
         const burn =
@@ -1988,14 +2162,7 @@ export class UnitView {
             }
           }
         }
-        if (!alive && lod < 2) {
-          const age = seconds - this.diedAt[i];
-          if (age < WRECK_SMOKE_SECONDS && Math.random() < dt * 3) {
-            // At night it burns for as long as the sim counts it a fire (decision 113).
-            const glow = this.night ? 0.3 * Math.max(0, 1 - age / BURN_SECONDS) : 0;
-            fx.wreckSmoke(x, y, z, Math.max(glow, 1 - age / 12));
-          }
-        }
+        if (!alive && lod < 2) this.smoulder(i, x, y, z, seconds, dt);
       } else {
         const squad = this.squads[this.kind[i]] ?? this.squads[KIND_INFANTRY]!;
         if (alive && fall === 0) {
@@ -2015,7 +2182,9 @@ export class UnitView {
             }
           }
         }
-        if (lod === 2) {
+        if (drawn) {
+          if (fall > 0) this.canopy(x, y, z, sin, cos, team);
+        } else if (lod === 2) {
           squad.far.put(
             x,
             y,
@@ -2029,20 +2198,7 @@ export class UnitView {
             (i % SEEDS) + coatOf + BURN_BASE,
           );
         } else {
-          if (fall > 0) {
-            this.chutes.put(
-              x,
-              y + 3.1 * MAN_GROWN,
-              z,
-              sin * MAN_GROWN,
-              cos * MAN_GROWN,
-              MAN_GROWN,
-              team[0],
-              team[1],
-              team[2],
-              BURN_BASE,
-            );
-          }
+          if (fall > 0) this.canopy(x, y, z, sin, cos, team);
           // Men drop out of the squad as it loses health.
           const figures = squad.figures;
           const men = Math.ceil((this.hp[i] * figures.length) / 255);
@@ -2238,6 +2394,7 @@ export class UnitView {
         r[q + 14] = z;
       }
     }
+    this.painter?.end();
     this.stats.culled = culled;
     this.stats.still = stillCount;
     this.bodies.update(seconds, dt, camera, nearNow, this.lodFar);

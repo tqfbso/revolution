@@ -9,6 +9,8 @@
 // bed of far-off firing that carries the shots there are no voices for; birds and wind
 // that give way to it.
 
+import type { Recordings } from '../remaster/recordings';
+
 export const SND_RIFLE = 0;
 export const SND_AUTOCANNON = 1;
 export const SND_CANNON = 2;
@@ -367,17 +369,19 @@ export function birds(ctx: AudioContext): AudioBuffer {
 export const HUM_ROTOR = 0;
 export const HUM_DRONE = 1;
 export const HUM_PLANE = 2;
-const HUMS = 3;
+/** Tracks and diesels on the ground: only where there is a recording of them. */
+export const HUM_TRACKS = 3;
+const HUMS = 4;
 /**
  * How far off each engine is still heard at half its level, in metres, and its level close
  * by. A loop never stops, so these are low: ambience sits at 0.02 to 0.04 and a single shot
  * well above it. The first build had 0.22 to 0.55 per aircraft, summed over every aircraft
  * on the map, which made a swarm of drones a constant loud buzz (Fabio, 28 November).
  */
-const HUM_HALF = [90, 45, 160];
-const HUM_LEVEL = [0.1, 0.035, 0.08];
+const HUM_HALF = [90, 45, 160, 38];
+const HUM_LEVEL = [0.1, 0.035, 0.08, 0.09];
 /** No loop goes above this however many aircraft there are. */
-const HUM_MAX = [0.14, 0.05, 0.08];
+const HUM_MAX = [0.14, 0.05, 0.08, 0.13];
 
 /**
  * The level of an engine loop from the loudest one heard and how many there are: a crowd of
@@ -477,6 +481,8 @@ interface Pending {
 export class Sound {
   /** 0 = off, 1 = full. Remembered between sessions. */
   volume = 0.7;
+  /** Recordings to play in place of what is made here, for the build that has them. */
+  recordings: Recordings | null = null;
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private buffers: AudioBuffer[][] = [];
@@ -553,19 +559,22 @@ export class Sound {
     this.wind(ctx);
     this.bed = this.loop(ctx, battle(ctx), 0);
     this.song = this.loop(ctx, birds(ctx), 0);
-    for (const buffer of hums(ctx)) {
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      const pan = ctx.createStereoPanner();
-      source.connect(gain).connect(pan).connect(this.master);
-      source.start(ctx.currentTime + Math.random() * 0.5);
-      this.hum.push({ gain, pan });
-    }
+    for (const buffer of hums(ctx)) this.engineLoop(ctx, buffer);
+    this.recordings?.open(ctx, this.master, this.buffers, (b) => this.engineLoop(ctx, b));
     if (this.wantRain) this.loop(ctx, rainHiss(ctx), 0.022);
     if (this.wantCrickets) this.crickets = this.loop(ctx, crickets(ctx), 0);
+  }
+
+  private engineLoop(ctx: AudioContext, buffer: AudioBuffer): void {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const pan = ctx.createStereoPanner();
+    source.connect(gain).connect(pan).connect(this.master!);
+    source.start(ctx.currentTime + Math.random() * 0.5);
+    this.hum.push({ gain, pan });
   }
 
   /**
@@ -578,7 +587,7 @@ export class Sound {
     this.wantCrickets = night && !rain && !snow;
   }
 
-  /** Something in the air at (x, z): HUM_* says which engine. Call per snapshot, then flush. */
+  /** Something running at (x, z): HUM_* says which engine. Call per snapshot, then flush. */
   engine(kind: number, x: number, z: number): void {
     if (this.ctx === null || this.volume === 0) return;
     const dx = x - this.earX;
