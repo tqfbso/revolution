@@ -4,6 +4,7 @@
 import * as THREE from 'three/webgpu';
 import type { GameMap } from '../sim/map';
 import type { Fog } from '../client/fog';
+import type { StructureView } from '../client/structures';
 import type { Air } from './air';
 import { noiseSharpness } from './client/noisetex';
 import { effects } from './command/fx';
@@ -18,6 +19,7 @@ import { cell, ways } from './command/ways';
 import { season } from './command/weather';
 import { yards } from './command/yards';
 import { type Forces, forces } from './forces';
+import { homes, type Town } from './homes';
 import { HALF, openWorld, toX, UNIT } from './world';
 
 /** The most pixels the scene is drawn with, before it is enlarged to the page. */
@@ -28,9 +30,13 @@ export interface Stage {
   over: THREE.Group;
   /** draws the armies, for `UnitView.painter` */
   forces: Forces;
+  /** draws the bases, and what the battle does to the town, for `StructureView.homes` */
+  homes: Town;
+  /** a shell hole, or with `burnt` where something burned, in the game's units */
+  scar(x: number, z: number, r: number, burnt: boolean): void;
   /** puts the eye where the game's camera is */
   look(camera: THREE.PerspectiveCamera): void;
-  step(dt: number): void;
+  step(structures: StructureView, dt: number): void;
   render(): void;
 }
 
@@ -61,15 +67,22 @@ export async function openStage(
   const green = await growing;
   const land = ground(town, renderer, own);
   const plot = yards(town, own);
-  const homes = houses(town, true);
+  const walls = houses(town, true);
   const street = await drawStreet(town, lay);
   const fx = await smoke;
   air.fx = fx;
   const paved = (x: number, z: number) => roads.road[cell(x, z)] === 1;
   const army = await forces(town, fx, paved, factions, mine);
   army.onMove = (x, z) => plot.crush(x, z, 2.3);
+  const cut: typeof green.cut = (x, z, r, on) => {
+    green.cut(x, z, r, on);
+    plot.cut(x, z, r, on);
+  };
+  const built = await homes(town, map, walls, fx, land.scars, plot, cut, factions);
+  army.onStrike = built.struck;
+  scene.add(built.group);
   scene.add(army.group, fx.group);
-  scene.add(street, land.group, homes.group, plot.group, green.group);
+  scene.add(street, land.group, walls.group, plot.group, green.group);
   // None of these is ever moved as an object, so nobody need work out each frame where it is.
   scene.updateMatrixWorld(true);
   for (const o of scene.children) o.matrixWorldAutoUpdate = false;
@@ -82,6 +95,11 @@ export async function openStage(
   return {
     over,
     forces: army,
+    homes: built,
+    scar(x, z, r) {
+      land.scars.crater(toX(x), toX(z), (r / UNIT) * 0.8);
+      plot.crush(toX(x), toX(z), r / UNIT);
+    },
     look(camera) {
       eye.position.set(toX(camera.position.x), camera.position.y / UNIT, toX(camera.position.z));
       eye.quaternion.copy(camera.quaternion);
@@ -94,7 +112,9 @@ export async function openStage(
       eye.updateProjectionMatrix();
       eye.updateMatrixWorld();
     },
-    step(dt) {
+    step(structures, dt) {
+      built.step(structures, dt);
+      built.draw(eye);
       army.draw(eye);
       fx.step(dt, eye);
       green.step(eye);

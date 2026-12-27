@@ -48,8 +48,12 @@ export class Scars {
     this.mesh.renderOrder = 0;
   }
 
+  /** Set for the remaster: paints them into its own ground instead. */
+  painter: ((x: number, z: number, radius: number, scorch: boolean) => void) | null = null;
+
   /** A crater (churned earth) or, with `scorch`, a burn mark. */
   add(x: number, z: number, radius: number, scorch: boolean): void {
+    if (this.painter) return this.painter(x, z, radius, scorch);
     const b = this.batch;
     b.n = this.next % MAX_SCARS;
     const y = this.terrain.heightAt(x, z) + 0.05;

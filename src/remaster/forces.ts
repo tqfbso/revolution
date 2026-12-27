@@ -152,6 +152,8 @@ export interface Forces extends Painter {
   group: THREE.Group;
   /** what is on the move, for whatever gives way to it */
   onMove: ((x: number, z: number) => void) | null;
+  /** what is told of a round that may have hit a wall: where, and how big a hole it makes */
+  onStrike: ((x: number, y: number, z: number, r: number) => void) | null;
   draw(eye: THREE.PerspectiveCamera): void;
 }
 
@@ -494,6 +496,7 @@ export async function forces(
   const view: Forces = {
     group,
     onMove: null,
+    onStrike: null,
     begin(seconds, step) {
       now = seconds;
       dt = Math.min(step, 0.1);
@@ -553,8 +556,9 @@ export async function forces(
       if (kind === KIND_TANK) {
         fire.gun(c, a, b, true);
         later(l / 900, () => {
-          if (hard) fx.clang(...b, 5);
-          else fx.strike(...b, false, 3);
+          if (hard) return fx.clang(...b, 5);
+          fx.strike(...b, false, 3);
+          view.onStrike?.(...b, 1.1);
         });
       } else if (kind === KIND_IFV || kind === KIND_AD) {
         const sky = kind === KIND_AD;
@@ -577,7 +581,10 @@ export async function forces(
                 b: 0.2,
               });
             else if (hard) fx.clang(...at, 2);
-            else fx.strike(...at, false, 1.7);
+            else {
+              fx.strike(...at, false, 1.7);
+              view.onStrike?.(...at, 0.3);
+            }
           });
       } else if (kind === KIND_ATGM || kind === KIND_HELI) {
         const s = squads.get(i);
@@ -586,6 +593,7 @@ export async function forces(
         fire.rocket(f, f ? [f.x, f.y + 1.2, f.z] : at ? window(a[0], a[2], b) : a, b);
         later(l / ROCKET, () => {
           if (hard) fx.clang(...b, 6);
+          else view.onStrike?.(...b, 0.9);
           fx.blast(b[0], b[1] - 0.4, b[2], 0.55);
         });
       } else if (kind === KIND_STRIKE) {

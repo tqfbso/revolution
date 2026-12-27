@@ -20,8 +20,8 @@ export type Army = 'regular' | 'rebel';
 export type Armies = Army[];
 
 export const BUILDS: Record<Army, readonly BuildingKind[]> = {
-  regular: ['depot', 'barracks', 'armour', 'motors', 'drones', 'jammer', 'gunpit', 'bunker'],
-  rebel: ['depot', 'barracks', 'motors', 'forward', 'drones', 'bunker'],
+  regular: ['depot', 'barracks', 'armour', 'drones', 'jammer'],
+  rebel: ['depot', 'barracks', 'motors', 'forward', 'drones'],
 };
 /** laid in lengths, side by side */
 export const LAID: readonly BuildingKind[] = ['sandbags', 'wire', 'mines'];

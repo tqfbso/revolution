@@ -25,7 +25,7 @@ import { Crowd, pack } from '../command/crowd';
 import { trodden } from '../command/ground';
 import { model, MODELS, picture } from '../command/models';
 import { season, snow } from '../command/weather';
-import { type Armies, type BuildingKind, BUILDS, LAID, laid } from './kinds';
+import { type Armies, type BuildingKind, BUILDS, laid } from './kinds';
 
 type G = THREE.BufferGeometry;
 
@@ -238,8 +238,8 @@ function heap(seed: number, stuff: Stuff): G {
   return mergeGeometries(parts);
 }
 
-const OURS = new THREE.Color(0x2f5b86);
-const THEIRS = new THREE.Color(0x8c3b2c);
+/** the cloth of each army's flag, in the colours the map gives them */
+const CLOTHS = [0x8c3b2c, 0x2f5b86, 0xa07a2a, 0x4c7647].map((c) => new THREE.Color(c));
 
 /** Painted earth, stone and cloth; `side` colours the cloth of a flag. */
 const skin = (side?: THREE.Node<'float'>) =>
@@ -248,9 +248,12 @@ const skin = (side?: THREE.Node<'float'>) =>
     const q = positionWorld;
     if (side) {
       const dyed = varying(attribute<'vec4'>('extra', 'vec4').y);
-      const mine = vec3(OURS.r, OURS.g, OURS.b);
-      const other = vec3(THEIRS.r, THEIRS.g, THEIRS.b);
-      base.assign(mix(base, mix(mine, other, side), dyed));
+      let own: THREE.Node<'vec3'> = vec3(CLOTHS[0].r, CLOTHS[0].g, CLOTHS[0].b);
+      for (let i = 1; i < CLOTHS.length; i++) {
+        const { r, g, b } = CLOTHS[i];
+        own = side.greaterThan(i - 0.5).select(vec3(r, g, b), own) as THREE.Node<'vec3'>;
+      }
+      base.assign(mix(base, own, dyed));
     }
     const grime = fbm(q.xz.mul(0.8).add(q.yy.mul(0.7)));
     const fine = fbm(q.xz.mul(3.1).add(q.yy.mul(2.3)));
@@ -423,8 +426,7 @@ export async function baseView(armies: Armies = ['regular', 'regular']) {
   const kinds = new Map<string, Kind>();
   const wanted = new Map<string, BuildingKind>();
   armies.forEach((army, side) => {
-    for (const kind of ['command', ...BUILDS[army], ...LAID] as const)
-      wanted.set(nameOf(side, kind), kind);
+    for (const kind of ['command', ...BUILDS[army]] as const) wanted.set(nameOf(side, kind), kind);
   });
   await Promise.all(
     [...wanted].map(async ([name, kind]) => {
@@ -439,7 +441,7 @@ export async function baseView(armies: Armies = ['regular', 'regular']) {
         pack([...o.values()][0], ['_part', '_rm', '_step']),
       );
       const gun = kind === 'gunpit' ? marks.gunpit.turret : null;
-      const many = laid(kind) ? 780 : 24;
+      const many = laid(kind) ? 780 : 60;
       const crowd = (geo: G, n: THREE.Texture | null, max: number, lost: boolean) => {
         const c = new Crowd(geo, look(map, n, gun, lost), max, 3);
         c.mesh.castShadow = c.mesh.receiveShadow = true;
@@ -550,10 +552,10 @@ export async function baseView(armies: Armies = ['regular', 'regular']) {
     return m;
   };
   const piles: Record<Stuff, [number[], number]> = {
-    stone: [[3, 11, 29], 160],
-    concrete: [[7], 90],
-    wood: [[17], 160],
-    steel: [[23], 60],
+    stone: [[3, 11, 29], 420],
+    concrete: [[7, 31], 260],
+    wood: [[17], 240],
+    steel: [[23], 160],
   };
   const heaped = {} as Record<Stuff, Crowd[]>;
   const pile = (seed: number, stuff: Stuff, most: number) => {

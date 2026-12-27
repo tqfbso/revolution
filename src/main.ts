@@ -809,7 +809,11 @@ async function start(): Promise<void> {
         myTeam,
       )
     : null;
-  if (stage) units.painter = stage.forces;
+  if (stage) {
+    units.painter = stage.forces;
+    structures.homes = stage.homes;
+    scars.painter = stage.scar;
+  }
   if (!stage) scene.add(terrain.mesh, terrain.water, terrain.trees, clutter.group, decks.group);
   (stage?.over ?? scene).add(
     structures.group,
@@ -1248,7 +1252,7 @@ async function start(): Promise<void> {
     const c4 = performance.now();
     if (stage) {
       stage.look(rts.camera);
-      stage.step(dt);
+      stage.step(structures, dt);
       stage.render();
     } else if (pipeline && held.post) pipeline.render();
     else renderer.render(scene, rts.camera);
