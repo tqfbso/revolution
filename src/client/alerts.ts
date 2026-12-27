@@ -198,7 +198,8 @@ export class Alerts {
   ) {
     this.list = document.getElementById('alerts') as HTMLElement;
     this.arrows = document.getElementById('alert-arrows') as HTMLElement;
-    this.speaker = new Speaker(browserMouth(() => this.sound.volume));
+    const mouth = browserMouth(() => this.sound.volume);
+    this.speaker = new Speaker(this.sound.recordings?.mouth(mouth) ?? mouth);
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Backspace' || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return;

@@ -117,6 +117,7 @@ import {
   HUM_DRONE,
   HUM_PLANE,
   HUM_ROTOR,
+  HUM_TRACKS,
   SND_AUTOCANNON,
   SND_CANNON,
   SND_COLLAPSE,
@@ -964,7 +965,10 @@ export class UnitView {
     if (sound) {
       // Engines in the air: heard whether seen or not, as they would be.
       for (let i = 0; i < n; i++) {
-        const hum = HUM_OF[this.kind[i]];
+        let hum = HUM_OF[this.kind[i]];
+        // On the ground, where there is a recording of it: only what is moving and seen.
+        if (REMASTER && hum < 0 && this.moving[i] !== 0 && IS_VEHICLE[this.kind[i]])
+          if (this.fog.sees(curr[2 * i], curr[2 * i + 1])) hum = HUM_TRACKS;
         if (hum < 0 || !this.isAlive(i)) continue;
         sound.engine(hum, curr[2 * i], curr[2 * i + 1]);
       }

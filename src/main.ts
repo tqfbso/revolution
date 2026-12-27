@@ -46,6 +46,7 @@ import { Clutter } from './client/clutter';
 import { Decks } from './client/decks';
 import { Effects } from './client/effects';
 import { Air } from './remaster/air';
+import { Recordings } from './remaster/recordings';
 import { Fog } from './client/fog';
 import { GridOverlay, gridRef } from './client/grid';
 import { RouteView } from './client/routes';
@@ -304,6 +305,7 @@ async function start(): Promise<void> {
   );
   const supply = new SupplyView(map, units);
   const sound = new Sound();
+  if (REMASTER) sound.recordings = new Recordings();
   sound.setAmbience(
     night,
     weather === WEATHER_RAIN,
@@ -554,7 +556,12 @@ async function start(): Promise<void> {
   );
   const inspector = new Inspector(units, structures, map, canvas);
   inspector.pick = (x, y) => input.pointed(x, y);
-  input.uiSound = (k) => sound.ui(k);
+  input.uiSound = (k) => {
+    sound.ui(k);
+    const who = units.selected.indexOf(1);
+    if (sound.recordings && who >= 0 && units.isMine(who))
+      sound.recordings.answer(units.kindOf(who), who, k === 'select' ? 0 : k === 'fire' ? 2 : 1);
+  };
   input.say = (text, x, z) => alerts?.report(ALERT_NOTE, x, z, text, performance.now() / 1000);
   // The mission board: sub-commanders, their missions and how they are getting on.
   const promptEl = document.getElementById('prompt');

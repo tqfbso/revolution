@@ -269,7 +269,9 @@ export function ground(
     const wide_ = grain(p.mul(0.02)).toVar();
     const big = wide_.g;
     const mid = fbm(p.mul(0.13)).toVar();
-    const small = fbm(p.mul(0.9)).toVar();
+    // From high up a stride-wide blotch is a speckle, and a puddle a stain: both fade.
+    const calm = smoothstep(520, 110, dist).toVar();
+    const small = fbm(p.mul(0.9)).mul(calm.mul(0.75).add(0.25)).toVar();
     // Grit, leaves and setts come out of one fetch.
     const fleck = grain(p.mul(3.25)).toVar();
     const grit = fleck.g.mul(0.8).mul(close).toVar();
@@ -363,7 +365,7 @@ export function ground(
     // Asphalt: old, patched, wet in the hollows, muddy at the edges.
     const road = smoothstep(0.4, 0.6, b.r);
     const patch = smoothstep(0.2, 0.5, wide_.r);
-    const tar = mix(color(0x45464a), color(0x36373a), patch).toVar();
+    const tar = mix(color(0x45464a), color(0x36373a), patch.mul(calm.mul(0.6).add(0.4))).toVar();
     tar.mulAssign(small.mul(0.13).add(grit.mul(0.1)).add(1));
     const crack = float(0).toVar();
     If(road.mul(close).greaterThan(0), () => {
@@ -422,7 +424,8 @@ export function ground(
     const pool = wet
       .mul(road.add(mud.mul(0.6)).clamp(0, 1))
       .mul(m.b.oneMinus())
-      .mul(field.oneMinus());
+      .mul(field.oneMinus())
+      .mul(calm.mul(0.8).add(0.2));
     c.mulAssign(pool.mul(0.26).oneMinus());
     const rough = mix(
       mix(float(0.97), float(0.86), mud),
