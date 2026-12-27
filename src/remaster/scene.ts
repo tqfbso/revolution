@@ -45,7 +45,7 @@ export async function openStage(
   scene: THREE.Scene,
   map: GameMap,
   fog: Fog,
-  snow: boolean,
+  sky: { night: boolean; rain: boolean; snow: boolean; fog: boolean },
   air: Air,
   /** the faction of each army, and which of them is the player's */
   factions: readonly number[],
@@ -54,7 +54,10 @@ export async function openStage(
   noiseSharpness(8);
   const samples = 4;
   const town = openWorld(map);
-  season.snow = snow;
+  season.snow = sky.snow;
+  season.night = sky.night;
+  season.dull = sky.rain || sky.fog;
+  season.thick = sky.fog ? 6 : sky.rain ? 2.2 : 1;
   season.floor = town.level;
   sight.map = fog.texture;
   sight.half = HALF;
@@ -90,7 +93,7 @@ export async function openStage(
   over.scale.setScalar(1 / UNIT);
   over.position.set(toX(0), 0, toX(0));
   scene.add(over);
-  const sky = light(renderer, scene, eye, { shadow: 2048, samples, pixels: PIXELS });
+  const day = light(renderer, scene, eye, { shadow: 2048, samples, pixels: PIXELS });
 
   return {
     over,
@@ -121,8 +124,8 @@ export async function openStage(
       plot.step(eye);
     },
     render() {
-      if (sky.behind(performance.now())) return;
-      sky.render();
+      if (day.behind(performance.now())) return;
+      day.render();
     },
   };
 }

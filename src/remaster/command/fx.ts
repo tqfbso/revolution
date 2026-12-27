@@ -23,6 +23,7 @@ import {
 import { Crowd } from './crowd';
 import { airAt, SUN } from './light';
 import { picture } from './models';
+import { season } from './weather';
 
 type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
@@ -185,6 +186,13 @@ export async function effects(ground: (x: number, z: number) => number) {
   const right = uniform(new THREE.Vector3(1, 0, 0));
   const up = uniform(new THREE.Vector3(0, 1, 0));
   const sun = vec3(SUN.x, SUN.y, SUN.z);
+  // Smoke is lit by the sun and the sky of the hour.
+  const sunny = new THREE.Color(1.0, 0.89, 0.74);
+  const cloudy = new THREE.Color(0.5, 0.56, 0.63);
+  if (season.night) {
+    sunny.setRGB(0.13, 0.16, 0.21);
+    cloudy.setRGB(0.07, 0.085, 0.115);
+  } else if (season.dull) sunny.setRGB(0.42, 0.44, 0.46);
 
   const cloud = (i: number) => (s: THREE.Node<'vec4'>[]) => {
     const [p, q, c] = s;
@@ -237,9 +245,9 @@ export async function effects(ground: (x: number, z: number) => number) {
         .add(by(V as unknown as V3, B.y, back.add(0.15)));
       const sky = A.z.mul(0.6).add(B.y.mul(0.28)).add(0.12);
       const col = tint.rgb.mul(
-        vec3(1.0, 0.89, 0.74)
+        vec3(sunny.r, sunny.g, sunny.b)
           .mul(lit)
-          .add(vec3(0.5, 0.56, 0.63).mul(sky)),
+          .add(vec3(cloudy.r, cloudy.g, cloudy.b).mul(sky)),
       );
       if (i === 2) {
         const h = B.z;
@@ -337,9 +345,9 @@ export async function effects(ground: (x: number, z: number) => number) {
         .add(by(vV, B.y, i === 3 ? B.y.mul(0.8) : B.z));
       const sky = i === 3 ? A.z.mul(0.6).add(B.y.mul(0.28)).add(0.12) : B.y.mul(0.8).add(0.12);
       const col = tint.rgb.mul(
-        vec3(1.0, 0.89, 0.74)
+        vec3(sunny.r, sunny.g, sunny.b)
           .mul(lit)
-          .add(vec3(0.5, 0.56, 0.63).mul(sky)),
+          .add(vec3(cloudy.r, cloudy.g, cloudy.b).mul(sky)),
       );
       const own = mix(col, haze.rgb, haze.a);
       if (i === 4) return own;

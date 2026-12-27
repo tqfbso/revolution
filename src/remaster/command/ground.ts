@@ -273,7 +273,7 @@ export function ground(
     const big = wide_.g;
     const mid = fbm(p.mul(0.13)).toVar();
     // From high up a stride-wide blotch is a speckle, and a puddle a stain: both fade.
-    const calm = smoothstep(520, 110, dist).toVar();
+    const calm = smoothstep(330, 80, dist).toVar();
     const small = fbm(p.mul(0.9)).mul(calm.mul(0.75).add(0.25)).toVar();
     // Grit, leaves and setts come out of one fetch.
     const fleck = grain(p.mul(3.25)).toVar();

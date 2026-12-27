@@ -810,7 +810,12 @@ async function start(): Promise<void> {
         scene,
         map,
         fog,
-        weather === WEATHER_SNOW,
+        {
+          night,
+          rain: weather === WEATHER_RAIN,
+          snow: weather === WEATHER_SNOW,
+          fog: weather === WEATHER_FOG,
+        },
         air!,
         match.armies.map((_, t) => factionOf(t)),
         myTeam,
@@ -836,6 +841,7 @@ async function start(): Promise<void> {
     routes.group,
     rings.group,
   );
+  if (stage) stage.over.add(precipitation.group);
   if (frontOverlay) (stage?.over ?? scene).add(frontOverlay.mesh);
   // Flags: who holds what, at a glance, and what the fighting has cost the people who
   // live here (decision 102). Each square is a town; the pointer names it.

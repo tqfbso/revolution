@@ -7,6 +7,11 @@ import { fbm } from '../client/noisetex';
 export const season = {
   /** snow lies: some days old, trodden and driven to slush where people are */
   snow: false,
+  /** a moonlit night; and a sky with no sun in it, over rain or fog */
+  night: false,
+  dull: false,
+  /** how many times as thick as on a clear morning the air is */
+  thick: 1,
   /** the height the mist and the haze start from, in metres */
   floor: 0,
 };

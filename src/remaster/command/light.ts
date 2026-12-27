@@ -57,7 +57,9 @@ function air(d: THREE.Node<'vec3'>) {
     0,
     1,
   ).pow(3);
+  if (season.night) return mix(color(0x1b242f), color(0x2b3641), k);
   if (season.snow) return mix(color(0xb4bbc1), color(0xc6c3bd), k);
+  if (season.dull) return mix(color(0x9aa1a5), color(0xa8a9a7), k);
   return mix(color(HAZE), color(HAZE_SUN), k);
 }
 
@@ -74,7 +76,15 @@ function haze(at: THREE.Node<'vec3'>) {
     // The air's own density, falling with height, along the whole line of sight.
     const mid = y0.add(y1).mul(0.5);
     const thin = exp(clamp(mid, 0, 400).div(-150));
-    const far = float(1).sub(exp(d.sub(reach.mul(1.15).add(60)).max(0).mul(-0.00042).mul(thin)));
+    const far = float(1).sub(
+      exp(
+        d
+          .sub(reach.mul(1.15).add(60))
+          .max(0)
+          .mul(-0.00042 * season.thick)
+          .mul(thin),
+      ),
+    );
     return clamp(far, 0, 0.9);
   })();
 }
@@ -105,7 +115,11 @@ function skyDome(): THREE.Mesh {
     const sky = mix(thin, lit, 0.78).add(
       vec3(0.5, 0.4, 0.26).mul(sun.pow(22).mul(cloud.mul(0.5).add(0.4))),
     );
-    return mix(air(d), sky, smoothstep(0.015, 0.2, d.y));
+    return mix(
+      air(d),
+      season.night ? sky.mul(vec3(0.05, 0.075, 0.12)) : sky,
+      smoothstep(0.015, 0.2, d.y),
+    );
   })();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), m);
   dome.scale.setScalar(9000);
@@ -185,7 +199,7 @@ export function light(
   o: { shadow: number; samples: number; /** the most the scene is drawn with */ pixels: number },
 ): Light {
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = season.snow ? 1.32 : 1.8;
+  renderer.toneMappingExposure = season.snow ? 1.32 : season.dull && !season.night ? 2.2 : 1.8;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -193,7 +207,7 @@ export function light(
   scene.add(dome);
   // An overcast sky, brighter to the south-east, wet earth below.
   scene.environmentNode = new SkyLight(SUN) as unknown as THREE.Node<'vec3'>;
-  scene.environmentIntensity = 1.12;
+  scene.environmentIntensity = season.night ? 0.42 : season.dull ? 1.2 : 1.12;
   scene.fogNode = vec4(
     mix(
       output.rgb.mul(seenAt(positionWorld.xz)),
@@ -205,6 +219,13 @@ export function light(
 
   const sun = new SunLight(0xffffff, 3.1);
   sun.color.copy(SUN_COLOUR);
+  // By night the same light is the moon.
+  if (season.night) {
+    sun.color.set(0.62, 0.76, 1);
+    sun.intensity = season.dull ? 0.8 : 1.5;
+  } else if (season.dull) {
+    sun.intensity = 1.1;
+  }
   sun.position.copy(SUN).multiplyScalar(100);
   sun.castShadow = o.shadow > 0;
   sun.shadow.mapSize.setScalar(o.shadow || 256);

@@ -152,6 +152,24 @@ export function openWorld(map: GameMap): World {
     m(y1),
   ];
 
+  const inTown = new Uint8Array(N * N);
+  for (let s = 0; s < map.structCount; s++) {
+    if (map.sKind[s] !== S_BUILDING) continue;
+    const reach = map.sTown[s] >= 0 ? 5 : 1;
+    for (let j = map.sY[s] - reach; j < map.sY[s] + map.sH[s] + reach; j++)
+      for (let i = map.sX[s] - reach; i < map.sX[s] + map.sW[s] + reach; i++)
+        if (i >= 0 && j >= 0 && i < N && j < N)
+          inTown[j * N + i] = Math.max(inTown[j * N + i], reach);
+  }
+  /** Nobody ploughs between houses: is there more than a farm or two on this ground? */
+  const lived = (x0: number, y0: number, x1: number, y1: number) => {
+    let n = 0;
+    for (let j = Math.max(0, Math.floor(y0)); j < Math.min(N, y1); j++)
+      for (let i = Math.max(0, Math.floor(x0)); i < Math.min(N, x1); i++)
+        if (inTown[j * N + i] > 1 || map.type[j * N + i] === T_BUILDING) n++;
+    return n > (x1 - x0) * (y1 - y0) * 0.3;
+  };
+
   // Fields first: whatever stands or runs across them is painted over them. They lie between the
   // hedges, which the map sets sixteen cells apart one way and twelve the other.
   for (let q = -6; q < N / 12 + 6; q++)
@@ -162,7 +180,7 @@ export function openWorld(map: GameMap): World {
         if (x0 + 8 > y0 + 6) continue;
         const k = hash(p + 40, q + 40, turned ? 6 : 5);
         const c = turned ? [y0, x0, y0 + 12, x0 + 16] : [x0, y0, x0 + 16, y0 + 12];
-        if (k > 0.66) continue;
+        if (k > 0.66 || lived(c[0], c[1], c[2], c[3])) continue;
         const out = c[0] < -4 || c[1] < -4 || c[2] > N + 4 || c[3] > N + 4;
         if (out && k > 0.52) {
           file.land.push([LAND.wood, 0, 0, ...box(c[0], c[1], c[2], c[3])]);
@@ -193,15 +211,6 @@ export function openWorld(map: GameMap): World {
         file.land.push([what, 0, 0, ...box(from - 0.05, j - 0.05, i + 0.05, j + 1.05)]);
       }
   };
-  const inTown = new Uint8Array(N * N);
-  for (let s = 0; s < map.structCount; s++) {
-    if (map.sKind[s] !== S_BUILDING) continue;
-    const reach = map.sTown[s] >= 0 ? 5 : 1;
-    for (let j = map.sY[s] - reach; j < map.sY[s] + map.sH[s] + reach; j++)
-      for (let i = map.sX[s] - reach; i < map.sX[s] + map.sW[s] + reach; i++)
-        if (i >= 0 && j >= 0 && i < N && j < N)
-          inTown[j * N + i] = Math.max(inTown[j * N + i], reach);
-  }
   const bases: [number, number][] = [];
   for (let k = 0; k < map.startX.length; k++)
     if (map.startX[k] >= 0)
