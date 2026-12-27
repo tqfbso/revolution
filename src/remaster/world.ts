@@ -207,9 +207,19 @@ export function openWorld(map: GameMap): World {
     if (map.startX[k] >= 0)
       bases.push([map.startX[k] + START_PLOT / 2, map.startY[k] + START_PLOT / 2]);
   lay(LAND.yard, (i, j) => inTown[j * N + i] > 0 && road[j * N + i] === 0);
-  lay(LAND.meadow, (i, j) =>
-    bases.some(([x, y]) => Math.hypot(i + 0.5 - x, j + 0.5 - y) < 15 + 2 * hash(i, j, 9)),
-  );
+  // Round a base no field is ploughed: open grass out to a ragged edge.
+  for (const [q, [x, y]] of bases.entries()) {
+    const ring: number[] = [];
+    const out = (a: number) => 15 + Math.sin(a * 3 + q) * 1.1 + Math.sin(a * 7 + q * 2) * 0.6;
+    for (let a = 0; a < 6.28; a += 0.13)
+      ring.push(m(x + Math.cos(a) * out(a)), m(y + Math.sin(a) * out(a)));
+    file.land.push([LAND.meadow, 0, 0, ...ring]);
+    for (let j = Math.floor(y - 17); j < y + 17; j++)
+      for (let i = Math.floor(x - 17); i < x + 17; i++) {
+        const [dx, dy] = [i + 0.5 - x, j + 0.5 - y];
+        if (Math.hypot(dx, dy) < out(Math.atan2(dy, dx))) cells[at(i, j)] = LAND.meadow;
+      }
+  }
   const bushy = (i: number, j: number) => type[j * N + i] === T_FOREST;
   const thick = (i: number, j: number) => {
     let n = 0;

@@ -23,6 +23,7 @@ import { fbm } from '../client/noisetex';
 import { Crowd } from './crowd';
 import { model, picture } from './models';
 import type { Plots } from './plots';
+import { LEAF, leafy, spray } from './leaves';
 import { LAND, NEAR, WATER, WIDE, type Town } from './town';
 import { season, snow } from './weather';
 import { cell, type Ways } from './ways';
@@ -60,6 +61,8 @@ export async function greenery(
   cut(x: number, z: number, r: number, on: (x: number, z: number) => boolean): void;
 }> {
   const [geos, twigs] = await Promise.all([model('trees'), picture('twigs', true)]);
+  const leaf = spray();
+  if (!season.snow) for (const [name, geo] of geos) geos.set(name, leafy(geo, name));
   const group = new THREE.Group();
   const spots = new Map<string, number[]>();
   const rnd = dice(7);
@@ -103,15 +106,17 @@ export async function greenery(
         if (rnd() < 0.88)
           plant(rnd() < 0.72 ? 'spruce' : rnd() < 0.6 ? 'birch' : 'lime', px, pz, 0.95, 1);
       } else if (k === LAND.grove) {
-        if (rnd() < 0.6)
-          plant(rnd() < 0.35 ? 'birch' : rnd() < 0.7 ? 'lime' : 'poplar', px, pz, 0.85, 1);
-        else plant('bush', px, pz, 1.1, 1);
+        if (rnd() < 0.72)
+          plant(rnd() < 0.35 ? 'birch' : rnd() < 0.8 ? 'lime' : 'poplar', px, pz, 0.8, 1);
+        for (let i = 0; i < 2; i++)
+          plant('bush', px + rnd() * 8 - 4, pz + rnd() * 8 - 4, 1 + rnd() * 0.5, 1);
         // Where a man can hide in it, it looks it.
         if (season.snow)
           for (let i = 0; i < 2; i++)
             plant(rnd() < 0.7 ? 'bush' : 'spruce', px + rnd() * 9 - 4, pz + rnd() * 9 - 4, 0.75, 1);
       } else if (k === LAND.park && rnd() < 0.1) plant(rnd() < 0.7 ? 'lime' : 'birch', px, pz, 1);
-      else if (k === LAND.meadow && rnd() < 0.015) plant('birch', px, pz, 0.9);
+      else if (k === LAND.meadow && rnd() < 0.03)
+        plant(rnd() < 0.4 ? 'birch' : 'bush', px, pz, 0.9);
     }
   // Yards: some bushes and a tree or two behind each house, and what the plots have themselves.
   for (const h of town.houses) {
@@ -158,8 +163,14 @@ export async function greenery(
     const card = smoothstep(0.5, 0.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
     const needle = smoothstep(1.5, 1.6, part).mul(smoothstep(2.6, 2.5, part)) as F;
     const birch = smoothstep(2.5, 2.6, part).mul(smoothstep(3.6, 3.5, part)) as F;
-    const plain = smoothstep(3.5, 3.6, part) as F;
+    const plain = smoothstep(3.5, 3.6, part).mul(smoothstep(4.6, 4.5, part)) as F;
+    const leaves = smoothstep(4.5, 4.6, part) as F;
     const pic = texture(twigs, uv());
+    const spread = texture(leaf, uv());
+    // Each tree has turned as far as it has: most are still a dull green.
+    const turned = varying(
+      slots[0].x.mul(12.9898).add(slots[0].z.mul(78.233)).sin().mul(437.5).fract(),
+    );
     m.colorNode = Fn(() => {
       const q = positionWorld;
       const bark = mix(
@@ -182,7 +193,12 @@ export async function greenery(
         color(0x323a28),
         fbm(q.xz.mul(0.4).add(q.y.mul(0.9))).add(0.5),
       );
-      const bare = mix(mix(c, t, card), dark, plain);
+      const green = mix(color(0x3b4526), color(0x525a33), turned.mul(7.3).fract());
+      const gone = mix(color(0x7a6a35), color(0x6e4a2a), turned.mul(5.1).fract());
+      const hangs = mix(green, gone, smoothstep(0.62, 0.9, turned).mul(0.8))
+        .mul(spread.r.mul(1.1).add(0.35))
+        .mul(part.sub(LEAF).mul(0.85).add(0.32));
+      const bare = mix(mix(mix(c, t, card), dark, plain), hangs, leaves);
       if (!season.snow) return bare;
       // On the needles by the handful, on twigs a dusting, and on whatever else looks up.
       const n = fbm(q.xz.mul(1.3).add(q.y.mul(1.9)));
@@ -191,11 +207,17 @@ export async function greenery(
       );
       return mix(bare, snow(n), lies);
     })();
-    m.opacityNode = mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card);
+    m.opacityNode = mix(
+      mix(float(1), pic.a.mul(mix(float(0.62), float(1), needle)), card),
+      spread.a.mul(1.15),
+      leaves,
+    );
     m.alphaTest = samples > 1 ? 0.12 : 0.4;
     m.alphaToCoverage = true;
     // Bare twigs throw almost no shadow; only what is nearly solid in the picture does.
-    m.maskShadowNode = card.lessThan(0.5).or(pic.a.greaterThan(0.72));
+    m.maskShadowNode = leaves
+      .greaterThan(0.5)
+      .select(spread.a.greaterThan(0.5), card.lessThan(0.5).or(pic.a.greaterThan(0.72)));
     m.normalNode = Fn(() => {
       const n = normalWorldGeometry;
       return transformNormalToView(mix(n, vec3(0.1, 1, 0.1), card.mul(0.75)).normalize());

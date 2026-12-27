@@ -109,10 +109,10 @@ export async function homes(
         size: rnd(2.4, 4.6),
         grow: 1.6,
         life: rnd(5, 10),
-        alpha: 0.5,
-        r: 0.5,
-        g: 0.46,
-        b: 0.4,
+        alpha: 0.42,
+        r: 0.33,
+        g: 0.3,
+        b: 0.26,
       });
     }
   };

@@ -258,7 +258,10 @@ export function ground(
     const fray = steep.xy.mul(0.14);
     const b1 = texture(fine.base, at(fine, p.add(fray)));
     const b2 = texture(wide.base, at(wide, p.add(fray.mul(5))));
-    const b = mix(b2, b1, inside);
+    // What was ploughed and walked wanders a stride or two either way; asphalt does not.
+    const wander = grain(p.mul(0.05)).xy.mul(1.7).add(fray);
+    const b3 = texture(fine.base, at(fine, p.add(wander)));
+    const b = mix(b2, vec4(b1.r, b3.g, b3.b, b1.a), inside).toVar();
     const m = texture(fine.more, at(fine, p)).mul(inside);
     const scar = texture(scarTex, p.div(SH * 2).add(0.5)).mul(
       smoothstep(SH - 5, SH - 25, p.x.abs().max(p.y.abs())),
@@ -278,11 +281,11 @@ export function ground(
 
     // Grass that has stopped growing: olive, straw, dead stalks, and wet earth showing.
     const grass = mix(
-      color(0x4d503f),
-      color(0x686352),
+      color(0x4b523a),
+      color(0x65644a),
       smoothstep(-0.5, 0.7, big.add(mid.mul(0.5))),
     ).toVar();
-    grass.assign(mix(grass, color(0x4a4e3b), smoothstep(0.1, 0.8, mid.sub(big.mul(0.4)))));
+    grass.assign(mix(grass, color(0x465034), smoothstep(0.1, 0.8, mid.sub(big.mul(0.4)))));
     grass.assign(mix(grass, color(0x77705c), smoothstep(0.3, 0.9, small).mul(0.3)));
     grass.mulAssign(small.mul(0.1).add(grit.mul(0.1)).add(1));
     const wetEarth = mix(color(0x4a3d2d), color(0x5f5040), smoothstep(-0.6, 0.6, small)).toVar();
@@ -297,7 +300,7 @@ export function ground(
       .mul(b.b.lessThan(0.3).select(1, 0))
       .toVar();
 
-    const field = smoothstep(0.35, 0.5, b.b);
+    const field = smoothstep(0.5, 0.57, b.b);
     const bare = b.g.mul(field.oneMinus());
     const mud = smoothstep(0.28, 0.62, bare.add(mid.mul(0.16)).add(small.mul(0.1)));
     const c = mix(grass, wetEarth, mud.mul(0.92)).toVar();
