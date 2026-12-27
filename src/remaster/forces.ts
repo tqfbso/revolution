@@ -12,14 +12,17 @@ import {
   KIND_HELI,
   KIND_IFV,
   KIND_INFANTRY,
+  KIND_LIFT,
   KIND_MORTAR,
   KIND_PARA,
+  KIND_PLANE,
   KIND_RECON,
   KIND_STRIKE,
   KIND_TANK,
   KIND_TRUCK,
 } from '../sim/units';
 import type { Painter, Seen, Spot } from '../client/units';
+import { airView, type Craft, type Flyer } from './aircraft';
 import type { Fx } from './command/fx';
 import { gunfire, ROCKET } from './command/gunfire';
 import { type Body, body, ride } from './command/hull';
@@ -83,6 +86,14 @@ interface Car {
   yaw: number;
   shot: number;
 }
+interface Plane extends Flyer {
+  gen: number;
+  yaw: number;
+  nose: number;
+  bank: number;
+  /** rockets it has fired, one side then the other */
+  shots: number;
+}
 interface Air {
   gen: number;
   yaw: number;
@@ -95,6 +106,21 @@ const luckOf = (i: number, k: number): number => {
   const s = Math.sin(i * 12.9898 + k * 78.233 + 4.1) * 43758.5453;
   return s - Math.floor(s);
 };
+const CRAFTS = ['gunship', 'lift', 'jet', 'plane'] as const;
+/** how far each leans into a turn, and puts its nose down to go ahead */
+const LEAN: Record<(typeof CRAFTS)[number], [number, number]> = {
+  gunship: [0.42, 0.15],
+  lift: [0.28, 0.1],
+  jet: [0.6, 0],
+  plane: [0.4, 0],
+};
+/** how one that came down lies: nose down, over to a side, how far its middle is off the ground */
+const LIES = [
+  [0.1, 0.42, 1.2],
+  [0.2, -0.3, 0.95],
+  [-0.09, 0.22, 1.1],
+];
+
 const near = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** What each army looks like. Two armies on opposite sides never look alike. */
@@ -171,14 +197,19 @@ export async function forces(
     machineView(makes),
   ]);
   const drones = droneView();
+  const craftOf = (what: (typeof CRAFTS)[number], look: Look): Craft =>
+    look === 'ours' ? what : `${what}_e`;
+  const air = airView([...new Set(CRAFTS.flatMap((c) => looks.map((l) => craftOf(c, l))))]);
   const tubes = mortar();
   const group = new THREE.Group();
-  group.add(people.group, machines.group, drones.group, tubes);
+  group.add(people.group, machines.group, drones.group, air.group, tubes);
   const fire = gunfire(fx, machines.shapes, town.height, onRoad);
 
   const squads = new Map<number, Squad>();
   const cars = new Map<number, Car>();
   const airs = new Map<number, Air>();
+  const planes = new Map<number, Plane>();
+  const flying: Flyer[] = [];
   const fallen: Figure[] = [];
   const men: Figure[] = [];
   const things: Machine[] = [];
@@ -358,6 +389,7 @@ export async function forces(
   };
 
   const spot = { x: 0, z: 0, yaw: 0, speed: 0 };
+  const pods = new THREE.Vector3();
   const drive = (o: Seen): boolean => {
     let c = cars.get(o.i);
     if (!c || c.gen !== o.gen) {
@@ -440,6 +472,51 @@ export async function forces(
     return true;
   };
 
+  const lean = new THREE.Euler(0, 0, 0, 'YXZ');
+  const cruise = (o: Seen): boolean => {
+    const what = o.kind === KIND_HELI ? 'gunship' : o.kind === KIND_LIFT ? 'lift' : null;
+    const sort = what ?? (o.jet ? 'jet' : 'plane');
+    const craft = craftOf(sort, looks[o.team]);
+    if (!air.has(craft)) return false;
+    let a = planes.get(o.i);
+    if (!a || a.gen !== o.gen) {
+      const q = new THREE.Quaternion();
+      a = {
+        craft,
+        x: 0,
+        y: 0,
+        z: 0,
+        q,
+        spin: 0,
+        burnt: 0,
+        still: false,
+        ...{ gen: o.gen },
+      } as Plane;
+      a.yaw = o.heading;
+      a.nose = a.bank = a.shots = 0;
+      planes.set(o.i, a);
+    }
+    const [most, ahead] = LEAN[sort];
+    const step = near(o.heading - a.yaw) * Math.min(1, dt * 4);
+    a.yaw += step;
+    // The heading grows turning to the left, and the left side goes down in that turn.
+    const want = dt > 0 ? Math.max(-most, Math.min(most, (step / dt) * 0.35)) : a.bank;
+    const go = o.speed > 0.2 ? ahead : 0;
+    a.bank += (want - a.bank) * Math.min(1, dt * 2.5);
+    a.nose += (go - a.nose) * Math.min(1, dt * 1.8);
+    a.x = toX(o.x);
+    a.y = o.y / UNIT;
+    a.z = toX(o.z);
+    a.spin = now + o.i;
+    const sway = what ? 0.02 : 0;
+    lean.x = a.nose + sway * Math.sin(now * 1.1 + o.i * 2.3);
+    lean.y = a.yaw;
+    lean.z = -a.bank + sway * Math.sin(now * 0.9 + o.i * 1.7);
+    a.q.setFromEuler(lean);
+    flying.push(a);
+    return true;
+  };
+
   /** From inside a house: the window nearest the way to what is shot at. */
   const window = (x: number, z: number, to: P3): P3 => {
     const l = Math.hypot(to[0] - x, to[2] - z) || 1;
@@ -501,7 +578,7 @@ export async function forces(
       now = seconds;
       dt = Math.min(step, 0.1);
       frame++;
-      men.length = things.length = 0;
+      men.length = things.length = flying.length = 0;
       tubes.count = 0;
       drones.begin();
       for (let i = queue.length - 1; i >= 0; i--) {
@@ -518,7 +595,25 @@ export async function forces(
       if (FOOT.has(o.kind)) return squad(o);
       if (HULLS.has(o.kind)) return drive(o);
       if (o.kind === KIND_DRONE || o.kind === KIND_STRIKE) return fly(o);
+      if (o.kind === KIND_HELI || o.kind === KIND_LIFT || o.kind === KIND_PLANE) return cruise(o);
       return false;
+    },
+    wreck(team, lifter, variant, x, y, z, heading, down) {
+      const craft = craftOf(lifter ? 'lift' : 'gunship', looks[team]);
+      if (!air.has(craft)) return false;
+      const [nose, side, up] = LIES[variant % LIES.length];
+      lean.set(down ? nose : 0.25, heading, down ? side : 0.3);
+      flying.push({
+        craft,
+        x: toX(x),
+        y: y / UNIT + (down ? up : 0),
+        z: toX(z),
+        q: new THREE.Quaternion().setFromEuler(lean),
+        spin: down ? variant : now * 0.5,
+        burnt: down ? 1 : 0.3,
+        still: down,
+      });
+      return true;
     },
     fell(i, gen, k, x, z, yaw, team) {
       const s = squads.get(i);
@@ -590,6 +685,14 @@ export async function forces(
         const s = squads.get(i);
         const f = kind === KIND_ATGM && s && s.frame >= frame - 1 ? s.men[1] : null;
         const at = kind === KIND_ATGM && !f && town.houseAt(a[0], a[2]) >= 0;
+        const ship = kind === KIND_HELI ? planes.get(i) : undefined;
+        // Out of the pods under its stub wings, one side and then the other.
+        if (ship) {
+          pods.set(ship.shots++ & 1 ? 1.9 : -1.9, -0.7, 1).applyQuaternion(ship.q);
+          a[0] = ship.x + pods.x;
+          a[1] = ship.y + pods.y;
+          a[2] = ship.z + pods.z;
+        }
         fire.rocket(f, f ? [f.x, f.y + 1.2, f.z] : at ? window(a[0], a[2], b) : a, b);
         later(l / ROCKET, () => {
           if (hard) fx.clang(...b, 6);
@@ -621,6 +724,7 @@ export async function forces(
       eye.copy(camera.position);
       people.draw(men, camera);
       machines.draw(things, camera);
+      air.draw(flying, camera);
       drones.end();
       tubes.visible = tubes.count > 0;
       tubes.instanceMatrix.needsUpdate = true;

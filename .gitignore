@@ -4,3 +4,5 @@ dist
 .DS_Store
 dist-heartland
 dist-remaster
+art/remaster/out
+__pycache__

@@ -25,6 +25,18 @@ const SMOKE_NEAR = 220;
 const RECHECK = 0.5;
 export const WRECK_VARIANTS = 3;
 
+/** Draws a wreck some other way (the remaster), each frame: whose, which, where, and whether it is down. */
+export type WreckPainter = (
+  team: number,
+  lifter: boolean,
+  variant: number,
+  x: number,
+  y: number,
+  z: number,
+  heading: number,
+  down: boolean,
+) => boolean;
+
 interface Falling {
   x: number;
   z: number;
@@ -50,6 +62,7 @@ export class Wrecks {
   private dirty = true;
   private lastBuild = -1e9;
   private time = 0;
+  painter: WreckPainter | null = null;
 
   /**
    * `batches[kind][variant]` hold the drawn shapes (models.ts buildHelicopterWrecks);
@@ -126,7 +139,8 @@ export class Wrecks {
       // A burning helicopter trails smoke on the way down.
       if (f.seen && Math.random() < dt * 14) {
         const y = this.terrain.heightAt(f.x, f.z) + Math.max(0, f.h - 0.5 * GRAVITY * f.t * f.t);
-        this.effects.wreckSmoke(f.x, y - 0.5, f.z, 1);
+        // (The remaster's flames stay where they were lit: a ladder of them would hang in the air.)
+        this.effects.wreckSmoke(f.x, y - 0.5, f.z, this.painter ? 0 : 1);
       }
       if (f.t >= f.T) {
         this.landed(f.x, f.z, f.seen);
@@ -155,7 +169,9 @@ export class Wrecks {
       if (this.fog.sees(x, z))
         this.effects.wreckSmoke(x, d[o + 9] + 0.3, z, Math.max(0, 1 - age / 12));
     }
-    if (!this.dirty && falling.length === 0 && seconds - this.lastBuild < RECHECK) return;
+    const painter = this.painter;
+    if (!painter && !this.dirty && falling.length === 0 && seconds - this.lastBuild < RECHECK)
+      return;
     this.dirty = false;
     this.lastBuild = seconds;
     for (const row of this.batches) for (const b of row) b.n = 0;
@@ -165,6 +181,9 @@ export class Wrecks {
       const x = d[o];
       const z = d[o + 1];
       if (!fog.hasExplored(x, z)) continue;
+      const lifter = (d[o + 4] & 1) === 1; // (each army's two follow each other)
+      const heading = Math.atan2(d[o + 2], d[o + 3]);
+      if (painter?.(d[o + 6], lifter, d[o + 5], x, d[o + 9], z, heading, true)) continue;
       const t = this.colours[d[o + 6]] ?? this.colours[0];
       this.batches[d[o + 4]][d[o + 5]].put(
         x,
@@ -181,6 +200,7 @@ export class Wrecks {
     }
     for (const f of falling) {
       const y = this.terrain.heightAt(f.x, f.z) + Math.max(0, f.h - 0.5 * GRAVITY * f.t * f.t);
+      if (painter?.(f.team, (f.kind & 1) === 1, f.variant, f.x, y, f.z, f.heading, false)) continue;
       const t = this.colours[f.team] ?? this.colours[0];
       this.batches[f.kind][f.variant].put(
         f.x,

@@ -97,7 +97,7 @@ export class Air implements Pick<Effects, keyof Effects> {
   }
   explosion(ux: number, uy: number, uz: number): void {
     const [x, y, z] = toMetres([ux, uy, uz]);
-    this.fx?.blast(x, y + 0.6, z, 1.15);
+    this.fx?.blast(x, y + 0.6, z, 1.15, false, 0.3);
     for (let i = 0; i < 5; i++) this.black(x, y + 1.5, z, rnd(2, 3.4), rnd(5, 9), 0.7);
     for (let i = 0; i < 3; i++) this.flame(x + rnd(-1, 1), y + 1, z + rnd(-1, 1), 1.5);
   }
