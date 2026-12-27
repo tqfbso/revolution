@@ -16,6 +16,7 @@ export const PLACE: Record<string, string> = {
   cross: 'the bridgehead',
   junction: 'the crossroads',
   station: 'the station',
+  riverside: 'the east quarter',
   westend: 'the west end',
   sawmill: 'the sawmill',
   castle: 'the castle',
@@ -285,6 +286,15 @@ function one(keys: string[], text = ''): Said | null {
   heard.set(key, ++count);
   return { key, text: TEXT[key] };
 }
+/** what a battle for two is about now (goal.ts has it for the screen) */
+const GOAL: Record<string, string> = {
+  banks: 'Clear your side of the river.',
+  bridge: 'Take the bridgehead, both of you.',
+  wings: 'Take the old bridge and the crossroads.',
+  square: 'Take the town square together.',
+  station: 'Take the station together, and hold it.',
+  post: 'Their command post is all that is left. Destroy it.',
+};
 const both = (k: string) => [k, ...[1, 2, 3, 4, 5].map((n) => `${k}:${n}`)];
 
 export type Task = 'pick' | 'go' | 'run' | 'fight' | 'house' | 'mend';
@@ -337,6 +347,10 @@ function ofArmy(key: string, army: Army): Said | null {
       return one([`H:${key}`, `hq:${key}`], `We have ${PLACE[of]}.`);
     case 'gone':
       return one([`H:${key}`, `hq:${key}`], `They have taken ${PLACE[of]}.`);
+    case 'goal':
+      return one(of === 'hold' ? ['hq:losing:cross'] : [], `New goal. ${GOAL[of]}`);
+    case 'reached':
+      return one([], 'Goal reached. Supplies and new soldiers are on the way.');
     case 'grip':
       return one(both('hq:grip'), 'We have the town. Hold on to it.');
     case 'gripped':

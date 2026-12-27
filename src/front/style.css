@@ -201,6 +201,112 @@ b {
   top: 128px;
 }
 
+/* a battle for two: the goal of the moment, large when it is new */
+#goal {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  z-index: 1;
+  min-width: 330px;
+  padding: 9px 24px 11px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--paper);
+  box-shadow: var(--lift);
+  text-align: center;
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+#goal[hidden] {
+  display: none;
+}
+#goal.new {
+  transform: translateX(-50%) scale(1.45);
+}
+#goal i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #e0a21b;
+  opacity: 0.28;
+  transition: width 1s linear;
+}
+#goal > :not(i) {
+  position: relative;
+  display: block;
+  margin: 0;
+}
+#goal small {
+  color: #8a5f06;
+  font-size: 12px;
+  font-weight: 700;
+}
+#goal b {
+  margin: 0 0 3px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+#goal p {
+  color: var(--soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+#goal p[hidden] {
+  display: none;
+}
+#goal .mine {
+  color: var(--ink);
+  font-weight: 600;
+}
+#goal .ok::after {
+  content: ' \2713';
+  color: #3f7d3a;
+  font-weight: 700;
+}
+#goal.new ~ #hint {
+  visibility: hidden;
+}
+.two #hint {
+  top: 196px;
+}
+.tag.aim {
+  height: 30px;
+  border-radius: 15px;
+  background: #e0a21b;
+  color: #2a1e02;
+  font-size: 14px;
+}
+.tag.aim:not(.his) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.tag.aim::before {
+  background: #2a1e02;
+}
+.tag.aim.off::before {
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom: 11px solid #2a1e02;
+  border-radius: 0;
+  background: none;
+  transform: rotate(var(--to));
+}
+.tag.aim.his {
+  height: 26px;
+  background: rgb(248 248 245 / 0.92);
+  color: var(--ink);
+  font-size: 13px;
+}
+.tag.aim.b0::before {
+  background: #b98a1c;
+}
+.tag.aim.b1::before {
+  background: #4d8a48;
+}
+
 /* what opens from it */
 #menu,
 #help,
@@ -997,6 +1103,10 @@ b {
 .sheet.whole .one {
   display: none;
 }
+.sheet:not(.two) .pair,
+.sheet.two .one:not(.acts) {
+  display: none;
+}
 .sheet .lev {
   margin-top: 22px;
 }
@@ -1187,6 +1297,10 @@ b {
 }
 .kept > div ~ div ~ div {
   margin-top: -2px;
+}
+/* The invitation says the same once more. */
+.sheet:has(.friends.open) .pair {
+  display: none;
 }
 .friends .other {
   height: 30px;

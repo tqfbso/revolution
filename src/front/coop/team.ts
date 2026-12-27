@@ -8,6 +8,7 @@ import type { Level } from '../../sim/front/commander';
 import type { Armies } from '../../sim/front/armies';
 import type { Mission } from '../../sim/front/missions';
 import type { MapKey } from '../../sim/front/places';
+import type { Seat as Half } from '../../sim/front/war';
 import type { Order } from '../play';
 import type { Link } from './link';
 import { type Entry, type Look, type Msg, pack, pieces, PLAYERS, type Seat } from './wire';
@@ -59,6 +60,8 @@ export interface Team {
   onChange: () => void;
   onMark: (x: number, z: number, seat: number) => void;
 }
+/** Which of the two armies somebody leads, in a battle for two: from the third on they share. */
+export const half = (seat: number) => (seat % 2) as Half;
 export const called = (seats: readonly Seat[], i: number) => seats[i]?.name || `Player ${i + 1}`;
 
 interface Guest {
@@ -78,6 +81,7 @@ export function hosting(o: {
   map: MapKey;
   armies?: Armies;
   mission?: Mission | null;
+  duo?: boolean;
   name: string;
 }) {
   const guests: Guest[] = [];
@@ -92,6 +96,9 @@ export function hosting(o: {
   let level: Level = 'easy';
   let name = o.name;
   let mission = o.mission ?? null;
+  let duo = !!o.duo;
+  /** whether anybody leads the second army, as the war was told last */
+  let led: boolean | null = null;
   let tick = 0;
   let now = 0;
   const seats = (): Seat[] => [
@@ -112,12 +119,20 @@ export function hosting(o: {
         live,
         ...(o.armies && { armies: o.armies }),
         ...(mission && { mission }),
+        ...(duo && { duo }),
         you: i + 1,
         seats: seats(),
         saved: saved.length,
       }),
     );
     self.onChange();
+  };
+  /** Where nobody leads the second army, the computer does. */
+  const lead = () => {
+    const on = guests.some((g, i) => !!g.link && half(i + 1) === 1);
+    if (!live || !duo || on === led) return;
+    led = on;
+    waiting.push({ k: 'man', by: 1, on });
   };
   const hand = (link: Link) => saved.forEach((s, i) => link.send({ t: 'saved', i, s }));
   const lose = (g: Guest) => {
@@ -127,6 +142,7 @@ export function hosting(o: {
     looks[i + 1] = null;
     // Before the start nobody's place is kept.
     if (!live) guests.splice(i, 1);
+    lead();
     tell();
   };
   const heard = (g: Guest, m: Msg) => {
@@ -134,7 +150,10 @@ export function hosting(o: {
     const seat = guests.indexOf(g) + 1;
     if (m.t === 'give') {
       if (now - g.second > 1000) [g.second, g.orders] = [now, 0];
-      if (live && ++g.orders <= MOST) waiting.push(m.o);
+      // Whose army it is goes by where he sits, whatever he says.
+      const q = { ...m.o, by: half(seat) } as Order;
+      if (!duo) delete q.by;
+      if (live && ++g.orders <= MOST) waiting.push(q);
     } else if (m.t === 'look') {
       looks[seat] = { x: m.x, z: m.z, units: m.units };
       all({ ...m, seat }, g);
@@ -168,6 +187,11 @@ export function hosting(o: {
       level = l;
       tell();
     },
+    set duo(on: boolean) {
+      if (live || on === duo) return;
+      duo = on;
+      tell();
+    },
     /** The battle of the campaign, with whoever the host has picked to come along. */
     set mission(m: Mission | null) {
       if (live) return;
@@ -179,6 +203,8 @@ export function hosting(o: {
       saved = pieces(text);
       live = true;
       tick = told = at;
+      led = null;
+      lead();
       tell();
       for (const g of guests) if (g.link) hand(g.link);
     },
@@ -205,6 +231,7 @@ export function hosting(o: {
         link.onClose = () => {
           if (me.link === link) lose(me);
         };
+        lead();
         tell();
         if (!live) return;
         const from = m.match === o.match ? m.from : 0;
@@ -271,6 +298,7 @@ export interface Joined {
   live: boolean;
   armies?: Armies;
   mission?: Mission;
+  duo?: boolean;
   /** the battle that is gone on with, or '' for a new one */
   saved: string;
 }
@@ -331,14 +359,14 @@ export function guesting(o: {
       line = 'open';
       // The host has begun another battle.
       if (begun && room && m.match !== room.match) return self.onOther();
-      const { match, seed, map, level, live, armies, mission, saved } = m;
+      const { match, seed, map, level, live, armies, mission, duo, saved } = m;
       if (match !== room?.match) {
         // What there is of another battle must not get into this one.
         [parts, orders, read, known] = [[], [], 0, 0];
         hashes.clear();
       }
       wanted = saved;
-      room = { match, seed, map, level, live, armies, mission, saved: parts.join('') };
+      room = { match, seed, map, level, live, armies, mission, duo, saved: parts.join('') };
       ({ seats, you } = m);
       self.onChange();
     } else if (m.t === 'saved') {
@@ -414,6 +442,9 @@ export function guesting(o: {
     /** Leaves the others and plays on. */
     alone() {
       line = 'alone';
+      // The computer takes over from those he leaves.
+      if (room?.duo)
+        for (const by of [0, 1] as Half[]) mine.push({ k: 'man', by, on: by === half(you) });
       lost();
       self.onChange();
     },

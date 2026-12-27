@@ -20,6 +20,8 @@ export interface Kept {
   view: [x: number, z: number, dist: number, yaw: number];
   groups: [n: number, units: number[]][];
   guide: { i: number; did: string[] };
+  /** which of the two armies he led, in a battle for two */
+  by?: 0 | 1;
 }
 /** What the first sheet says about it, with the battle as text. */
 export interface Match {
@@ -35,6 +37,8 @@ export interface Match {
   armies?: string[];
   /** played with friends */
   friends: boolean;
+  /** a battle for two */
+  duo?: boolean;
   /** a battle of the campaign: whose, and which */
   run?: string;
   battle?: string;
@@ -57,6 +61,9 @@ export function received(text: string, map: string): Kept {
   if (!computer.every((l) => levels.includes(l as string | null))) throw new Error('not a level');
   const { mission, armies } = war.setup as Record<string, unknown>;
   if (armies !== undefined && !readArmies(armies)) throw new Error('not armies');
+  const { duo } = war.setup as Record<string, unknown>;
+  if (duo !== undefined && (duo !== true || map !== 'brodna' || armies || mission))
+    throw new Error('not a battle for two');
   if (mission !== undefined) {
     const m = readMission(mission);
     if (!m || BATTLES[m.battle].map !== map) throw new Error('not a mission');

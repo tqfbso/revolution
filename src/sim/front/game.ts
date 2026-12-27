@@ -6,8 +6,18 @@ import type { Army } from './armies';
 import { commander, earnsOf, HELP, type Level, PATIENCE } from './commander';
 import { type Heap, read, SAVED, type Text, write } from './keep';
 import { type Mission, optionsOf } from './missions';
+import { duo, optionsOf as optionsOfTwo } from './duo';
 import { type MapKey, MAPS } from './places';
-import { type Command, GRIP, type Reserves, RESERVES, type Side, START, war } from './war';
+import {
+  type Command,
+  GRIP,
+  type Reserves,
+  RESERVES,
+  type Seat,
+  type Side,
+  START,
+  war,
+} from './war';
 
 export interface Setup {
   seed: number;
@@ -19,6 +29,9 @@ export interface Setup {
   computer: [Level | null, Level | null];
   /** a battle of the campaign: what it is about, and what came of those before it. Side 0 plays it. */
   mission?: Mission;
+  /** two on side 0, each with a base and an army of his own, and one goal after the other: duo.ts.
+   * Side 1 is no commander then, but whoever sends the enemy their way. */
+  duo?: boolean;
   /** for trying things out: what each side earns, in % of a person's */
   income?: [number, number];
   /** for measuring: so many more units for each side from the start */
@@ -26,6 +39,16 @@ export interface Setup {
   /** for looking at them: what each side has besides what everybody starts with */
   bring?: [Reserves, Reserves];
 }
+
+/** What a page tells the game besides the orders of a player: who of the two is there. Where nobody
+ * is, the computer leads that army. */
+export interface Man {
+  k: 'man';
+  side: Side;
+  by: Seat;
+  on: boolean;
+}
+export type Order = Command | Man;
 
 export type Game = ReturnType<typeof game>;
 
@@ -71,15 +94,18 @@ export function game(f: Field, setup: Setup, from?: Saved) {
     // What it starts with, the computer has less of too.
     supplies: [begins(0), begins(1)],
     ...(mission && optionsOf(mission, computer[1] ?? 'normal')),
+    ...(setup.duo && optionsOfTwo(computer[1] ?? 'easy')),
   });
+  const two = setup.duo ? duo(w, computer[1] ?? 'easy', seed) : null;
   const minds = computer.flatMap((l, side) =>
-    l ? [commander(w, side as Side, l, seed * 7 + side + 1)] : [],
+    l && !two ? [commander(w, side as Side, l, seed * 7 + side + 1)] : [],
   );
-  const waiting: Command[] = [];
+  const waiting: Order[] = [];
   const all = (exact: boolean) => ({
     war: w.keep(exact),
     minds: minds.map((m) => m.keep()),
     waiting,
+    ...(two && { two: two.keep() }),
   });
   if (from) {
     if (from.v !== SAVED) throw new Error('saved by another version');
@@ -88,10 +114,13 @@ export function game(f: Field, setup: Setup, from?: Saved) {
     w.put(o.war);
     minds.forEach((m, i) => m.put(o.minds[i]));
     waiting.push(...o.waiting);
+    if (two && o.two) two.put(o.two);
   }
   return {
     war: w,
     minds,
+    /** the battle for two, if this is one */
+    two,
     /** To be called between two ticks. */
     save(exact = false): Saved {
       const heaps: Heap[] = [];
@@ -100,13 +129,16 @@ export function game(f: Field, setup: Setup, from?: Saved) {
       return { v: SAVED, field: sumOf(f), setup, text, ...(exact && { heaps }) };
     },
     /** To be carried out next tick. */
-    give(c: Command) {
+    give(c: Order) {
       waiting.push(c);
     },
     step() {
-      for (const c of waiting) w.run(c);
+      for (const c of waiting)
+        if (c.k !== 'man') w.run(c);
+        else if (two) two.man[c.by] = c.on;
       waiting.length = 0;
       for (const m of minds) for (const c of m.think().slice()) w.run(c);
+      two?.step();
       w.step();
     },
   };

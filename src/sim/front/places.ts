@@ -74,3 +74,14 @@ export const MAPS: Record<MapKey, BattleMap> = {
     ],
   },
 };
+
+/** Brodna for two against the computer: each of them has a bank of the river, a base there and a
+ * place on the way to the main bridge, where they meet. */
+export const PAIR = {
+  map: {
+    key: 'brodna',
+    places: [...BRODNA, place('riverside', 305, -28, 120, 0)],
+    bases: MAPS.brodna.bases,
+  } satisfies BattleMap,
+  base: { x: 420 * M, z: 110 * M, yaw: 45000 },
+};

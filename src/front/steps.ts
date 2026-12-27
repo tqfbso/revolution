@@ -118,6 +118,38 @@ const rebels = (tips: Scene['tips']): Step[] => {
   return l;
 };
 
+/** A battle for two says itself what to do: only how to do it is left. */
+const TWO: Step[] = [
+  {
+    text: 'Drag a box around your soldiers. Then right-click the gold marker: your goal is there.',
+    done: (_, did) => did.has('go'),
+  },
+  {
+    text: 'Now make more soldiers. Click your barracks and pick riflemen. Shift-click trains five at once.',
+    card: { t: 'train', kind: 'rifle' },
+    done: (_, did) => did.has('train:rifle'),
+  },
+  {
+    text: 'You have plenty of supplies. Build a second barracks: two train twice as fast.',
+    card: { t: 'build', kind: 'barracks' },
+    done: (p) =>
+      p.war.buildings.filter((b) => p.mine(b) && b.kind === 'barracks' && !b.dead).length > 1,
+  },
+  {
+    text: 'Press T to select your whole army at once, then right-click the gold marker.',
+    done: (_, did) => did.has('all'),
+  },
+  {
+    text: 'Build a tank shed. Tanks break bunkers, and nothing leads an attack better.',
+    card: { t: 'build', kind: 'armour' },
+    done: (p) => p.war.buildings.some((b) => p.mine(b) && b.kind === 'armour' && !b.dead),
+  },
+  {
+    text: 'Hold Option or Alt and click to show your friend a spot on the ground.',
+    done: (p) => (p.two?.state.stage ?? 9) > 2,
+  },
+];
+
 /** What a battle of the campaign wants, for somebody who has played the first one or none. */
 const LOOK = (tips: Scene['tips']) => steps_(tips).slice(0, 2);
 const CAMPAIGN: Partial<Record<BattleKey, (tips: Scene['tips']) => Step[]>> = {
@@ -195,8 +227,11 @@ export function steps(
   show: (text: string, card?: Card) => void,
   battle?: BattleKey,
   army: Army = 'regular',
+  two = false,
 ) {
-  const STEPS = ((battle && CAMPAIGN[battle]) ?? (army === 'rebel' ? rebels : steps_))(tips);
+  const STEPS = two
+    ? TWO
+    : ((battle && CAMPAIGN[battle]) ?? (army === 'rebel' ? rebels : steps_))(tips);
   const did = new Set<string>();
   let i = 0;
   let quiet = false;
@@ -221,7 +256,7 @@ export function steps(
       if (quiet) return;
       if (p.war.over !== null) return show('');
       // A tank in sight and nothing against it comes before everything else.
-      if (danger(p)) {
+      if (!two && danger(p)) {
         show(
           army === 'rebel'
             ? "Enemy tank! Rifles can't hurt it. Stop it with rocket teams in houses or a crawler bomb, or let it come close: fighters throw petrol bombs."
@@ -230,7 +265,7 @@ export function steps(
         );
         return;
       }
-      if (told < 40 && hunted(p)) {
+      if (!two && told < 40 && hunted(p)) {
         told += dt;
         if (army === 'rebel')
           show(

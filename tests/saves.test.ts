@@ -33,31 +33,37 @@ const old = readdirSync('tests/saves')
 describe('a saved battle', () => {
   // Fails when something the rules go by was left out of a `keep`.
   it.each([
-    ['brodna', 3, 80, undefined, undefined],
-    ['strazna', 5, 0, undefined, undefined],
-    ['brodna', 7, 0, mission('saved'), undefined],
-    ['brodna', 4, 60, undefined, ['rebel', 'regular']],
-  ] as const)('goes on to the bit when all of it is kept (%s)', (map, seed, host, mission, a_) => {
-    const armies = a_ && ([...a_] as [Army, Army]);
-    const setup: Setup = { seed, map, computer: ['hard', 'hard'], host, mission, armies };
-    const a = game(fields[map], setup);
-    // At odd moments, so that what is only half done is in it.
-    for (const at of [1503, 1207]) {
-      play(a, at);
-      a.give({ k: 'fire', side: 0, what: 'he', x: 0, z: 0 });
-      const b = game(fields[map], setup, a.save(true));
-      play(a, 250);
-      play(b, 250);
-      expect(b.war.hash(), `after tick ${a.war.tick}`).toBe(a.war.hash());
-      expect(exact(b) === exact(a), `all of it after tick ${a.war.tick}`).toBe(true);
-    }
-  });
+    ['brodna', 3, 80, undefined, undefined, undefined],
+    ['strazna', 5, 0, undefined, undefined, undefined],
+    ['brodna', 7, 0, mission('saved'), undefined, undefined],
+    ['brodna', 4, 60, undefined, ['rebel', 'regular'], undefined],
+    ['brodna', 6, 0, undefined, undefined, true],
+  ] as const)(
+    'goes on to the bit when all of it is kept (%s)',
+    (map, seed, host, mission, a_, duo) => {
+      const armies = a_ && ([...a_] as [Army, Army]);
+      const setup: Setup = { seed, map, computer: ['hard', 'hard'], host, mission, armies, duo };
+      const a = game(fields[map], setup);
+      // At odd moments, so that what is only half done is in it.
+      for (const at of [1503, 1207]) {
+        play(a, at);
+        a.give({ k: 'fire', side: 0, what: 'he', x: 0, z: 0 });
+        const b = game(fields[map], setup, a.save(true));
+        play(a, 250);
+        play(b, 250);
+        expect(b.war.hash(), `after tick ${a.war.tick}`).toBe(a.war.hash());
+        expect(exact(b) === exact(a), `all of it after tick ${a.war.tick}`).toBe(true);
+      }
+    },
+  );
 
   it.each(old)('of an earlier build goes on, and the same for everybody (%s)', (_, s) => {
     const f = fields[s.setup.map!];
     const [a, b] = [0, 1].map(() => game(f, s.setup, through(s)));
     expect(a.war.live.length).toBeGreaterThan(40);
     expect(a.war.tick).toBeGreaterThan(10000);
+    // Whose it is of two was not written down yet: there was one.
+    expect([...a.war.live, ...a.war.buildings].every((o) => o.by === 0)).toBe(true);
     play(a, 400);
     play(b, 400);
     expect(b.war.hash()).toBe(a.war.hash());
@@ -100,11 +106,11 @@ describe('a saved battle', () => {
       hold: names(g.war.holds[0]),
     }).toMatchInlineSnapshot(`
       {
-        "building": "id side kind house x z yaw done need hp full dead known queue rally target wait shots gap fired aim hit x1 z1",
+        "building": "id side by kind house x z yaw done need hp full dead known queue rally target wait shots gap fired aim hit x1 z1",
         "ground": "rows kept taken decks roads jobs exact",
         "hold": "side since supplies fuel lorries want next taking",
         "mind": "rng memory parties waves next beaten calm stage put_by opened probed garrison lost held looked scouts hurt ops",
-        "unit": "id side kind foot x z yaw speed hp dead onBack gone task group slotX slotZ there delay told fix house into work goX goZ going fear low cover contact target scan wait shots gap rounds fired seen reload tube luck turret aimed back smoked held close mine halt shy threw sky load fuel haul home people army make way under bare fixed wreck sly",
+        "unit": "id side by kind foot x z yaw speed hp dead onBack gone task group slotX slotZ there delay told fix house into work goX goZ going fear low cover contact target scan wait shots gap rounds fired seen reload tube luck turret aimed back smoked held close mine halt shy threw sky load fuel haul home people army make way under bare fixed wreck sly",
         "war": "ground rng units live buildings later screens eyes darts launched struck store tally holds inN inSide setUp tick over grip goal called groups said heads links wide chain inView found sown fleet fallen paceOf wrecks placeRoads storeRoads strays bound",
       }
     `);
