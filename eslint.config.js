@@ -26,7 +26,7 @@ const nondeterministic = [
 }));
 
 export default tseslint.config(
-  { ignores: ['dist', 'dist-heartland', 'node_modules'] },
+  { ignores: ['dist', 'dist-heartland', 'dist-remaster', 'node_modules'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -1,0 +1,89 @@
+// The battlefield drawn as The Velna's: its morning light, ground, fields, trees and houses, laid
+// over a map of this game. The rules know nothing of it. The world is in metres from the middle of
+// the map; what the game draws over it (rings, routes, flags) stands in `over`, in its own units.
+import * as THREE from 'three/webgpu';
+import type { GameMap } from '../sim/map';
+import type { Fog } from '../client/fog';
+import { noiseSharpness } from './client/noisetex';
+import { greenery } from './command/greenery';
+import { ground } from './command/ground';
+import { houses } from './command/houses';
+import { light } from './command/light';
+import { plots } from './command/plots';
+import { sight } from './command/sight';
+import { drawStreet, layStreet } from './command/street';
+import { ways } from './command/ways';
+import { season } from './command/weather';
+import { yards } from './command/yards';
+import { HALF, openWorld, toX, UNIT } from './world';
+
+/** The most pixels the scene is drawn with, before it is enlarged to the page. */
+const PIXELS = 4.6e6;
+
+export interface Stage {
+  /** what the game draws over the land, in its own units */
+  over: THREE.Group;
+  /** puts the eye where the game's camera is */
+  look(camera: THREE.PerspectiveCamera): void;
+  step(dt: number): void;
+  render(): void;
+}
+
+export async function openStage(
+  renderer: THREE.WebGPURenderer,
+  scene: THREE.Scene,
+  map: GameMap,
+  fog: Fog,
+  snow: boolean,
+): Promise<Stage> {
+  noiseSharpness(8);
+  const samples = 4;
+  const town = openWorld(map);
+  season.snow = snow;
+  season.floor = town.level;
+  sight.map = fog.texture;
+  sight.half = HALF;
+  const eye = new THREE.PerspectiveCamera(40, 1, 1, 14000);
+  const roads = ways(town);
+  const lay = layStreet(town, roads);
+  const own = plots(town, roads, lay.walls);
+  const growing = greenery(town, roads, samples, own);
+  const green = await growing;
+  const land = ground(town, renderer, own);
+  const plot = yards(town, own);
+  const homes = houses(town, true);
+  const street = await drawStreet(town, lay);
+  scene.add(street, land.group, homes.group, plot.group, green.group);
+  // None of these is ever moved as an object, so nobody need work out each frame where it is.
+  scene.updateMatrixWorld(true);
+  for (const o of scene.children) o.matrixWorldAutoUpdate = false;
+  const over = new THREE.Group();
+  over.scale.setScalar(1 / UNIT);
+  over.position.set(toX(0), 0, toX(0));
+  scene.add(over);
+  const sky = light(renderer, scene, eye, { shadow: 2048, samples, pixels: PIXELS });
+
+  return {
+    over,
+    look(camera) {
+      eye.position.set(toX(camera.position.x), camera.position.y / UNIT, toX(camera.position.z));
+      eye.quaternion.copy(camera.quaternion);
+      if (eye.aspect !== camera.aspect || eye.fov !== camera.fov) {
+        eye.aspect = camera.aspect;
+        eye.fov = camera.fov;
+        eye.updateProjectionMatrix();
+      }
+      eye.near = Math.max(0.5, Math.min(8, camera.position.y / UNIT / 40));
+      eye.updateProjectionMatrix();
+      eye.updateMatrixWorld();
+    },
+    step() {
+      green.step(eye);
+      plot.step(eye);
+    },
+    render() {
+      if (sky.behind(performance.now())) return;
+      sky.render();
+    },
+  };
+}

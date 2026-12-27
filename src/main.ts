@@ -60,6 +60,7 @@ import { Sound } from './client/sound';
 import { StructureView } from './client/structures';
 import { SupplyView } from './client/supply';
 import { WorksView } from './client/works';
+import { REMASTER } from './client/remaster';
 import { UnitView, flareHeight } from './client/units';
 import { setMe } from './client/me';
 import {
@@ -93,15 +94,18 @@ const PLAY_ICON =
 /** Seconds of the ending (camera on the fallen headquarters) before the end screen, in ms. */
 const ENDING_MS = 2800;
 const SKY = 0xb4c3cf;
+declare const __REMASTER__: boolean;
 const NIGHT_SKY = 0x0d131d;
 
 /**
  * WebGPU where available, WebGL2 otherwise (Three.js picks). If WebGPU is advertised but
  * fails to start (flaky drivers), retry on a fresh canvas with WebGL2 forced.
  */
+// The remaster lays a finished picture on the page: that needs no depth or smoothing of its own.
+const CANVAS = REMASTER ? { alpha: true, depth: false } : { antialias: true };
 async function createRenderer(forceWebGL: boolean) {
   let canvas = document.getElementById('game') as HTMLCanvasElement;
-  let renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL });
+  let renderer = new THREE.WebGPURenderer({ canvas, ...CANVAS, forceWebGL });
   try {
     await renderer.init();
   } catch (err) {
@@ -110,7 +114,7 @@ async function createRenderer(forceWebGL: boolean) {
     const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
     canvas.replaceWith(fresh);
     canvas = fresh;
-    renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: true });
+    renderer = new THREE.WebGPURenderer({ canvas, ...CANVAS, forceWebGL: true });
     await renderer.init();
   }
   const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
@@ -187,26 +191,28 @@ async function start(): Promise<void> {
   // By night the weather keeps the night's colours, a little greyer, and its own haze.
   const skyColour = new THREE.Color(night ? NIGHT_SKY : (sky?.sky ?? SKY));
   if (night && sky) skyColour.lerp(new THREE.Color(0x30353c), 0.5);
-  scene.background = skyColour;
-  scene.fog = new THREE.Fog(
-    skyColour,
-    Math.min((night ? 380 : 260) * (LARGE ? 2.2 : 1), sky?.fogNear ?? 1e9),
-    Math.min((night ? 1700 : 2100) * (LARGE ? 2.6 : 1), sky?.fogFar ?? 1e9),
-  );
+  if (!REMASTER) scene.background = skyColour;
+  if (!REMASTER)
+    scene.fog = new THREE.Fog(
+      skyColour,
+      Math.min((night ? 380 : 260) * (LARGE ? 2.2 : 1), sky?.fogNear ?? 1e9),
+      Math.min((night ? 1700 : 2100) * (LARGE ? 2.6 : 1), sky?.fogFar ?? 1e9),
+    );
   // Overcast-bright sky light plus a low, warm sun: long readable shadows, muted colours.
   // With reflections on, most of the sky's light comes from the environment map instead.
-  scene.add(
-    night
-      ? new THREE.HemisphereLight(0x7f97c6, 0x2a3142, quality === 'low' ? 1.5 : 1.05)
-      : sky
-        ? new THREE.HemisphereLight(
-            sky.hemiSky,
-            sky.hemiGround,
-            sky.hemi * (quality === 'low' ? 1.5 : 1),
-          )
-        : // Revolution II: the shade is lit by the sky, cool and clearly readable.
-          new THREE.HemisphereLight(0xc2cfe2, 0x6a6052, quality === 'low' ? 1.7 : 1.6),
-  );
+  if (!REMASTER)
+    scene.add(
+      night
+        ? new THREE.HemisphereLight(0x7f97c6, 0x2a3142, quality === 'low' ? 1.5 : 1.05)
+        : sky
+          ? new THREE.HemisphereLight(
+              sky.hemiSky,
+              sky.hemiGround,
+              sky.hemi * (quality === 'low' ? 1.5 : 1),
+            )
+          : // Revolution II: the shade is lit by the sky, cool and clearly readable.
+            new THREE.HemisphereLight(0xc2cfe2, 0x6a6052, quality === 'low' ? 1.7 : 1.6),
+    );
   // By night the same light is the moon: high, cold and a quarter as strong.
   const sun = night
     ? new THREE.DirectionalLight(0xa9c2ee, quality === 'low' ? 1.7 : 2.0)
@@ -224,7 +230,7 @@ async function start(): Promise<void> {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   if (quality !== 'low') sun.shadow.radius = sky ? sky.shadowRadius : night ? 3 : 2.4;
-  scene.add(sun, sun.target);
+  if (!REMASTER) scene.add(sun, sun.target);
 
   // The same generator the sim worker runs: both derive the map from the seed.
   // You command the red army (team 0) and see what it sees. `?fog=0` lifts the fog,
@@ -240,7 +246,7 @@ async function start(): Promise<void> {
     if (!baked) console.warn('city materials: plain plaster (bake unavailable)');
   }
   const fog = new Fog(params.get('fog') !== '0');
-  if (look.rich) {
+  if (look.rich && !REMASTER) {
     fog.clouds = look.tex.noise;
     // What shiny things reflect, and the light that comes from the whole sky.
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -270,7 +276,7 @@ async function start(): Promise<void> {
   // No dust off wet ground or snow.
   if (weather === WEATHER_RAIN || weather === WEATHER_SNOW) effects.dustiness = 0;
   const precipitation = new Precipitation(weather, quality);
-  scene.add(precipitation.group);
+  if (!REMASTER) scene.add(precipitation.group);
   units.playerTeam = myTeam;
   units.setWeather(weather);
   // Night: the two flares nearest the camera light the ground under them for real.
@@ -756,7 +762,6 @@ async function start(): Promise<void> {
         () => units.playerTeam,
       )
     : null;
-  if (frontOverlay) scene.add(frontOverlay.mesh);
   minimap.front = front;
   minimap.routes = () => routes.polylines();
   let frontAt = -1e9;
@@ -787,12 +792,14 @@ async function start(): Promise<void> {
     },
     lookAt,
   );
-  scene.add(
-    terrain.mesh,
-    terrain.water,
-    terrain.trees,
-    clutter.group,
-    decks.group,
+  // In the remaster the land and its houses are The Velna's, and the rest is laid over them.
+  const stage = __REMASTER__
+    ? await (
+        await import('./remaster/scene')
+      ).openStage(renderer, scene, map, fog, weather === WEATHER_SNOW)
+    : null;
+  if (!stage) scene.add(terrain.mesh, terrain.water, terrain.trees, clutter.group, decks.group);
+  (stage?.over ?? scene).add(
     structures.group,
     works.group,
     scars.mesh,
@@ -806,6 +813,7 @@ async function start(): Promise<void> {
     routes.group,
     rings.group,
   );
+  if (frontOverlay) (stage?.over ?? scene).add(frontOverlay.mesh);
   // Flags: who holds what, at a glance, and what the fighting has cost the people who
   // live here (decision 102). Each square is a town; the pointer names it.
   const townsEl = document.getElementById('towns');
@@ -1075,7 +1083,9 @@ async function start(): Promise<void> {
   resize();
 
   // Ambient occlusion, glow and the grade (post.ts). `?ao=0` leaves the occlusion out.
-  const pipeline = makePost(renderer, scene, rts.camera, look, { ao: params.get('ao') !== '0' });
+  const pipeline = stage
+    ? null
+    : makePost(renderer, scene, rts.camera, look, { ao: params.get('ao') !== '0' });
 
   // The levers the governor (or the performance test) holds, applied when they move.
   const apply = (l: Levers) => {
@@ -1224,7 +1234,11 @@ async function start(): Promise<void> {
       sun.shadow.needsUpdate = true;
     }
     const c4 = performance.now();
-    if (pipeline && held.post) pipeline.render();
+    if (stage) {
+      stage.look(rts.camera);
+      stage.step(dt);
+      stage.render();
+    } else if (pipeline && held.post) pipeline.render();
     else renderer.render(scene, rts.camera);
     const c5 = performance.now();
     workMs = c5 - now;

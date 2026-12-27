@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { float, positionWorld, smoothstep, texture, time, vec2 } from 'three/tsl';
+import { float, smoothstep, texture, time, vec2 } from 'three/tsl';
 import { LARGE } from '../sim/size';
+import { onMap } from './remaster';
 import { MAP_CELLS, MAP_SIZE, T_FOREST, type GameMap } from '../sim/map';
 
 const BRIGHT_VISIBLE = 255;
@@ -69,7 +70,7 @@ export class Fog {
    * surface in the world uses this, so they fall on ground, roofs and hulls alike.
    */
   shade() {
-    const seen = texture(this.texture, positionWorld.xz.div(MAP_SIZE)).r;
+    const seen = texture(this.texture, onMap().div(MAP_SIZE)).r;
     return this.clouds === null ? seen : seen.mul(this.cloud());
   }
 
@@ -77,7 +78,7 @@ export class Fog {
   cloud() {
     if (this.clouds === null) return float(1);
     const drift = vec2(time.mul(0.0032), time.mul(0.0013));
-    const cover = texture(this.clouds, positionWorld.xz.div(640).sub(drift)).r;
+    const cover = texture(this.clouds, onMap().div(640).sub(drift)).r;
     return smoothstep(0.4, 0.6, cover).mul(0.32).add(0.68);
   }
 

@@ -6,6 +6,7 @@ import { factionOf } from './army';
 import { FACTION_REBEL } from '../sim/factions';
 import { TOWN_FOLK } from '../sim/rebels';
 import { CELL_FX, CELL_SHIFT } from '../sim/map';
+import { REMASTER } from './remaster';
 import * as THREE from 'three/webgpu';
 import {
   attribute,
@@ -3616,7 +3617,7 @@ export class StructureView {
       (x, y, z) => effects.dust(x, y, z, false, 0.45),
     );
     this.group.add(this.debris.mesh);
-    for (const [id, kind] of sites(map)) {
+    for (const [id, kind] of REMASTER ? [] : sites(map)) {
       const h = map.sFloors[id] * FLOOR;
       const landmark = new Landmark(
         kind,
@@ -3928,6 +3929,12 @@ export class StructureView {
       );
     }
     const m = this.map;
+    // The remaster draws its own houses in their place (src/remaster).
+    if (REMASTER && m.sKind[s] === S_BUILDING) {
+      this.falling.delete(s);
+      this.shown[s] = key;
+      return;
+    }
     const old = this.meshes[s];
     if (old) {
       this.group.remove(old);
