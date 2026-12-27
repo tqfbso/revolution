@@ -150,6 +150,7 @@ export function friendsBox(
     level: Level;
     armies?: Armies;
     mission: () => Mission | null;
+    duo: () => boolean;
     again: boolean;
     kept: boolean;
     onHost: (h: Host) => void;
@@ -171,6 +172,7 @@ export function friendsBox(
       map: o.map,
       armies: o.armies,
       mission: o.mission(),
+      duo: o.duo(),
       name: clean(field.input.value),
     });
     h.level = o.level;
@@ -198,10 +200,12 @@ export function friendsBox(
     shown.setAttribute('aria-label', 'Invitation link');
     shown.addEventListener('focus', () => shown.select());
     row.append(shown, copier(link, shown));
-    text.textContent = `Send this link to up to ${PLAYERS - 1} friends. They open it in a browser on a computer, and they're in. You share one base and one army.`;
     const list = el('div', '', 'list');
     box.replaceChildren(text, row, field.label, list);
     const paint = () => {
+      text.textContent = o.duo()
+        ? "Send this link to your friend. They open it in a browser on a computer, and they're in. You each lead your own base and army. A third and a fourth friend can join too, and help one of you."
+        : `Send this link to up to ${PLAYERS - 1} friends. They open it in a browser on a computer, and they're in. You share one base and one army.`;
       roster(list, h);
       const n = h.seats.length;
       list.append(
@@ -261,14 +265,8 @@ export function guestSheet(
   const words = el('div', '', 'words');
   const title = el('h1', 'The');
   title.append(el('br'), 'Velna');
-  words.append(
-    title,
-    el(
-      'p',
-      'A friend has invited you. You fight on the same side, and everyone can command the whole army.',
-      'soft',
-    ),
-  );
+  const what = el('p', 'A friend has invited you. You fight on the same side.', 'soft');
+  words.append(title, what);
   const box = el('div', '', 'friends open');
   const field = nameField(() => {});
   const list = el('div', '', 'list');
@@ -310,6 +308,10 @@ export function guestSheet(
       } else {
         roster(list, g);
         const b = g.room?.mission?.battle;
+        if (g.room)
+          what.textContent = g.room.duo
+            ? 'A battle for two. You lead your own base and army, your friend leads the other. There is one goal at a time for both of you, and the screen always says what it is.'
+            : 'You fight on the same side, and everyone can command the whole army.';
         status.textContent = b ? `Campaign: ${plain(STORY[b].title)}` : '';
         go.textContent = g.room?.live
           ? 'Loading the battlefield'

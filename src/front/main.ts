@@ -29,7 +29,15 @@ import { type Armies, type Army, isArmy } from '../sim/front/armies';
 import { BUILDINGS, laid, type UnitKind, UNITS } from '../sim/front/kinds';
 import { BATTLES, type Mission, resultOf } from '../sim/front/missions';
 import type { MapKey } from '../sim/front/places';
-import { type Dart, type Event, EYES, type Reserves, type Side, TAKE } from '../sim/front/war';
+import {
+  type Dart,
+  type Event,
+  EYES,
+  type Reserves,
+  type Seat,
+  type Side,
+  TAKE,
+} from '../sim/front/war';
 import {
   friendsBox,
   guestSheet,
@@ -40,7 +48,7 @@ import {
   SEAT,
   type Team,
 } from './coop/party';
-import { called, type Guesting } from './coop/team';
+import { called, type Guesting, half } from './coop/team';
 import { current } from './campaign/sheets';
 import { finish, sample } from './campaign/store';
 import { droneView } from './drones';
@@ -118,6 +126,8 @@ const STOVES: Record<Army, Partial<Record<Building['kind'], P3[]>>> = {
     command: [[2.99, 9.9, -7.9]],
   },
 };
+/** the goal of the moment */
+const GOLD = 0xe0a21b;
 /** no groups yet */
 const NONE: ReadonlyMap<number, readonly Unit[]> = new Map();
 /** metres from the middle of the small map to its edge */
@@ -205,6 +215,9 @@ async function start() {
   ui.enlist(armies?.[0] ?? 'regular');
   let seed = Number(q.get('seed') ?? Date.now() % 9973);
   let chosen = false;
+  /** a battle for two, and which of the two armies is led from here */
+  let duo = !mission && q.has('two') && (q.has('go') || q.has('bench'));
+  let by: Seat = 0;
   /** friends on our side, if there are any */
   let team: Team | null = null;
   const host: { it: Host | null } = { it: null };
@@ -229,6 +242,10 @@ async function start() {
               }
             : undefined,
           armies,
+          (on) => {
+            duo = on;
+            if (host.it) host.it.duo = on;
+          },
         );
   let begin: ((from?: Kept) => void) | null = null;
   /** the battle that friends go on with, for a guest */
@@ -239,6 +256,8 @@ async function start() {
       ({ seed } = r);
       ui.level = level = r.level;
       mission = r.mission ?? null;
+      duo = !!r.duo;
+      by = duo ? half(g.you) : 0;
       team = g;
       if (r.saved)
         try {
@@ -257,6 +276,7 @@ async function start() {
       level,
       armies,
       mission: () => mission,
+      duo: () => duo,
       again: q.has('friends'),
       kept: !!first && first.map === key && (first.friends || q.has('match')),
       onHost(h) {
@@ -387,11 +407,14 @@ async function start() {
         map: key,
         ...(armies && { armies }),
         ...(mission && { mission }),
+        ...(duo && { duo }),
         computer: [auto, level],
         host: Number(q.get('host') ?? 0),
         ...(q.has('bring') && { bring: [some(q.get('bring')!), some(q.get('bring')!)] }),
       },
       from?.war,
+      0,
+      by,
     );
   let p = set();
   const marks = marksView((x, z) => p.height(x, z), view.camera);
@@ -436,8 +459,8 @@ async function start() {
   let answered = -9;
   /** Catching up with friends: what happens is only put where it belongs, not shown or heard. */
   let unseen = false;
-  const hear = (side: Side, key: string, x: number, z: number) => {
-    if (side !== p.me || unseen) return;
+  const hear = (side: Side, key: string, x: number, z: number, of: Seat | -1 = -1) => {
+    if (side !== p.me || (of >= 0 && of !== p.by) || unseen) return;
     const s = report(key, armies?.[0]);
     if (!s) return;
     const bad =
@@ -796,7 +819,7 @@ async function start() {
           at: [x, town.height(x, z) + 9, z],
           t: p.now,
         });
-    } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z);
+    } else if (e.t === 'say') hear(e.side, e.key, e.x, e.z, e.by);
   };
   /** One tick of the war, and everything it says happened. */
   const tock = () => {
@@ -1101,6 +1124,7 @@ async function start() {
             4.4,
           );
       });
+      pair();
       // What our drones see from where they are.
       for (const d of drones.up)
         if (d.side === p.me && !d.strikes) marks.round(d.x, d.z, EYES.wide / M, COL.pick, 0.5, 6);
@@ -1205,13 +1229,52 @@ async function start() {
     draw(1, 0.001);
     for (let i = 0; i < 2; i++) await sky.timed();
   };
+  /** Of two: where each has to go, and whose the soldiers are that do not listen to this player. */
+  const pair = () => {
+    const { two } = p;
+    if (!two) return;
+    const other = (1 - p.by) as Seat;
+    if (!two.goal.over && p.war.over === null) {
+      const t = performance.now() / 1000;
+      const [his, own] = [two.target(other), two.target(p.by)];
+      if (his.x !== own.x || his.z !== own.z)
+        marks.round(his.x / M, his.z / M, his.r / M + 2.5, SEAT[other], 1.2, 5, true);
+      // Rings that run in on it.
+      for (const k of [0, 0.5]) {
+        const f = (t * 0.35 + k) % 1;
+        marks.round(
+          own.x / M,
+          own.z / M,
+          own.r / M + 3 + 14 * (1 - f),
+          GOLD,
+          0.3 + 1.1 * f,
+          5,
+          true,
+        );
+      }
+    }
+    for (const u of p.war.live) {
+      if (u.side !== p.me || u.by !== other || u.dead || u.gone || u.house >= 0 || u.under)
+        continue;
+      const o = drawn(u);
+      if (o) marks.ring(o.x, o.z, u.foot ? 0.55 : 3.6, SEAT[other]);
+    }
+  };
   const drawn = (u: Unit) => (u.foot ? figures.get(u) : bodies.get(u)) ?? null;
 
   // ---------------------------------------------------------------- names over the ground
   const tags = new Map<string, HTMLElement>();
   const v = new THREE.Vector3();
   /** `html`: text made here, with signs in it; names of players never are */
-  const pin = (id: string, cls: string, text: string, at: P3, on: boolean, html = false) => {
+  const pin = (
+    id: string,
+    cls: string,
+    text: string,
+    at: P3,
+    on: boolean,
+    html = false,
+    edge = false,
+  ) => {
     let t = tags.get(id);
     if (!t) {
       if (!on) return;
@@ -1219,11 +1282,27 @@ async function start() {
       document.body.insertBefore(t, mini.el);
       tags.set(id, t);
     }
-    if (t.className !== cls) t.className = cls;
+    if (t.dataset.cls !== cls) t.className = t.dataset.cls = cls;
     v.set(...at).project(view.camera);
     const see = on && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
-    t.style.display = see ? '' : 'none';
-    if (!see) return;
+    if (edge && on) {
+      // Clear of what is at the edges of the screen: the bar, the cards and the round map.
+      // Behind the eye everything is upside down.
+      if (v.z >= 1) v.set(-v.x, -v.y, 0);
+      const w = 1 - 190 / innerWidth;
+      const h = 1 - (v.y > 0 ? 430 : 260) / innerHeight;
+      const far = Math.max(Math.abs(v.x) / w, Math.abs(v.y) / h);
+      const off = far > 1;
+      if (off) {
+        t.style.setProperty('--to', `${Math.atan2(v.x * innerWidth, v.y * innerHeight)}rad`);
+        v.set(v.x / far, v.y / far, 0);
+      }
+      t.classList.toggle('off', off);
+      t.style.display = '';
+    } else {
+      t.style.display = see ? '' : 'none';
+      if (!see) return;
+    }
     if (t.dataset.was !== text) {
       t.dataset.was = text;
       t[html ? 'innerHTML' : 'textContent'] = text;
@@ -1232,14 +1311,52 @@ async function start() {
   };
   const gains: { id: string; text: string; at: P3; t: number }[] = [];
   let gained = 0;
+  /** The goals of the two and the other one's base, by name. Whoever's own is out of sight is shown
+   * the way to it at the edge of the screen. */
+  const aims = () => {
+    const { two } = p;
+    if (!two) return;
+    const other = (1 - p.by) as Seat;
+    const name = ui.partner();
+    const on = !two.goal.over && p.war.over === null;
+    const [own, his] = [two.target(p.by), two.target(other)];
+    const same = own.x === his.x && own.z === his.z;
+    const over = (o: { x: number; z: number }, up: number): P3 => [
+      o.x / M,
+      town.height(o.x / M, o.z / M) + up,
+      o.z / M,
+    ];
+    pin(
+      'goal',
+      'tag aim',
+      same ? 'Your goal, both of you' : 'Your goal',
+      over(own, 30),
+      on,
+      false,
+      true,
+    );
+    pin('his', `tag aim his b${other}`, `${name}: goal`, over(his, 30), on && !same);
+    const sign = tags.get('goal');
+    if (sign && !sign.onclick) {
+      // It is in the air over the goal, or at the edge of the screen: a click on it means the goal.
+      const to = () => p.two!.target(p.by);
+      sign.onclick = () => view.to(to().x / M, to().z / M);
+      sign.oncontextmenu = () => hand?.order(to().x / M, to().z / M, null);
+    }
+    const b = p.war.buildings.find(
+      (o) => o.side === p.me && o.by === other && o.kind === 'command' && !o.dead,
+    );
+    pin('base', `tag aim his b${other}`, `${name}: base`, b ? over(b, 18) : [0, 0, 0], !!b);
+  };
   const spots = () => {
     if (plain) return;
+    aims();
     const w = p.war;
     p.places.forEach((o, i) => {
       const { side: h, taking } = w.holds[i];
       const text = PLACE[o.key].replace(/^the /, '');
       const k = (h === p.me ? w.rate(i) : 100) / 100;
-      const [supplies, fuel] = [o.supplies, o.fuel].map((v) => Math.floor(v * k));
+      const [supplies, fuel] = [o.supplies, o.fuel].map((v) => Math.floor((v * k * w.pays) / 100));
       const what = taking
         ? `${h === p.me ? 'lost' : 'yours'} in ${TAKE - taking + 1} s`
         : gives({ supplies, fuel });
@@ -1265,8 +1382,7 @@ async function start() {
     // How many of ours are in each house.
     const inside = new Map<number, number>();
     for (const u of w.live)
-      if (u.side === p.me && u.house >= 0 && !u.dead)
-        inside.set(u.house, (inside.get(u.house) ?? 0) + 1);
+      if (p.mine(u) && u.house >= 0 && !u.dead) inside.set(u.house, (inside.get(u.house) ?? 0) + 1);
     for (const id of full) if (!inside.has(id)) pin(`h${id}`, 'tag s0', '', [0, 0, 0], false);
     full.clear();
     for (const [id, n] of inside) {
@@ -1337,8 +1453,8 @@ async function start() {
   };
   /** Everything that a saved battle has done to the town. */
   const again = (from: Kept) => {
-    // The two command posts were there from the start; everything else happens once more.
-    for (const b of p.war.buildings.slice(0, 2)) clearFor(b);
+    // The command posts were there from the start; everything else happens once more.
+    for (const b of p.war.buildings.slice(0, p.two ? p.war.founded : 2)) clearFor(b);
     unseen = true;
     past = [];
     for (const r of from.past) {
@@ -1375,7 +1491,7 @@ async function start() {
   let land_ = stand().base;
   /** his own command post in the middle, with the enemy's side ahead */
   const home = (): typeof land_ => {
-    const b = p.war.buildings.find((o) => o.side === p.me && o.kind === 'command' && !o.dead);
+    const b = p.war.buildings.find((o) => p.mine(o) && o.kind === 'command' && !o.dead);
     const [x, z, dist, yaw] = stand().base;
     return b ? [b.x / M, b.z / M, dist, yaw] : [x, z, dist, yaw];
   };
@@ -1442,6 +1558,10 @@ async function start() {
   };
   // ---------------------------------------------------------------- friends
   let party: ReturnType<typeof partyPanel> | null = null;
+  ui.partner = () => {
+    const i = team ? team.seats.findIndex((s, i) => s.here && half(i) !== p.by) : -1;
+    return i < 0 || team!.line === 'alone' ? 'Your ally' : called(team!.seats, i);
+  };
   const spotted: { x: number; z: number; seat: number; until: number; id: string }[] = [];
   let spotsMade = 0;
   const point = (x: number, z: number, seat: number) => {
@@ -1455,10 +1575,10 @@ async function start() {
   };
   /** Every order goes by way of the team, which says on which tick it is carried out. */
   const band = (t: Team) => {
-    const [step, give] = [p.tick, p.give];
-    p.give = (o) => t.give(o);
+    const step = p.tick;
+    p.give = (o) => t.give(p.two ? ({ ...o, by: p.by } as Order) : o);
     p.tick = () => {
-      for (const o of t.take(p.war.tick)) give(o);
+      for (const o of t.take(p.war.tick)) p.carry(o);
       step();
       t.ran(p.war);
     };
@@ -1568,6 +1688,7 @@ async function start() {
       view: down < 1 ? land_ : [view.look.x, view.look.z, view.dist, view.yaw],
       groups: [...(hand?.groups ?? NONE)].map(([n, l]) => [n, l.map((u) => u.id)]),
       guide: guide.at,
+      ...(p.two && { by: p.by }),
     };
     return {
       ...match,
@@ -1577,6 +1698,7 @@ async function start() {
       level,
       ...(armies && { armies }),
       ...(mission && { run: mission.run, battle: mission.battle }),
+      ...(duo && { duo }),
       played: Math.round(p.now),
       data: JSON.stringify(data),
     };
@@ -1871,15 +1993,29 @@ async function start() {
     setShare(Math.max(LEAST, Math.min(1, Math.sqrt(ROOM / m))));
   }
   begin = (from) => {
+    if (from) {
+      duo = !!from.war.setup.duo;
+      if (host.it) host.it.duo = duo;
+      if (!team) by = from.by ?? 0;
+    }
+    if (team?.host) by = 0;
     // The level is chosen on the first sheet: the war begins afresh with it.
     p = set(from);
+    // Whoever goes on alone leads the army he led, and the computer the other.
+    if (duo && !team) for (const i of [0, 1] as Seat[]) p.carry({ k: 'man', by: i, on: i === by });
     if (from) {
       const { computer, mission: m = null } = from.war.setup;
       ui.level = level = computer[1] ?? level;
       mission = m;
       if (host.it) host.it.mission = m;
     }
-    guide = steps(stand().tips, (text, card) => ui.hint(text, card), mission?.battle, armies?.[0]);
+    guide = steps(
+      stand().tips,
+      (text, card) => ui.hint(text, card),
+      mission?.battle,
+      armies?.[0],
+      duo,
+    );
     land_ = stand().base;
     if (team) {
       band(team);
@@ -1904,7 +2040,12 @@ async function start() {
     run();
     // What the battle is about, said once at its start.
     if (!from)
-      hear(p.me, mission ? `open:${mission.risen ? 'risen' : mission.battle}` : 'open', 0, 0);
+      hear(
+        p.me,
+        duo ? 'goal:banks' : mission ? `open:${mission.risen ? 'risen' : mission.battle}` : 'open',
+        0,
+        0,
+      );
     ui.onSave = () => save(true);
     if (saves) stay();
   };

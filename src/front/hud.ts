@@ -10,6 +10,7 @@ import { enlisted } from './coop/party';
 import { briefing, ending, helper, open as openCampaign, overview } from './campaign/sheets';
 import { plain, STORY } from './campaign/story';
 import { gives, GLYPH } from './glyphs';
+import { goalView } from './goal';
 import { SCENES } from './maps';
 import type { Match } from './saves';
 import { model } from './model/model';
@@ -41,6 +42,12 @@ const LEVELS: Record<Level, [string, string]> = {
   easy: ['Easy', 'Weaker enemy, later attacks'],
   normal: ['Normal', 'Slightly weaker enemy'],
   hard: ['Hard', 'Equal enemy, early attacks'],
+};
+/** the same in a battle for two */
+const LEVELS_TWO: Record<Level, string> = {
+  easy: 'Small attacks, few guards',
+  normal: 'Larger attacks, more guards',
+  hard: 'Heavy attacks, strong guards',
 };
 
 const RAISE: UnitKind[] = [
@@ -185,6 +192,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const grip = div('grip', 'cap');
   grip.innerHTML = '<i></i><b></b><span></span>';
   grip.hidden = true;
+  const goal = goalView((x, z) => self.onLook(x, z));
   const idle = bar.querySelector<HTMLButtonElement>('.idle')!;
   idle.innerHTML = `<img src="${icon('engineer') ?? ''}" alt=""><b></b> idle`;
   const help = div('help');
@@ -220,7 +228,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const net = div('net', '');
   const say = div('say', '');
   const box = div('box', '');
-  for (const e of [fan, bar, grip, help, menu, foot, hint, net, tip, say, box])
+  for (const e of [fan, bar, grip, goal.el, help, menu, foot, hint, net, tip, say, box])
     document.body.append(e);
   // A button that keeps the focus would take the next Space or Tab for itself.
   for (const e of [bar, menu, foot, fan, hint])
@@ -241,7 +249,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       shake(o?.el ?? bar);
       clearTimeout(hush);
       if (!o) hush = window.setTimeout(away, 3500);
-      const st = play.war.store[play.me];
+      const st = play.war.purse(play.me, play.by);
       const cost = priceOf(c);
       if (why(c).off) return;
       if (st.supplies < cost.supplies) shake(cells.supplies);
@@ -262,6 +270,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     /** turns the sound on or off, and says whether it is off now */
     onSound: () => false,
     onTips: (() => {}) as (on: boolean) => void,
+    /** what the other one of two is called */
+    partner: () => 'Your ally',
     /** whether this page can keep the battle for another evening, and doing so */
     canSave: () => false,
     onSave: () => Promise.resolve(false),
@@ -487,8 +497,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
 
   /** What there is too little of, how many seconds until there is enough, and how much is there. */
   const lacking = (c: Card): { short: string; wait: number; have: number } => {
-    const { war: w, me } = play!;
-    const [cost, st] = [priceOf(c), w.store[me]];
+    const { war: w, me, by } = play!;
+    const [cost, st] = [priceOf(c), w.purse(me, by)];
     const n = gain ?? w.earns(me);
     const l: string[] = [];
     let wait = 0;
@@ -523,7 +533,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const why = (c: Card): Why => {
     const ok = { off: '', need: '', short: '', wait: 0, have: 1 };
     if (!play) return ok;
-    const { war: w, me } = play;
+    const { war: w, me, by: seat, mine } = play;
     const free: Why = { ...ok, ...lacking(c) };
     const need = (k: BuildingKind): Why => ({ ...free, off: `${requires(k)}.`, need: requires(k) });
     if (c.t === 'build') {
@@ -532,17 +542,17 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     }
     if (c.t === 'fire') {
       const from = FIRE[c.kind].from;
-      if (!w.has(me, from)) return need(from);
+      if (!w.has(me, from, seat)) return need(from);
       const wait =
         Math.min(
           ...w.buildings
-            .filter((b) => b.side === me && b.kind === from && w.standing(b))
+            .filter((b) => mine(b) && b.kind === from && w.standing(b))
             .map((b) => b.wait - w.tick),
         ) * TICK;
       return wait > 0 ? { ...free, off: `Ready in ${Math.ceil(wait)} s.`, wait } : free;
     }
     const by = KINDS.filter((k) => BUILDINGS[k].trains.includes(c.kind));
-    if (!by.some((k) => w.has(me, k))) return need(by[by.length - 1]);
+    if (!by.some((k) => w.has(me, k, seat))) return need(by[by.length - 1]);
     const also = UNITS[c.kind].needs;
     if (also && !w.has(me, also)) return need(also);
     if (c.kind === 'lorry' && w.lorryRoom(me) < 1)
@@ -616,11 +626,16 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     told();
   }
 
+  /** What the tables say, as it comes in here. */
+  const share = (o: { supplies: number; fuel: number }) => {
+    const k = play!.war.pays / 100;
+    return { supplies: Math.floor(o.supplies * k), fuel: Math.floor(o.fuel * k) };
+  };
   /** Where the supplies come from, by the numbers at the top. */
   const income = () => {
     if (!play) return '';
     const { war: w, me } = play;
-    const line = [['Command post', gives(TRICKLE)]];
+    const line = [['Command post', gives(share(TRICKLE))]];
     const mine = w.holds.filter((h) => h.side === me);
     const lorries = `${mine.reduce((n, h) => n + h.want, 0)} of ${mine.length * SERVE}`;
     play.places.forEach((o, i) => {
@@ -630,22 +645,21 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       const l = w.holds[i].want;
       line.push([
         `${big(n)}${l > 1 ? `, ${l} lorries` : ''}`,
-        gives({ supplies: Math.floor(o.supplies * k), fuel: Math.floor(o.fuel * k) }),
+        gives(share({ supplies: o.supplies * k, fuel: o.fuel * k })),
       ]);
     });
     return `<b>Income per minute</b><table>${line
       .map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       .join(
         '',
-      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table><p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a ${BUILDING.depot[0].toLowerCase()} near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
+      )}<tr><td>Lorries at work</td><td>${lorries}</td></tr></table>${play.two ? '<p>Both of you get all of this.</p>' : ''}<p>Every place you hold gets a free lorry, which drives itself. To earn more: capture more places, buy extra lorries at the command post (each adds half to a place, up to two per place), and build a ${BUILDING.depot[0].toLowerCase()} near a place (adds half again). A lost lorry is replaced for free.</p><p>${fuelAt(play.places)}</p>`;
   };
-  const army = (w: Play['war'], me: Play['me']) =>
-    w.live.filter((u) => u.side === me && !u.dead && !u.gone && u.kind !== 'lorry');
+  const army = (p: Play) =>
+    p.war.live.filter((u) => p.mine(u) && !u.dead && !u.gone && u.kind !== 'lorry');
   const roll = () => {
     if (!play) return '';
-    const { war: w, me } = play;
     const n = new Map<UnitKind, number>();
-    for (const u of army(w, me)) n.set(u.kind, (n.get(u.kind) ?? 0) + 1);
+    for (const u of army(play)) n.set(u.kind, (n.get(u.kind) ?? 0) + 1);
     return `<b>Your army</b><table>${ranks()
       .filter((k) => n.has(k))
       .map((k) => `<tr><td>${label(2, k)}</td><td>${n.get(k)}</td></tr>`)
@@ -665,7 +679,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     const { side, taking } = play.war.holds[i];
     const who =
       side < 0 ? 'Nobody holds it.' : side === play.me ? 'You hold it.' : 'The enemy holds it.';
-    return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(o)} per minute</p>${o.sees ? '<p>Whoever holds it sees far over open ground, but not into woods or behind houses.</p>' : ''}`;
+    return `<b>${big(PLACE[o.key].replace(/^the /, ''))}</b><p>${who}${taking ? ` ${big(soon(i))}.` : ''}</p><p class="c">${gives(share(o))} per minute</p>${o.sees ? '<p>Whoever holds it sees far over open ground, but not into woods or behind houses.</p>' : ''}`;
   };
 
   /** What this battle of the campaign is about, and how far it has come. */
@@ -730,18 +744,20 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   function refresh(p: Play) {
     play = p;
     const { war: w, me } = p;
-    const st = w.store[me];
+    const st = w.purse(me, p.by);
     gain = w.earns(me);
     for (const k of ['supplies', 'fuel'] as const) {
       put(cells[k].querySelector('b')!, number(st[k]));
       put(cells[k].querySelector('span')!, `+${number(gain[k])}`);
     }
-    put(cells.army.querySelector('b')!, String(army(w, me).length));
+    put(cells.army.querySelector('b')!, String(army(p).length));
     cells.supplies.classList.toggle('low', st.supplies < 60);
     put(time, clock(p.now));
-    hold(w, me);
+    if (!p.two) hold(w, me);
+    goal.show(p, self.partner());
+    document.body.classList.toggle('two', !!p.two);
     const free = w.live.filter(
-      (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
+      (u) => p.mine(u) && !u.dead && u.kind === 'engineer' && u.task !== 'work',
     ).length;
     idle.hidden = !free;
     put(idle.querySelector('b')!, String(free));
@@ -749,12 +765,12 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     const making = new Map<UnitKind, { n: number; k: number }>();
     const rising = new Map<BuildingKind, { n: number; k: number }>();
     for (const b of w.buildings) {
-      if (b.side !== me || b.dead) continue;
+      if (!p.mine(b) || b.dead) continue;
       b.queue.forEach((q, i) => {
         const o = making.get(q.kind) ?? { n: 0, k: 0 };
         making.set(q.kind, o);
         o.n++;
-        if (!i) o.k = Math.max(o.k, 1 - q.left / UNITS[q.kind].time);
+        if (!i) o.k = Math.max(o.k, 1 - q.left / w.lasts(UNITS[q.kind].time));
       });
       if (b.done >= b.need) continue;
       const o = rising.get(b.kind) ?? { n: 0, k: 0 };
@@ -795,7 +811,9 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   const queued = (b: Building, kind: UnitKind) => {
     const n = b.queue.filter((q) => q.kind === kind).length;
     const [q] = b.queue;
-    return n ? { n, k: q.kind === kind ? 1 - q.left / UNITS[kind].time : 0 } : undefined;
+    return n
+      ? { n, k: q.kind === kind ? 1 - q.left / play!.war.lasts(UNITS[kind].time) : 0 }
+      : undefined;
   };
 
   // ---------------------------------------------------------------- groups and selection
@@ -1056,7 +1074,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
   /** Back to the first sheet. */
   const home = () => {
     const u = new URL(location.href);
-    for (const k of ['friends', 'match', 'map', 'army', 'enemy']) u.searchParams.delete(k);
+    for (const k of ['friends', 'match', 'map', 'army', 'enemy', 'two']) u.searchParams.delete(k);
     location.replace(u);
   };
   /** Battles to go on with, over the choices for a new one: the one that is at hand on a button of
@@ -1077,7 +1095,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     if (acts) acts.before(box);
     else s.querySelector('h1')!.after(box);
     const what = (m: Match) =>
-      `${m.battle && m.battle in STORY ? plain(STORY[m.battle as BattleKey].title) : SCENES[m.map as MapKey].name}, ${LEVELS[m.level as Level]?.[0] ?? m.level}${m.armies ? `, ${SIDES[m.armies[0] as Army]} against ${SIDES[m.armies[1] as Army]}` : ''}, ${Math.max(1, Math.round(m.played / 60))} min`;
+      `${m.battle && m.battle in STORY ? plain(STORY[m.battle as BattleKey].title) : SCENES[m.map as MapKey].name}, ${LEVELS[m.level as Level]?.[0] ?? m.level}${m.duo ? ', for two' : ''}${m.armies ? `, ${SIDES[m.armies[0] as Army]} against ${SIDES[m.armies[1] as Army]}` : ''}, ${Math.max(1, Math.round(m.played / 60))} min`;
     const button = (cls: string, ...parts: string[]) => {
       const b = document.createElement('button');
       b.className = cls;
@@ -1183,6 +1201,8 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     /** a battle of the campaign, and what to do when a helper is chosen */
     camp?: { mission(): Mission; onHelp(h: Help): void },
     armies?: Armies,
+    /** whether a battle for two is chosen, when that changes */
+    onTwo: (on: boolean) => void = () => {},
   ): () => void {
     here = map;
     fielded = armies;
@@ -1207,7 +1227,7 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
         .join('')}</div>`;
     const seg = (what: 'm' | 'l', list: [string, string][]) =>
       `<div class="seg">${list.map(([k, n]) => `<button data-${what}="${k}">${n}</button>`).join('')}</div>`;
-    s.innerHTML = `<div class="words"><h1>The<br>Velna</h1><div class="seg" id="mode"><button data-w="one">Single battle</button><button data-w="all">Campaign</button></div><div class="one">${seg(
+    s.innerHTML = `<div class="words"><h1>The<br>Velna</h1><div class="seg" id="mode"><button data-w="one">Single battle</button><button data-w="two">For two</button><button data-w="all">Campaign</button></div><div class="pair"><p>You and a friend side by side. Each leads a base and an army of their own, one on each side of the river.</p><p>There is always one goal on the screen, for both of you. More units, sooner, from the first minute.</p><p class="soft">Nobody there? The computer leads the second army, and a friend can take over at any time.</p></div><div class="one">${seg(
       'm',
       Object.entries(SCENES).map(([k, o]) => [k, o.name]),
     )}<p class="soft">${SCENES[map].what}</p><div class="sides">${sideOf(0)}<span>against</span>${sideOf(1)}</div>${
@@ -1223,7 +1243,9 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       s.querySelectorAll<HTMLElement>('[data-l]').forEach((b) =>
         b.classList.toggle('on', b.dataset.l === level),
       );
-      s.querySelector('#level')!.textContent = LEVELS[level][1];
+      s.querySelector('#level')!.textContent = s.classList.contains('two')
+        ? LEVELS_TWO[level]
+        : LEVELS[level][1];
     };
     s.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-l], [data-m], [data-a]');
@@ -1249,8 +1271,13 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     const on = s.querySelector<HTMLButtonElement>('.go.on')!;
     const all = overview(s);
     on.onclick = () => all.begin(level);
+    /** It is fought in Brodna, between two regular armies: with anything else it is another page. */
+    const fits = map === 'brodna' && !armies;
     const mode = (m: string) => {
       s.classList.toggle('whole', m === 'all');
+      s.classList.toggle('two', m === 'two');
+      onTwo(m === 'two');
+      mark();
       s.querySelectorAll<HTMLElement>('[data-w]').forEach((b) =>
         b.classList.toggle('on', b.dataset.w === m),
       );
@@ -1263,6 +1290,14 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
     s.querySelector('#mode')!.addEventListener('click', (e) => {
       const m = (e.target as HTMLElement).dataset.w;
       if (m) mode(m);
+      if (m !== 'two' || fits) return;
+      s.classList.add('swap');
+      const u = new URL(location.href);
+      u.searchParams.set('map', 'brodna');
+      u.searchParams.set('two', '');
+      u.searchParams.set('level', level);
+      enlisted(u, undefined);
+      location.replace(u);
     });
     let was: string | null = null;
     try {
@@ -1271,7 +1306,14 @@ export function hud(icon: (kind: string) => string | null, dry = false) {
       // As above.
     }
     // Whoever waits for friends to a single battle sees that.
-    mode(was === 'all' && !location.search.includes('friends') ? 'all' : 'one');
+    if (new URLSearchParams(location.search).has('two')) was = 'two';
+    mode(
+      was === 'two' && fits
+        ? 'two'
+        : was === 'all' && !location.search.includes('friends')
+          ? 'all'
+          : 'one',
+    );
     return arm(s, () => go(level));
   }
   /** Its button waits for the battlefield, and then begins the battle once. */

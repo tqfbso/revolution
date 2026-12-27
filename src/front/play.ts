@@ -2,9 +2,9 @@
 // into metres and seconds, and remembers where everything was a tick ago so that the picture runs
 // smoothly between two. Nothing here changes the war except by giving orders.
 import type { Field } from '../sim/company/field';
-import { game, type Saved, type Setup } from '../sim/front/game';
+import { game, type Man, type Saved, type Setup } from '../sim/front/game';
 import { BUILDINGS } from '../sim/front/kinds';
-import { type Building, type Command, TPS, type Unit } from '../sim/front/war';
+import { type Building, type Command, type Seat, TPS, type Unit } from '../sim/front/war';
 import { type Town, WATER } from '../command/town';
 
 export type { Building, Command, Unit };
@@ -18,12 +18,20 @@ export const DECK = WATER + 0.65;
 
 type Plain<T> = T extends unknown ? Omit<T, 'side'> : never;
 /** An order without saying whose it is. */
-export type Order = Plain<Command>;
+export type Order = Plain<Command> | Omit<Man, 'side'>;
 
 export type Play = ReturnType<typeof play>;
 
-/** `me`: the side at this screen; `from`: a battle saved before. */
-export function play(field: Field, town: Town, setup: Setup, from?: Saved, me: 0 | 1 = 0) {
+/** `me`: the side at this screen; `by`: which of the two on it, where they are two; `from`: a
+ * battle saved before. */
+export function play(
+  field: Field,
+  town: Town,
+  setup: Setup,
+  from?: Saved,
+  me: 0 | 1 = 0,
+  by: Seat = 0,
+) {
   const g = game(field, setup, from);
   const w = g.war;
   /** x, z, yaw a tick ago, by the unit's number */
@@ -42,6 +50,11 @@ export function play(field: Field, town: Town, setup: Setup, from?: Saved, me: 0
   const decks: Building[] = [];
   return {
     me,
+    by,
+    /** the goals of a battle for two, or null */
+    two: g.two,
+    /** Whoever is at this screen commands it. */
+    mine: (o: { side: 0 | 1; by: Seat }) => o.side === me && o.by === by,
     war: w,
     save: () => g.save(),
     /** the ground both sides want, in metres */
@@ -51,8 +64,13 @@ export function play(field: Field, town: Town, setup: Setup, from?: Saved, me: 0
       keep();
       g.step();
     },
+    /** An order of the player at this screen. */
     give(o: Order) {
-      g.give({ ...o, side: me } as Command);
+      g.give({ ...o, side: me, ...(g.two && { by }) } as Command);
+    },
+    /** One that says itself whose it is. */
+    carry(o: Order) {
+      g.give({ ...o, side: me } as Command | Man);
     },
     /** seconds since the start */
     get now() {

@@ -240,3 +240,20 @@ can follow.
 - Which armies fight is fixed when the page loads, like the map: only their models are loaded, and
   the choice opens the page again.
 - The campaign stays the Army's. Its battles are tuned for it.
+
+## 018 Co-op with a base each is a mode of its own, led by goals
+
+On 27 December 2026 Fabio played The Velna with a brother for the first time. It worked, but it was
+slow, and the brother did not know what to do. From several options Fabio picked "a battle for two":
+a base, an army and a side of town each, and always one clear goal on the screen. Nothing that was
+there may change, so that the versions can be compared.
+
+- It is a mode (`Setup.duo`) and not a change to co-op. The single battle, the campaign and the shared
+  base play as before, to the last soldier.
+- A second owner inside side 0, not a third side. Sight, places, lorries and who shoots at whom stay as
+  they are, and only what is commanded and paid is divided.
+- The enemy follows a script of waves instead of the commander. A goal needs an enemy who is where the
+  goal is, and Easy has to stay easy however large the armies get.
+- More units and a faster pace come from money, training time and what stands at the start. Speed on the
+  ground is the same, as Fabio asked.
+- Only Brodna and two regular armies for now: both bases and the goals are placed by hand.

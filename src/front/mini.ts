@@ -5,6 +5,8 @@ import { LAND as LAND_, type Town } from '../command/town';
 import { M, type Play } from './play';
 import { EYES } from '../sim/front/war';
 
+/** the first and the second army of a battle for two, on the other one's map */
+const PAIR = ['#b98a1c', '#4d8a48'];
 const PX = 520;
 const LAND = '#dfe1da';
 const PARK: Record<number, string> = { 1: '#d3d9cb', 2: '#cbd2c3' };
@@ -81,7 +83,9 @@ export function miniMap(
         g.stroke();
       }
   }
+  let now = places;
   const base = (p: Play) => {
+    now = p.places;
     const g = paper.getContext('2d')!;
     g.drawImage(plan, 0, 0);
     const { fallen } = p.war.ground;
@@ -116,9 +120,9 @@ export function miniMap(
   el.addEventListener('pointermove', (e) => {
     const p = at(e);
     if (held) return onLook(p.x, p.z);
-    const i = places.findIndex((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r * 1.5);
+    const i = now.findIndex((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r * 1.5);
     const r = el.getBoundingClientRect();
-    onSpot(i, r.left, i < 0 ? 0 : r.top + (X(places[i].z) / PX) * r.height);
+    onSpot(i, r.left, i < 0 ? 0 : r.top + (X(now[i].z) / PX) * r.height);
   });
   el.addEventListener('pointerleave', () => onSpot(-1));
   el.addEventListener('pointerup', () => (held = false));
@@ -130,7 +134,7 @@ export function miniMap(
       const g = over.getContext('2d')!;
       g.clearRect(0, 0, PX, PX);
       const side = (s: number) => (s < 0 ? '#5d6466' : s === p.me ? '#2f6ea6' : '#b5432f');
-      places.forEach((o, i) => {
+      p.places.forEach((o, i) => {
         const h = w.holds[i].side;
         g.beginPath();
         g.arc(X(o.x), X(o.z), o.r * k, 0, 7);
@@ -142,6 +146,9 @@ export function miniMap(
         g.strokeStyle = side(h);
         g.stroke();
       });
+      /** the other one's of two, in a colour of its own */
+      const his = (o: { side: 0 | 1; by: 0 | 1 }) =>
+        p.two && o.side === p.me && o.by !== p.by ? PAIR[o.by] : null;
       const dot = (x: number, z: number, r: number, c: string) => {
         g.fillStyle = '#ffffffd0';
         g.fillRect(X(x / M) - r - 1, X(z / M) - r - 1, r * 2 + 2, r * 2 + 2);
@@ -151,7 +158,7 @@ export function miniMap(
       for (const b of w.buildings) {
         if (b.dead || (b.side !== p.me && !b.known)) continue;
         const big = b.kind === 'command' ? 9 : laid(b.kind) ? 1.5 : 5;
-        dot(b.x, b.z, big, side(b.side));
+        dot(b.x, b.z, big, his(b) ?? side(b.side));
         if (b.kind === 'command') {
           g.fillStyle = '#fff';
           g.fillRect(X(b.x / M) - 3, X(b.z / M) - 3, 6, 6);
@@ -166,9 +173,26 @@ export function miniMap(
       }
       for (const u of w.live) {
         if (u.dead || u.gone || !p.seen(u)) continue;
-        dot(u.x, u.z, u.foot ? 2 : 3.4, side(u.side));
+        dot(u.x, u.z, u.foot ? 2 : 3.4, his(u) ?? side(u.side));
       }
       const t = performance.now();
+      // Where each of the two is to go.
+      if (p.two && !p.two.goal.over)
+        for (const by of [(1 - p.by) as 0 | 1, p.by]) {
+          const o = p.two.target(by);
+          const own = by === p.by;
+          g.beginPath();
+          g.arc(
+            X(o.x / M),
+            X(o.z / M),
+            (o.r / M) * k + (own ? 5 + 4 * Math.sin(t / 260) : 0),
+            0,
+            7,
+          );
+          g.lineWidth = own ? 7 : 4;
+          g.strokeStyle = own ? '#e0a21b' : PAIR[by];
+          g.stroke();
+        }
       for (const a of alerts) {
         if (a.until < t) continue;
         const f = ((a.until - t) / 900) % 1;

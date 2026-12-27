@@ -4,9 +4,17 @@ The current game is the Velna, at `/v2/front/` ([FRONT.md](FRONT.md), decision 0
 same list as a page: https://claude.ai/artifact/Dhq34o8as2uNgYoSvy2Eu4. When an idea is added, built or
 dropped, change both.
 
-## Now (24 December 2026)
+## Now (27 December 2026)
 
-Nothing is being built; the next step is Fabio's match. Finished and not yet judged by him: the new
+Fabio played co-op with a brother on 27 December: it worked, but it was slow and the brother did not
+know what to do. Fabio picked two answers, and both leave what is there alone, for comparison. **A
+battle for two** (decision 018) is the third choice on the start sheet: a base, an army and a side of
+town each, one goal at a time, more units sooner. Built on 27 December, not yet judged by Fabio.
+**Version 1 with new graphics** is being built from `main`.
+
+## Before that (24 and 25 December 2026)
+
+Finished and not yet judged by him: the new
 UI on version 1's layout, attack drones, the anti-air gun, the howitzer, mines and the mine clearer,
 large armies, co-op, and new models for the large base buildings.
 
@@ -23,11 +31,12 @@ bombs and captured vehicles.
 
 ## Next
 
-Proposed by Claude on 24 December 2026, not confirmed by Fabio.
+Proposed by Claude, not confirmed by Fabio.
 
-1. **Fabio's full match** with all of the above. What is not fun is fixed first. To watch: the black
+1. **A battle for two, played by Fabio and family.** Which of the three versions they want to go on
+   playing decides what is built next. If it is this one: the same on Strazna, and more goals.
+2. **Fabio's full match** with all of the above. What is not fun is fixed first. To watch: the black
    flash on zoom, sharpness after ten minutes, heat on his Mac.
-2. **Co-op with one family member.** Two real homes have never been connected.
 3. **His campaign.** The three battles from start to end, alone or with friends. If they are fun, more
    battles between them; a small raid without a base is the first idea.
 
@@ -43,8 +52,7 @@ Proposed by Claude on 24 December 2026, not confirmed by Fabio.
   a way to earn more of it.
 - **Command:** commanders as in version 1 (Fabio, 23 December: leave out for now); more playable
   sides (the Rebels are in; Russia, China and NATO are left).
-- **Playing together:** units of one's own in co-op, a tougher enemy for more players (both Claude's
-  ideas); player against player.
+- **Playing together:** a tougher enemy for more players (Claude's idea); player against player.
 - **Sound:** radio that rarely repeats (Fabio, 23 December; costs ElevenLabs credits, so a
   price first).
 

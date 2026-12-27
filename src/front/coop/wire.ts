@@ -47,6 +47,8 @@ export type Msg =
       armies?: Armies;
       /** a battle of the host's campaign */
       mission?: Mission;
+      /** each of two has an army of his own */
+      duo?: boolean;
       you: number;
       seats: Seat[];
       /** a battle gone on with: so many pieces of it follow, for whoever has none of it yet */
@@ -106,7 +108,14 @@ export function clean(name: unknown): string {
 /** The order with nothing in it but what the rules read, or null if it is not one. */
 export function order(v: unknown): Order | null {
   if (typeof v !== 'object' || v === null) return null;
-  const o = v as Any;
+  const { k, by, on } = v as Any;
+  if (by !== undefined && by !== 0 && by !== 1) return null;
+  if (k === 'man') return by !== undefined && typeof on === 'boolean' ? { k, by, on } : null;
+  const o = plain(v as Any);
+  return o && by !== undefined ? { ...o, by } : o;
+}
+/** The same without whose of the two it is. */
+function plain(o: Any): Order | null {
   const { k, building, x, z } = o;
   const units = ids(o.units);
   if (k === 'go')
@@ -181,6 +190,7 @@ export function parse(v: unknown): Msg | null {
         seats: all,
         saved,
         ...(armies && { armies }),
+        ...(m.duo === true && { duo: true }),
       };
       if (m.mission === undefined) return { t: 'room', ...room };
       const mission = readMission(m.mission);
@@ -203,7 +213,8 @@ export function parse(v: unknown): Msg | null {
     }
     case 'give': {
       const o = order(m.o);
-      return o && { t: 'give', o };
+      // Who is there is for the host to say.
+      return o && o.k !== 'man' ? { t: 'give', o } : null;
     }
     case 'look': {
       const units = ids(m.units);

@@ -2,6 +2,7 @@
 // battle, orders from both, and somebody who joins late. All must work out the same war.
 //   npm run build && npx vite preview --port 4173 &   then   node tools/front/coopcheck.mjs [pictures folder]
 // ARMIES=rebel,regular: the friends' army, and the computer's.
+// DUO=1: a battle for two, in which each of them leads an army of his own.
 // PEER=9443 meets through a PeerJS server on that port of this machine and talks over WebRTC;
 // without it the pages are tabs of one browser that talk directly.
 /* global process, console, document, window, URL, WebSocket, fetch */
@@ -10,6 +11,8 @@ import { chromium } from 'playwright';
 const shots = process.argv[2];
 const peer = process.env.PEER;
 const armies = process.env.ARMIES?.split(',');
+const duo = !!process.env.DUO;
+const map = duo ? 'brodna' : 'strazna';
 const base = 'http://127.0.0.1:4173/front/';
 const more = `test&renderer=webgl2&aa=1&shadow=256${peer ? '' : '&net=local'}`;
 const browser = await chromium.launch({
@@ -80,7 +83,7 @@ const join = async (link, name) => {
 let failed = '';
 try {
   const sides = armies ? `&army=${armies[0]}&enemy=${armies[1]}` : '';
-  const host = await page(`${base}?map=strazna&seed=7${sides}&${more}`);
+  const host = await page(`${base}?map=${map}${duo ? '&two' : ''}&seed=7${sides}&${more}`);
   await host.click('.ask');
   await until('the host has a link', host, () => !!document.querySelector('.link input')?.value);
   await host.fill('.name input', 'Ana');
@@ -103,7 +106,8 @@ try {
   await until(
     'the guest is on the same map',
     guest,
-    () => window.front.p.war.map.key === 'strazna',
+    (key) => window.front.p.war.map.key === key,
+    map,
   );
   if (armies)
     await until(
@@ -116,15 +120,33 @@ try {
   await until('the panel shows who is here', guest, text, '#party .who');
 
   // Orders from both, given the way a click gives them.
-  await host.evaluate(() =>
-    window.front.p.give({ k: 'go', units: [4, 5, 6, 7], x: -120000, z: 150000, rush: false }),
-  );
-  await guest.evaluate(() =>
-    window.front.p.give({ k: 'go', units: [8, 9, 10, 11], x: -60000, z: 150000, rush: false }),
-  );
-  const moved = () => [4, 8].every((i) => window.front.p.war.units[i].task === 'go');
-  await until("the host carries out both players' orders", host, moved);
-  await until("the guest carries out both players' orders", guest, moved);
+  const send = (p, some, x) =>
+    p.evaluate(
+      ([some, x]) => {
+        const { p } = window.front;
+        const own = p.war.units.filter((u) => p.mine(u) && u.kind === 'rifle').map((u) => u.id);
+        const units = p.two ? own.slice(0, 4) : some;
+        p.give({ k: 'go', units, x, z: 150000, rush: false });
+        return units[0];
+      },
+      [some, x],
+    );
+  const heads = [
+    await send(host, [4, 5, 6, 7], -120000),
+    await send(guest, [8, 9, 10, 11], duo ? 380000 : -60000),
+  ];
+  const moved = (l) => l.every((i) => window.front.p.war.units[i].task === 'go');
+  await until("the host carries out both players' orders", host, moved, heads);
+  await until("the guest carries out both players' orders", guest, moved, heads);
+  const leads = (p) => p.evaluate(() => [window.front.p.by, window.front.p.two?.man.join()].join());
+  if (duo) {
+    const l = [await leads(host), await leads(guest)].join(' ');
+    console.log('    who leads which, and whether somebody does:', l);
+    if (l !== '0,true,true 1,true,true') failed = 'the armies are not shared out';
+    await until('the goal names the friend', guest, () =>
+      /Ana: /.test(document.querySelector('#goal').innerText),
+    );
+  }
   await guest.keyboard.press('KeyT');
   await until(
     'the host sees what the guest has selected',

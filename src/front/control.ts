@@ -41,7 +41,7 @@ export function control(o: {
 }) {
   const { play: p, town, canvas, view, ui } = o;
   const w = p.war;
-  const { me } = p;
+  const { me, by, mine } = p;
   const { units: UNITS, buildings: BUILDINGS } = w.kit[me];
   const army = w.armies[me];
   let units: Unit[] = [];
@@ -147,7 +147,7 @@ export function control(o: {
     z: mm(z),
     yaw: yaw & 65535,
     house,
-    why: w.refuse(me, kind, mm(x), mm(z), yaw & 65535, house),
+    why: w.refuse(me, kind, mm(x), mm(z), yaw & 65535, house, by),
   });
   /** What a click would build now. */
   const plans = (): Plan[] => {
@@ -315,7 +315,7 @@ export function control(o: {
       const [x0, x1] = [d.x, e.clientX].sort((a, b) => a - b);
       const [y0, y1] = [d.y, e.clientY].sort((a, b) => a - b);
       const l = w.live.filter((u) => {
-        if (u.side !== me || u.dead || u.gone || u.under || !fights(u)) return false;
+        if (!mine(u) || u.dead || u.gone || u.under || !fights(u)) return false;
         const at = o.drawn(u);
         const s = at && onScreen(at.x, at.y + 0.8, at.z);
         return !!s && s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1;
@@ -326,7 +326,7 @@ export function control(o: {
       if (units.length > 1) o.did('box');
       return;
     }
-    const u = nearest(e.clientX, e.clientY, (q) => q.side === me && fights(q) && q.house < 0);
+    const u = nearest(e.clientX, e.clientY, (q) => mine(q) && fights(q) && q.house < 0);
     const t = performance.now();
     if (u) {
       const same = t - last.t < 380 && last.kind === u.kind;
@@ -338,16 +338,16 @@ export function control(o: {
     const h = s?.house;
     if (h) {
       const b = owner(h);
-      if (b?.side === me) return pick([], b);
-      const l = w.live.filter((q) => q.side === me && !q.dead && q.house === h.id);
+      if (b && mine(b)) return pick([], b);
+      const l = w.live.filter((q) => mine(q) && !q.dead && q.house === h.id);
       if (l.length) return add(l);
     }
-    if (s?.building?.side === me) return pick([], s.building);
+    if (s?.building && mine(s.building)) return pick([], s.building);
     if (!d.add) pick([]);
   };
   const inSight = (want: (u: Unit) => boolean) =>
     w.live.filter((u) => {
-      if (u.side !== me || u.dead || u.gone || u.under || !fights(u) || !want(u)) return false;
+      if (!mine(u) || u.dead || u.gone || u.under || !fights(u) || !want(u)) return false;
       const at = o.drawn(u);
       const s = at && onScreen(at.x, at.y, at.z);
       return !!s && s.x > 0 && s.x < innerWidth && s.y > 0 && s.y < innerHeight;
@@ -358,7 +358,7 @@ export function control(o: {
   /** `many`: as many times as there is money for, up to five, shared out among the buildings. */
   const train = (c: Card & { t: 'train' }, back: boolean, many = false) => {
     const l = w.buildings.filter(
-      (b) => b.side === me && w.standing(b) && BUILDINGS[b.kind].trains.includes(c.kind),
+      (b) => mine(b) && w.standing(b) && BUILDINGS[b.kind].trains.includes(c.kind),
     );
     if (back) {
       const b = l.filter((q) => q.queue.at(-1)?.kind === c.kind).at(-1);
@@ -369,7 +369,7 @@ export function control(o: {
     const given = new Map<Building, number>();
     const busy = (b: Building) => b.queue.length + (given.get(b) ?? 0);
     const { supplies, fuel } = UNITS[c.kind];
-    const st = w.store[me];
+    const st = w.purse(me, by);
     for (let i = 1; i <= (many ? 5 : 1); i++) {
       if (st.supplies < supplies * i || st.fuel < fuel * i) break;
       const b =
@@ -422,7 +422,7 @@ export function control(o: {
   };
   ui.onIdle = () => {
     const idle = w.live.filter(
-      (u) => u.side === me && !u.dead && u.kind === 'engineer' && u.task !== 'work',
+      (u) => mine(u) && !u.dead && u.kind === 'engineer' && u.task !== 'work',
     );
     if (!idle.length) return;
     pick(idle);
@@ -449,10 +449,11 @@ export function control(o: {
     } else if (e.code === 'KeyR') {
       turn = (facing() + EIGHTH) & 65535;
       turned = true;
-    } else if (e.code === 'KeyT')
+    } else if (e.code === 'KeyT') {
       // Everyone who fights.
-      pick(w.live.filter((u) => u.side === me && !u.dead && u.kind !== 'engineer' && fights(u)));
-    else if (e.code === 'KeyB') ui.onIdle();
+      pick(w.live.filter((u) => mine(u) && !u.dead && u.kind !== 'engineer' && fights(u)));
+      o.did('all');
+    } else if (e.code === 'KeyB') ui.onIdle();
   });
   const go = (l: Unit[]) => {
     const x = l.reduce((a, u) => a + u.x, 0) / l.length / M;
@@ -522,7 +523,7 @@ export function control(o: {
     /** The groups of a battle that is gone on with. */
     regroup(l: readonly (readonly [number, readonly number[]])[]) {
       for (const [n, ids_] of l) {
-        const g = ids_.map((i) => w.units[i]).filter((u) => u && u.side === me && !u.dead);
+        const g = ids_.map((i) => w.units[i]).filter((u) => u && mine(u) && !u.dead);
         if (g.length) groups.set(n, g);
       }
     },
@@ -616,7 +617,7 @@ export function control(o: {
         const s = under(mouse.x, mouse.y);
         const r = { he: 17, smoke: 22, eyes: 130 }[ui.armed.kind];
         if (s) {
-          const ok = w.ready(me, ui.armed.kind, mm(s.x), mm(s.z));
+          const ok = w.ready(me, ui.armed.kind, mm(s.x), mm(s.z), by);
           marks.round(s.x, s.z, r, ok ? COL.pick : COL.no, 0.6, 3);
         }
       }

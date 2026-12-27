@@ -184,6 +184,11 @@ describe('playing with friends', () => {
       { ...good, past: {} },
       { ...good, war: { ...war, setup: { ...war.setup, map: 'strazna' } } },
       { ...good, war: { ...war, setup: { ...war.setup, computer: [null, 'god'] } } },
+      { ...good, war: { ...war, setup: { ...war.setup, duo: 1 } } },
+      {
+        ...good,
+        war: { ...war, setup: { ...war.setup, duo: true, armies: ['rebel', 'regular'] } },
+      },
     ])
       expect(get(bad)).toThrow();
   });
@@ -216,6 +221,39 @@ describe('playing with friends', () => {
     expect(b.g.war.units[0].speed).toBeGreaterThan(0);
   });
 
+  it('gives each of two an army, and the computer the one nobody leads', async () => {
+    const { host, join, cut } = await party();
+    host.duo = true;
+    const bo = await join('Bo');
+    host.start();
+    expect(bo.room).toMatchObject({ duo: true, live: true });
+    const setup = { seed: 7, computer: [null, 'easy'], duo: true } as const;
+    const from = game(field, { ...setup, computer: [null, 'easy'] }).save();
+    const [a, b] = [screen(host, 7, from), screen(bo, 7, from)];
+    const round = (n: number) => {
+      a.play(n);
+      host.flush();
+      b.play(1e9);
+      expect(b.g.war.hash()).toBe(a.g.war.hash());
+    };
+    round(5);
+    expect(a.g.two!.man).toEqual([true, true]);
+    const men = (by: number) =>
+      a.g.war.live.filter((u) => !u.side && u.by === by && u.kind === 'rifle').map((u) => u.id);
+    // He says it is for the host's army: it is for his own all the same.
+    bo.give({ ...go(200000, 0, [men(0)[0], men(1)[0]]), by: 0 } as Order);
+    round(5);
+    expect(a.g.war.units[men(0)[0]].task).toBe('idle');
+    expect(a.g.war.units[men(1)[0]].task).toBe('go');
+    cut();
+    a.play(10);
+    expect(a.g.two!.man).toEqual([true, false]);
+    b.play(1e9);
+    bo.alone();
+    b.play(5);
+    expect(b.g.two!.man).toEqual([false, true]);
+  });
+
   it('turns away another version and a fifth player', async () => {
     const { host, join } = await party();
     expect((await join('Old', 'a')).refused).toBe('build');
@@ -238,6 +276,12 @@ describe('playing with friends', () => {
     ])
       expect(order(bad)).toBeNull();
     expect(parse({ t: 'f', to: 5, l: [[1, { k: 'win' }]] })).toBeNull();
+    // Of two: whose it is, and who is there, which only the host says.
+    expect(order({ ...o, by: 1 })).toEqual({ ...o, by: 1 });
+    expect(order({ ...o, by: 2 })).toBeNull();
+    const man = { k: 'man', by: 1, on: true };
+    expect(parse({ t: 'f', to: 5, l: [[1, man]] })).not.toBeNull();
+    expect(parse({ t: 'give', o: man })).toBeNull();
   });
 
   it('sends an order to thousands in one message, and keeps who is named first', () => {

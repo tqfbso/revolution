@@ -402,6 +402,35 @@ friends can keep it. They type a name and join, before the start or in the middl
 - Each sees where the others look (small map) and what they have selected (rings in their colour), and
   Alt-click points out a spot.
 
+## A battle for two
+
+A third choice on the first sheet, next to the single battle and the campaign (decision 018). Asked for
+by Fabio on 27 December 2026, after a first evening with a brother: the shared base worked but was
+slow, and the brother did not know what to do. The rules are in `src/sim/front/duo.ts`, with every
+number at the top; the words of the goals in `src/front/goal.ts`.
+
+- **Each has a base, an army and a purse**, one on the south bank and one on the north-east bank of
+  Brodna, about as far from the bridgehead. A `Seat` (`by`, 0 or 1) says whose a unit, a building or an
+  order is. Income goes to both in full, so nobody waits for the other. Either may repair the other's
+  buildings, and what a building asks for may be the other one's.
+- **One goal at a time**, seven in all: clear both banks, take the bridgehead together, hold it for two
+  minutes, take a side of the town each, the square together, the station together, their command post.
+  "Together" means at least three soldiers of each are there. Each goal brings supplies and new units.
+- **The enemy is no commander.** He holds the places and sends waves at the goal of the moment, from
+  where nobody looks. The level sets their size and how many guard. He never goes for the bases, so
+  whoever only builds for a while loses nothing.
+- **Fast from the start**: a barracks and a motor pool stand already, training takes half the time,
+  income is doubled. Units move and fight as everywhere else. The computer, playing both armies with up
+  to 160 each, has 150 units a side after four minutes and wins on Easy after about 15, on Normal
+  after 21. On Hard it had not won after 30.
+- **Nobody has to look for the last man in hiding**: where the two are five to one in a place, he does
+  not hold it. A bunker still has to be destroyed.
+- **Whoever is missing is played by the computer**, which keeps to 80 units and goes where the goal is.
+  A friend takes over when they join, and it takes over when they leave. The host tells the war with a
+  `man` order. A third and a fourth player share the first and the second army.
+- `npx vite-node tools/front/duo.ts 1 25 easy both quiet` plays one without a screen;
+  `DUO=1 node tools/front/coopcheck.mjs` plays it in browsers. `/v2/front/?two` opens the sheet on it.
+
 ## Saving a battle
 
 A battle can be left and gone on with another evening. What is saved is the war itself and not the
