@@ -166,7 +166,9 @@ async function start(): Promise<void> {
   const quality = readQuality(params);
   // The frame governor (governor.ts): a pixel budget per graphics level, then detail
   // traded for frame rate under load. `?scale=fixed` switches the trading off.
-  const governor = new Governor(quality, params.get('scale') !== 'fixed');
+  // The remaster has a finer hand on that (command/steady.ts) and leaves the canvas as it is.
+  const fixed = params.get('scale') === 'fixed';
+  const governor = new Governor(quality, !fixed && !REMASTER);
   let maxRatio = ratioFor(quality, window.innerWidth, window.innerHeight, window.devicePixelRatio);
   let ratio = maxRatio;
   renderer.setPixelRatio(ratio);
@@ -817,6 +819,7 @@ async function start(): Promise<void> {
           fog: weather === WEATHER_FOG,
         },
         air!,
+        quality === 'low',
         match.armies.map((_, t) => factionOf(t)),
         myTeam,
       )
@@ -1267,6 +1270,7 @@ async function start(): Promise<void> {
       stage.look(rts.camera);
       stage.step(structures, dt);
       stage.render();
+      if (!fixed && !perfTest.running) hud.stats.scale = stage.pace(now, dtMs);
     } else if (pipeline && held.post) pipeline.render();
     else renderer.render(scene, rts.camera);
     const c5 = performance.now();

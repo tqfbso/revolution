@@ -3,6 +3,7 @@ name: Pages
 # Publishes the site once CI has passed on a push to main or to v2:
 #   /            the game as it is on main (Revolution I)
 #   /heartland/  the same code built as Revolution: Heartland (HEARTLAND=1)
+#   /remaster/   the same game with the look and sound of The Velna (REMASTER=1)
 #   /v2/         the preview of the v2 branch (Revolution II)
 # All are built every time, so no push wipes another's part. A workflow_run job
 # always runs from the default branch, which is the only one the Pages environment admits.
@@ -42,13 +43,14 @@ jobs:
         with:
           node-version: 22
       # The menu corner shows the commit each part was built from.
-      - name: Build main, and Heartland from the same code
+      - name: Build main, Heartland and the remaster from the same code
         working-directory: one
         run: |
           npm ci
           export GITHUB_SHA=$(git rev-parse HEAD)
           npm run build
           HEARTLAND=1 npx vite build --outDir dist-heartland
+          REMASTER=1 npx vite build --outDir dist-remaster
       - name: Build v2
         working-directory: two
         run: |
@@ -57,6 +59,7 @@ jobs:
       - run: |
           mv one/dist site
           mv one/dist-heartland site/heartland
+          mv one/dist-remaster site/remaster
           mv two/dist site/v2
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:

@@ -32,6 +32,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: HEARTLAND=1 npx vite build --outDir dist-heartland
+      - run: REMASTER=1 npx vite build --outDir dist-remaster
 
   # The sim must give the same game in every JavaScript engine (lockstep co-op between
   # browsers): the golden games are played in Node, Chromium, Firefox and WebKit.

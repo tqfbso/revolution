@@ -14,6 +14,7 @@ import { houses } from './command/houses';
 import { light } from './command/light';
 import { plots } from './command/plots';
 import { sight } from './command/sight';
+import { steady } from './command/steady';
 import { drawStreet, layStreet } from './command/street';
 import { cell, ways } from './command/ways';
 import { season } from './command/weather';
@@ -22,8 +23,12 @@ import { type Forces, forces } from './forces';
 import { homes, type Town } from './homes';
 import { HALF, openWorld, toX, UNIT } from './world';
 
-/** The most pixels the scene is drawn with, before it is enlarged to the page. */
+/** The most pixels the scene is drawn with, before it is enlarged to the page; and on the lowest
+ * graphics level. */
 const PIXELS = 4.6e6;
+const FEWEST = 2.2e6;
+/** the coarsest it is ever drawn, as a share of that along one side */
+const LEAST = 0.55;
 
 export interface Stage {
   /** what the game draws over the land, in its own units */
@@ -38,6 +43,8 @@ export interface Stage {
   look(camera: THREE.PerspectiveCamera): void;
   step(structures: StructureView, dt: number): void;
   render(): void;
+  /** Draws finer or coarser to keep the picture smooth; how fine it is now, 1 at most. */
+  pace(now: number, since: number): number;
 }
 
 export async function openStage(
@@ -47,6 +54,8 @@ export async function openStage(
   fog: Fog,
   sky: { night: boolean; rain: boolean; snow: boolean; fog: boolean },
   air: Air,
+  /** the lowest graphics level */
+  low: boolean,
   /** the faction of each army, and which of them is the player's */
   factions: readonly number[],
   mine: number,
@@ -93,7 +102,18 @@ export async function openStage(
   over.scale.setScalar(1 / UNIT);
   over.position.set(toX(0), 0, toX(0));
   scene.add(over);
-  const day = light(renderer, scene, eye, { shadow: 2048, samples, pixels: PIXELS });
+  const day = light(renderer, scene, eye, {
+    shadow: low ? 1024 : 2048,
+    samples,
+    pixels: low ? FEWEST : PIXELS,
+  });
+  let share = 1;
+  const setShare = (k: number) => {
+    day.share((share = k));
+    // No coarser to go: shadows a frame older are the next least missed.
+    day.shadowsEvery = k > LEAST ? 2 : 3;
+  };
+  const even = steady(() => share, setShare, { least: LEAST });
 
   return {
     over,
@@ -126,6 +146,10 @@ export async function openStage(
     render() {
       if (day.behind(performance.now())) return;
       day.render();
+    },
+    pace(now, since) {
+      even.frame(now, since, day.took);
+      return share;
     },
   };
 }
