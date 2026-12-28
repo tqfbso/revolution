@@ -114,6 +114,9 @@ export function layStreet(town: Town, w: Ways): Street {
   return out;
 }
 
+/** metres a side of the ground whose fences, lamps and cars are drawn together */
+const BLOCK = 240;
+
 export async function drawStreet(town: Town, s: Street): Promise<THREE.Group> {
   const group = new THREE.Group();
   const pose = new THREE.Matrix4();
@@ -127,16 +130,25 @@ export async function drawStreet(town: Town, s: Street): Promise<THREE.Group> {
     list: Spot[],
     extra?: THREE.Matrix4,
   ) => {
-    if (!list.length) return null;
-    const mesh = new THREE.InstancedMesh(g, m, list.length);
-    list.forEach((p, i) => {
-      pose.compose(at.set(p.x, town.ground(p.x, p.z), p.z), q.setFromAxisAngle(up, p.a), one);
-      mesh.setMatrixAt(i, extra ? pose.multiply(extra) : pose);
+    // By the block of ground they stand on, so that what is out of sight is not drawn.
+    const blocks = new Map<string, Spot[]>();
+    for (const p of list) {
+      const key = `${Math.floor(p.x / BLOCK)},${Math.floor(p.z / BLOCK)}`;
+      const here = blocks.get(key);
+      if (here) here.push(p);
+      else blocks.set(key, [p]);
+    }
+    return [...blocks.values()].map((here) => {
+      const mesh = new THREE.InstancedMesh(g, m, here.length);
+      here.forEach((p, i) => {
+        pose.compose(at.set(p.x, town.ground(p.x, p.z), p.z), q.setFromAxisAngle(up, p.a), one);
+        mesh.setMatrixAt(i, extra ? pose.multiply(extra) : pose);
+      });
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+      return { mesh, here };
     });
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-    return mesh;
   };
   const mat = plain();
   // Pieces three metres long, running along z.
@@ -192,14 +204,17 @@ export async function drawStreet(town: Town, s: Street): Promise<THREE.Group> {
   gltf.scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const m = o.material as THREE.MeshStandardMaterial;
-    const mesh = many(
+    const cars = many(
       o.geometry as THREE.BufferGeometry,
       m,
       s.cars,
       new THREE.Matrix4().multiplyMatrices(turn, o.matrixWorld),
     );
-    if (mesh && m.name === 'paint')
-      s.cars.forEach((c, i) => mesh.setColorAt(i, tint.set(PAINT[c.kind])));
+    for (const { mesh, here } of cars) {
+      // The body's shadow holds those of the wheels and lamps.
+      mesh.castShadow = m.name === 'paint';
+      if (m.name === 'paint') here.forEach((c, i) => mesh.setColorAt(i, tint.set(PAINT[c.kind])));
+    }
   });
   return group;
 }

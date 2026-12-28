@@ -1,4 +1,12 @@
 import * as THREE from 'three/webgpu';
+import { REMASTER } from './remaster';
+
+/**
+ * What a list rewritten every frame is marked as. Marked as dynamic, three sends the whole of it
+ * again for every mesh and every pass that draws from it, however little is in use; left static, it
+ * sends the part in use once, when `needsUpdate` says so. The remaster draws far more of them.
+ */
+export const SENT = REMASTER ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage;
 
 /**
  * One instanced draw call whose contents are rewritten every frame. Per instance: a matrix
@@ -30,10 +38,10 @@ export class Batch {
     this.size = Math.min(start, capacity);
     this.t = new Float32Array(this.size * 4);
     this.tint = new THREE.InstancedBufferAttribute(this.t, 4);
-    this.tint.setUsage(THREE.DynamicDrawUsage);
+    this.tint.setUsage(SENT);
     geometry.setAttribute('aTint', this.tint);
     this.mesh = new THREE.InstancedMesh(geometry, material, this.size);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.instanceMatrix.setUsage(SENT);
     this.mesh.frustumCulled = false; // culled per instance on the CPU instead
     this.mesh.matrixAutoUpdate = false;
     this.mesh.count = 0;
@@ -59,11 +67,11 @@ export class Batch {
     geometry.setIndex(old.geometry.index);
     for (const g of old.geometry.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
     this.tint = new THREE.InstancedBufferAttribute(t, 4);
-    this.tint.setUsage(THREE.DynamicDrawUsage);
+    this.tint.setUsage(SENT);
     geometry.setAttribute('aTint', this.tint);
     const mesh = new THREE.InstancedMesh(geometry, old.material, size);
     mesh.instanceMatrix = new THREE.InstancedBufferAttribute(m, 16);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceMatrix.setUsage(SENT);
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.count = old.count;

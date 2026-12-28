@@ -1,7 +1,7 @@
 // Draws many copies of one model from a list of numbers per copy. Everything a copy needs comes
 // in one buffer, because WebGPU allows only eight buffers to a mesh.
 import * as THREE from 'three/webgpu';
-import { instancedDynamicBufferAttribute } from 'three/tsl';
+import { instancedBufferAttribute } from 'three/tsl';
 
 /** What is only there to throw a shadow is on this layer, which the eye does not see. */
 export const SHADOW_ONLY = 1;
@@ -35,10 +35,11 @@ export class Crowd {
     const g = copies(from);
     this.data = new Float32Array(max * vecs * 4);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, vecs * 4, 1);
-    this.buffer.setUsage(THREE.DynamicDrawUsage);
+    // Not marked as dynamic: three would then send the whole of it again for every mesh and every
+    // pass that draws from it, many times a frame, instead of the part in use once.
     for (let i = 0; i < vecs; i++)
       this.slots.push(
-        instancedDynamicBufferAttribute(
+        instancedBufferAttribute(
           this.buffer as unknown as THREE.BufferAttribute,
           'vec4',
           vecs * 4,
@@ -87,6 +88,31 @@ export class Crowd {
     this.buffer.clearUpdateRanges();
     this.buffer.addUpdateRange(0, this.count * this.vecs * 4);
     this.buffer.needsUpdate = true;
+  }
+}
+
+/** How far off the full model of something is still drawn: `far` as a rule, and nearer where many
+ * stand close by, so that not many more than `room` are ever drawn in full. */
+export class Edge {
+  at: number;
+  private away: number[] = [];
+  constructor(
+    readonly far: number,
+    readonly room: number,
+    readonly least: number,
+  ) {
+    this.at = far;
+  }
+  see(away: number) {
+    if (away < this.far) this.away.push(away);
+  }
+  /** After each has been seen. It moves slowly, for no model may change back and forth. */
+  settle() {
+    const { away, room, far, least } = this;
+    let want = far;
+    if (away.length > room) want = Math.max(least, away.sort((a, b) => a - b)[room]);
+    this.at += (want - this.at) * 0.12;
+    away.length = 0;
   }
 }
 

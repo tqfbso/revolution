@@ -165,6 +165,8 @@ const PLASTER: [number, number, number] = [0.52, 0.47, 0.41];
 const MOST = { blasts: 36, skirts: 20, flames: 110, sparks: 220, puffs: 240 };
 /** the most clouds of smoke and dust in the air */
 const PUFFS = 1700;
+/** how dense a cloud must be to be drawn */
+const GONE = 0.025;
 /** m from the eye within which small arms smoke and stir up dust */
 const FINE = 230;
 /** a light wind from the west */
@@ -1035,15 +1037,18 @@ export async function effects(ground: (x: number, z: number) => number) {
       for (const c of clouds) c.begin();
       for (const p of puffs) {
         const c = clouds[p.sheet];
+        const t = p.age / p.life;
+        const rise = p.sheet === 0 ? 1 : Math.min(1, p.age * (p.life > 10 ? 1.4 : 6));
+        const fall = p.sheet === 2 ? Math.min(1, (1 - t) * 4) : 1 - t * t;
+        // The last of a cloud is its widest, and hardly to be seen: it goes a little sooner.
+        const alpha = p.alpha * rise * fall - GONE;
+        if (alpha <= 0 && p.heat <= 0) continue;
         const k = c.next();
         if (k < 0) continue;
-        const t = p.age / p.life;
         let f: number;
         if (p.sheet === 0) f = Math.min(62.9, 64 * Math.pow(p.age / 4.5, 1 / 1.6));
         else if (p.sheet === 2) f = (p.start + (p.age / 1.6) * 64) % 63;
         else f = 4 + t * 58;
-        const rise = p.sheet === 0 ? 1 : Math.min(1, p.age * (p.life > 10 ? 1.4 : 6));
-        const fall = p.sheet === 2 ? Math.min(1, (1 - t) * 4) : 1 - t * t;
         const d = c.data;
         d[k] = p.x;
         d[k + 1] = p.y;
@@ -1051,7 +1056,7 @@ export async function effects(ground: (x: number, z: number) => number) {
         d[k + 3] = p.size;
         d[k + 4] = p.turn;
         d[k + 5] = f;
-        d[k + 6] = p.alpha * rise * fall;
+        d[k + 6] = Math.max(0, alpha);
         d[k + 7] = p.floor;
         d[k + 8] = p.r;
         d[k + 9] = p.g;
@@ -1235,8 +1240,15 @@ export async function effects(ground: (x: number, z: number) => number) {
         tint.set(b.col).toArray(col, i * 3);
       });
       lumps.count = bits.length;
-      lumps.instanceMatrix.needsUpdate = true;
-      lumps.instanceColor!.needsUpdate = true;
+      if (!bits.length) return;
+      for (const [a, n] of [
+        [lumps.instanceMatrix, 16],
+        [lumps.instanceColor!, 3],
+      ] as const) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, bits.length * n);
+        a.needsUpdate = true;
+      }
     },
   };
   const pose = new THREE.Matrix4();
