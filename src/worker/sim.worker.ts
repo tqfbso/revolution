@@ -119,6 +119,8 @@ let paused = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 /** The state of the field works (World.worksRev) the client was last told about. */
 let worksSent = -1;
+/** The tick they were last sent on: at most every other tick (whatever the game speed). */
+let worksAt = -1;
 /** How many felled cells (World.felledCount) the client was last told about. */
 let felledSent = 0;
 
@@ -129,6 +131,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     race = msg.chapter === undefined ? undefined : new ControlRace(msg.chapter);
     hold = LARGE && msg.match.scenario === 'skirmish' ? new Hold() : undefined;
     worksSent = -1;
+    worksAt = -1;
     felledSent = 0;
     seat = msg.seat;
     me = msg.match.players[seat]?.army ?? 0;
@@ -493,8 +496,11 @@ function postSnapshot(w: World, simMs: number): void {
     bases: Int32Array.from(bases),
     simMs,
   };
-  if (w.worksRev !== worksSent && w.tick % 2 === 0) {
+  // (It used to be on even ticks only: at double speed every snapshot can fall on an odd
+  // tick, and the works were then never sent.)
+  if (w.worksRev !== worksSent && (worksAt < 0 || w.tick - worksAt >= 2 || w.tick < worksAt)) {
     worksSent = w.worksRev;
+    worksAt = w.tick;
     const works = new Int32Array(w.workCount * 2);
     for (let k = 0; k < w.workCount; k++) {
       const c = w.workCells[k];
