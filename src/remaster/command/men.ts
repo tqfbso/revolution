@@ -19,7 +19,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { fbm } from '../client/noisetex';
-import { Crowd, pack } from './crowd';
+import { Crowd, Edge, pack } from './crowd';
 import { BASE, model, picture } from './models';
 
 type F = THREE.Node<'float'>;
@@ -101,6 +101,8 @@ export const GROWN = 1.2;
 const FAR = 170;
 /** the most of one side drawn with each of the three models; who finds no room gets the next */
 const MOST = [90, 420, 4000];
+/** the most of all sides together drawn in full, more or less */
+const FULL = 110;
 
 export interface MenView {
   group: THREE.Group;
@@ -267,6 +269,7 @@ export async function menView(names: readonly Look[]): Promise<MenView> {
     const j = c.loop ? (i + 1) % c.n : Math.min(i + 1, c.n - 1);
     return [c.at + i, c.at + j, t - i];
   };
+  const edge = new Edge(NEAR, FULL, 24);
   const frustum = new THREE.Frustum();
   const mat = new THREE.Matrix4();
   const ball = new THREE.Sphere(new THREE.Vector3(), 6);
@@ -288,7 +291,8 @@ export async function menView(names: readonly Look[]): Promise<MenView> {
         const away = camera.position.distanceTo(ball.center) * zoom;
         let c = crowds[f.side];
         let k = -1;
-        for (let l = away < NEAR ? 0 : away < FAR ? 1 : 2; l < 3 && k < 0; l++)
+        edge.see(away);
+        for (let l = away < edge.at ? 0 : away < FAR ? 1 : 2; l < 3 && k < 0; l++)
           k = (c = crowds[f.side + l * N]).next();
         if (k < 0) continue;
         const [i, j, t] = frames(f);
@@ -311,6 +315,7 @@ export async function menView(names: readonly Look[]): Promise<MenView> {
         d[k + 14] = f.slopeX * f.lying;
         d[k + 15] = f.slopeZ * f.lying;
       }
+      edge.settle();
       for (const c of crowds) c.end();
     },
   };

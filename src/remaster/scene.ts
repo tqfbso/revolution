@@ -44,6 +44,9 @@ export interface Stage {
   look(camera: THREE.PerspectiveCamera): void;
   step(structures: StructureView, dt: number): void;
   render(): void;
+  /** Draws once whatever can turn up in the battle, so that nothing has to be made ready in the
+   * middle of it: the first shell, or the first look at the men from near by, stopped the game. */
+  warm(): Promise<void>;
   /** Draws finer or coarser to keep the picture smooth; how fine it is now, 1 at most. */
   pace(now: number, since: number): number;
 }
@@ -146,8 +149,35 @@ export async function openStage(
     },
     render() {
       if (day.behind(performance.now())) return;
-      day.fast = army.fast;
+      // Only while there is time to spare: a picture that comes late shakes more than a shadow.
+      day.fast = army.fast && share === 1;
       day.render();
+    },
+    async warm() {
+      const undo: (() => void)[] = [];
+      for (const part of scene.children) {
+        if (part === over) continue;
+        part.traverse((o) => {
+          const { visible, frustumCulled } = o;
+          undo.push(() => Object.assign(o, { visible, frustumCulled }));
+          Object.assign(o, { visible: true, frustumCulled: false });
+          const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined;
+          if (g?.isInstancedBufferGeometry && !g.instanceCount) {
+            g.instanceCount = 1;
+            undo.push(() => (g.instanceCount = 0));
+          }
+          if (o instanceof THREE.InstancedMesh && !o.count) {
+            o.count = 1;
+            undo.push(() => (o.count = 0));
+          }
+        });
+      }
+      await day.compile();
+      const every = day.shadowsEvery;
+      day.shadowsEvery = 1;
+      day.render();
+      day.shadowsEvery = every;
+      for (const f of undo) f();
     },
     pace(now, since) {
       even.frame(now, since, day.took);

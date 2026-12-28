@@ -17,7 +17,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { fbm } from '../client/noisetex';
-import { Crowd, pack } from './crowd';
+import { Crowd, Edge, pack } from './crowd';
 import { BASE, model, picture } from './models';
 
 type F = THREE.Node<'float'>;
@@ -106,6 +106,9 @@ const MAKES: readonly Make[] = ['tank', 'tank_e', 'ifv', 'ifv_e', 'lorry'];
 /** metres to where the plain model and the plainest take over, and the most drawn with each */
 const AWAY = [130, 320];
 const MOST = [40, 90, 600];
+/** the most of all makes together drawn in full, more or less: each has as many corners as eighty
+ * men */
+const FULL = 30;
 
 /** Draws vehicles of these makes, and loads no others. */
 export async function machineView(makes = MAKES): Promise<MachineView> {
@@ -247,6 +250,7 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
       crowds.set(make, set);
     }),
   );
+  const edge = new Edge(AWAY[0], FULL, 55);
   const frustum = new THREE.Frustum();
   const mat = new THREE.Matrix4();
   // Wide enough that the shadow of one just out of the picture still falls into it.
@@ -266,7 +270,8 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
         ball.center.copy(v);
         if (!frustum.intersectsSphere(ball)) return;
         const set = crowds.get(o.make)!;
-        let l = away < AWAY[0] ? 0 : away < AWAY[1] ? 1 : 2;
+        edge.see(away);
+        let l = away < edge.at ? 0 : away < AWAY[1] ? 1 : 2;
         let k = set[l].next();
         while (k < 0 && l < 2) k = set[++l].next();
         if (k < 0) return;
@@ -293,6 +298,7 @@ export async function machineView(makes = MAKES): Promise<MachineView> {
           k,
         );
       });
+      edge.settle();
       for (const set of crowds.values()) for (const c of set) c.end();
     },
   };

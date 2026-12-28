@@ -1171,6 +1171,11 @@ async function start(): Promise<void> {
       beep: () => sound.alert(1),
     });
   }
+  if (stage) {
+    stage.look(rts.camera);
+    await stage.warm();
+    last = performance.now();
+  }
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dtMs = now - last;

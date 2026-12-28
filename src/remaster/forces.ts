@@ -172,7 +172,6 @@ function mortar(): THREE.InstancedMesh {
     new THREE.MeshStandardNodeMaterial({ color: 0x33372c, roughness: 0.6 }),
     200,
   );
-  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   m.frustumCulled = false;
   m.castShadow = true;
   m.count = 0;
@@ -743,7 +742,7 @@ export async function forces(
       air.draw(flying, camera);
       drones.end();
       tubes.visible = tubes.count > 0;
-      tubes.instanceMatrix.needsUpdate = true;
+      if (tubes.count) tubes.instanceMatrix.needsUpdate = true;
     },
   };
   return view;

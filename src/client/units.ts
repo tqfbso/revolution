@@ -87,7 +87,7 @@ import {
   NO_AIM,
   type Snapshot,
 } from '../worker/protocol';
-import { Batch } from './batch';
+import { Batch, SENT } from './batch';
 import { ARM_MG, ARM_RIFLE, ARM_TUBE, Soldiers, stillPose } from './soldiers';
 import { CREW, WEAPON_LAUNCHER, WEAPON_MORTAR, serve } from './drills';
 import { Bodies } from './bodies';
@@ -705,7 +705,7 @@ export class UnitView {
     ringMaterial.opacity = 0.9;
     ringMaterial.depthWrite = false;
     this.rings = new THREE.InstancedMesh(ringGeometry, ringMaterial, MAX_UNITS);
-    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.instanceMatrix.setUsage(SENT);
     this.rings.frustumCulled = false;
     this.rings.count = 0;
     this.group.add(this.rings);
