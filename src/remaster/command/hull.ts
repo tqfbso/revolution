@@ -54,8 +54,16 @@ export const body = (make: Make, id: number, shot: number, burnt = 0): Body => (
   fresh: true,
 });
 
-/** how closely it follows the rules: about a fifth of a second behind them */
-const GRIP = 9;
+/** How closely it follows the rules: an eighth of a second behind them. The Velna's hulls have half
+ * of this; these drive three times as fast and would trail a whole length behind their own rings. */
+const GRIP = 16;
+/** Metres it may be behind before it is simply put there, and seconds of its own pace on top. Fast
+ * hulls must never come near this by driving, or they leap along the road. */
+const LOST = 8;
+const LATE = 0.5;
+/** the most of a link its tracks run on from one picture to the next: past half of one they would
+ * seem to flicker or to run backwards */
+const LINK = 0.42;
 /** metres a bump lifts one end of it, off the road and on it */
 const ROUGH = 0.055;
 const EVEN = 0.01;
@@ -79,7 +87,8 @@ export interface Ridden {
   speed: number;
 }
 
-/** `soft`: how much it gives on its springs. */
+/** `soft`: how much it gives on its springs. `link`: metres from one link of its tracks to the next,
+ * 0 on wheels. */
 export function ride(
   o: Body,
   t: Ridden,
@@ -87,13 +96,16 @@ export function ride(
   height: (x: number, z: number) => number,
   road: boolean,
   soft: number,
+  link = 0,
 ): void {
-  if (o.fresh || Math.abs(t.x - o.px) + Math.abs(t.z - o.pz) > 6) {
-    o.px = t.x;
-    o.pz = t.z;
+  const lost = LOST + LATE * Math.max(t.speed, Math.hypot(o.vx, o.vz));
+  if (o.fresh || Math.hypot(t.x - o.px, t.z - o.pz) > lost) {
     o.yaw = t.yaw;
     o.vx = Math.sin(t.yaw) * t.speed;
     o.vz = Math.cos(t.yaw) * t.speed;
+    // As far behind as it drives, or it would brake for a moment whenever it comes into view.
+    o.px = t.x - (o.vx * 2) / GRIP;
+    o.pz = t.z - (o.vz * 2) / GRIP;
     o.turning = 0;
     o.pace = t.speed;
   } else {
@@ -151,8 +163,9 @@ export function ride(
     .multiply(turn.setFromEuler(tilt.set(o.pitch, 0, o.roll)));
 
   const spin = o.turning * dt * 1.4;
-  o.runL += pace * dt - spin;
-  o.runR += pace * dt + spin;
+  const most = link ? link * LINK : Infinity;
+  o.runL += Math.max(-most, Math.min(most, pace * dt - spin));
+  o.runR += Math.max(-most, Math.min(most, pace * dt + spin));
   // Front wheels point where the hull is going round to; hard over when it turns on the spot.
   const lock =
     Math.atan((o.turning * 4.4) / Math.max(1.5, Math.abs(pace))) * (pace < -0.3 ? -1 : 1);

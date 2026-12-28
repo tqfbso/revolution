@@ -133,6 +133,8 @@ export interface Light {
   sun: SunLight;
   /** draws each half of the shadows on one frame in so many; 0 leaves them as they are */
   shadowsEvery: number;
+  /** draws the near half with every picture all the same, while there is time for two of them */
+  fast: boolean;
   /** 0 the scene, 1 faded to the paper of the map */
   veil: { value: number };
   render(): void;
@@ -301,6 +303,7 @@ export function light(
   const self: Light = {
     sun,
     shadowsEvery: 2,
+    fast: false,
     veil,
     get took() {
       const t = took;
@@ -324,7 +327,7 @@ export function light(
       dome.position.copy(camera.position);
       if (self.shadowsEvery) {
         const k = beat++ % self.shadowsEvery;
-        turn.near = k === 0;
+        turn.near = k === 0 || (self.fast && self.shadowsEvery < 3);
         turn.far = k === 1 || self.shadowsEvery === 1;
         if (turn.both) turn.both = false;
         else if (turn.near || turn.far) sun.shadow.needsUpdate = true;
