@@ -174,24 +174,43 @@ export class Input {
       this.select(s.x, s.y, e.clientX, e.clientY, e.shiftKey, e.ctrlKey || e.metaKey);
     });
     window.addEventListener('keydown', (e) => {
+      // Typing in a box (a name, a setting) is not an order.
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       const digit = /^Digit[0-9]$/.test(e.code) ? Number(e.code[5]) : -1;
+      // With Ctrl, Cmd or Alt held a letter is the browser's or the system's (Ctrl+F is
+      // find, not smoke). Groups (any modifier with a digit) and Ctrl+A are ours.
+      const mod = e.ctrlKey || e.metaKey || e.altKey;
+      if (mod && digit < 0 && e.code !== 'KeyA' && e.code !== 'Escape') return;
       if (digit >= 0) {
         e.preventDefault();
         this.controlGroup(digit, e.ctrlKey || e.altKey || e.metaKey, e.shiftKey);
       } else if (e.code === 'Escape' && this.pick) {
         this.ask(null);
       } else if (e.code === 'Escape') {
+        // Esc puts down whatever is in hand; only with nothing in hand (and no panel to
+        // close) does it clear the selection.
+        const held =
+          card.armed !== '' ||
+          card.ambush ||
+          card.drawingAmbush ||
+          card.roof ||
+          card.entrench ||
+          card.demolish ||
+          this.drawing ||
+          card.placing >= 0 ||
+          card.tool !== 0;
         card.arm('');
         card.cancelAmbush();
-        card.roof = false;
+        card.roof = card.entrench = card.demolish = false;
         this.drawing = false;
         if (card.placing >= 0) card.cancelPlacing();
         else if (card.tool !== 0) card.cancelTool();
-        else {
+        if (!held && !this.onEscape()) {
           units.setSelected([], false);
           card.select(-1);
         }
-      } else if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && units.selectedCount > 0) {
+      } else if (e.code === 'KeyC' && units.selectedCount > 0) {
         this.armAttackMove(!this.attackMoveArmed);
       } else if (e.code === 'KeyG' && units.selectedCount > 0) card.toggleFire();
       else if (e.code === 'Comma' && units.selectedCount > 0) card.cycleShape();
@@ -464,6 +483,8 @@ export class Input {
 
   /** Tells the player something about an order just given, at a place (set by the client). */
   say: (text: string, x: number, z: number) => void = () => {};
+  /** Esc with nothing of the card's in hand: closes a panel if one is open (true if it did). */
+  onEscape: () => boolean = () => false;
 
   private enemyBase(structure: number): boolean {
     const team = this.structures.baseTeam[structure];

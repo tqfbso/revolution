@@ -489,8 +489,9 @@ async function start(): Promise<void> {
             ? coop.duties.map((d, k) => ({
                 name: k === coop.seat ? `${coop.names[k]} (you)` : coop.names[k],
                 role: DUTIES[d] ?? DUTIES[0],
+                army: coop.teams[k] ?? 0,
               }))
-            : [{ name: 'You', role: DUTIES[0] }],
+            : [{ name: 'You', role: DUTIES[0], army: units.playerTeam }],
         {
           armies,
           label: matchLabel(match),
@@ -534,7 +535,6 @@ async function start(): Promise<void> {
   });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP' && !e.ctrlKey && !e.metaKey) production.toggle();
-    else if (e.code === 'Escape' && production.open) production.toggle(false);
   });
   card.hungry = () => supply.hungry;
   card.paradrop = () =>
@@ -1085,6 +1085,18 @@ async function start(): Promise<void> {
     if (helpEl) helpEl.style.display = helpEl.style.display === 'block' ? 'none' : 'block';
   };
   document.getElementById('help-toggle')?.addEventListener('click', toggleHelp);
+  // Esc closes the production centre or the help first; the selection stays.
+  input.onEscape = () => {
+    if (production.open) {
+      production.toggle(false);
+      return true;
+    }
+    if (helpEl?.style.display === 'block') {
+      helpEl.style.display = 'none';
+      return true;
+    }
+    return false;
+  };
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'F1') return;
     e.preventDefault();

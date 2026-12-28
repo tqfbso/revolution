@@ -20,6 +20,7 @@ import {
 } from '../sim/world';
 import { spentLine } from './team';
 import { saveLastBattle } from './menu';
+import { esc } from './wire';
 import type { Snapshot } from '../worker/protocol';
 
 const TICKS_PER_SECOND = 20;
@@ -28,6 +29,8 @@ export interface DebriefPlayer {
   /** "You", "Player 2"… */
   name: string;
   role: string;
+  /** The army he plays in. In versus the players of each army are listed apart. */
+  army: number;
 }
 
 const clock = (ticks: number): string => {
@@ -181,18 +184,29 @@ export class Debrief {
           mvp = p;
         }
       }
+      const line = (p: DebriefPlayer, k: number): string => {
+        const o = STAT_SEAT0 + STAT_STRIDE * k;
+        return (
+          `<div class="seat stat${k === mvp ? ' mvp' : ''}"><b>${esc(p.name)}${k === mvp ? ' · MVP' : ''}</b>` +
+          `<span>${p.role}</span><span>${st[o + STAT_KILLS]}</span>` +
+          `<span>${st[o + STAT_KILL_POINTS]}</span><span>${st[o + STAT_LOST]}</span></div>`
+        );
+      };
+      // Players against players: each army's players under its own name, yours first.
+      const armies = [...new Set(players.map((p) => p.army))].sort((a, b) =>
+        a === me ? -1 : b === me ? 1 : a - b,
+      );
+      const split = armies.length > 1;
       html +=
         `<div class="col" style="gap:10px">` +
         `<div class="seat stat h"><b>Player</b><span>Role</span><span>Destroyed</span><span>Points</span><span>Lost</span></div>` +
-        players
-          .map((p, k) => {
-            const o = STAT_SEAT0 + STAT_STRIDE * k;
-            return (
-              `<div class="seat stat${k === mvp ? ' mvp' : ''}"><b>${p.name}${k === mvp ? ' · MVP' : ''}</b>` +
-              `<span>${p.role}</span><span>${st[o + STAT_KILLS]}</span>` +
-              `<span>${st[o + STAT_KILL_POINTS]}</span><span>${st[o + STAT_LOST]}</span></div>`
-            );
-          })
+        armies
+          .map(
+            (a) =>
+              (split
+                ? `<div class="seat stat h"><b>${a === me ? 'Your army' : `${ARMY[a] ?? 'Army'} army`}</b></div>`
+                : '') + players.map((p, k) => (p.army === a ? line(p, k) : '')).join(''),
+          )
           .join('') +
         `<p class="small">A unit fights for the player who last ordered it directly. ` +
         `Units nobody has ordered count for the army only.</p>` +
