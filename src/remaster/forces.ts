@@ -67,6 +67,8 @@ const FALLEN = 420;
 const APART = 1.25;
 /** radians a second a hull comes round */
 const TURN = 2.6;
+/** m/s from which a shadow that is one picture old is seen to shake under its vehicle */
+const FAST = 5;
 /** seconds from its last shot in which a squad is still fighting */
 const FIGHT = 5;
 
@@ -85,6 +87,9 @@ interface Car {
   body: Body;
   yaw: number;
   shot: number;
+  /** the last picture it was in, and from one link of its tracks to the next, 0 on wheels */
+  frame: number;
+  link: number;
 }
 interface Plane extends Flyer {
   gen: number;
@@ -178,6 +183,8 @@ export interface Forces extends Painter {
   group: THREE.Group;
   /** what is on the move, for whatever gives way to it */
   onMove: ((x: number, z: number) => void) | null;
+  /** A vehicle near the camera drives so fast that its shadow must be drawn with every picture. */
+  fast: boolean;
   /** what is told of a round that may have hit a wall: where, and how big a hole it makes */
   onStrike: ((x: number, y: number, z: number, r: number) => void) | null;
   draw(eye: THREE.PerspectiveCamera): void;
@@ -399,11 +406,16 @@ export async function forces(
         body: body(make, o.i % 50, 0, o.alive || o.dead < 3 ? 0 : 1),
         yaw: o.heading,
         shot: -99,
+        frame,
+        link: machines.shapes[make].axles.length > 4 ? machines.shapes[make].pitch : 0,
       };
       c.body.paint = luckOf(o.i, 3);
       cars.set(o.i, c);
     }
     const b = c.body;
+    // It drove on while nobody looked: it is there now, and does not rush to catch up.
+    if (c.frame < frame - 1) b.fresh = true;
+    c.frame = frame;
     const tank = o.kind === KIND_TANK;
     const lobs = o.kind === KIND_ARTILLERY;
     const fired = now - o.since;
@@ -418,8 +430,10 @@ export async function forces(
     spot.yaw = c.yaw;
     spot.speed = o.speed / UNIT;
     const paved = onRoad(spot.x, spot.z);
-    ride(b, spot, dt, town.height, paved, b.make === 'pickup' ? 1.35 : tank || lobs ? 0.8 : 1);
+    const soft = b.make === 'pickup' ? 1.35 : tank || lobs ? 0.8 : 1;
+    ride(b, spot, dt, town.height, paved, soft, c.link);
     const pace = Math.abs(b.pace);
+    if (pace > FAST && farFrom(b.x, b.z) < 220) view.fast = true;
     if (pace > 0.4) view.onMove?.(b.x, b.z);
     if (o.alive) {
       const aim = Number.isNaN(o.aim) ? (o.since < 4 ? null : 0) : near(o.aim - b.yaw);
@@ -573,11 +587,13 @@ export async function forces(
   const view: Forces = {
     group,
     onMove: null,
+    fast: false,
     onStrike: null,
     begin(seconds, step) {
       now = seconds;
       dt = Math.min(step, 0.1);
       frame++;
+      view.fast = false;
       men.length = things.length = flying.length = 0;
       tubes.count = 0;
       drones.begin();

@@ -146,6 +146,7 @@ export async function openStage(
     },
     render() {
       if (day.behind(performance.now())) return;
+      day.fast = army.fast;
       day.render();
     },
     pace(now, since) {

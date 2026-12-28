@@ -1715,12 +1715,15 @@ export class UnitView {
     o.heading = this.headingGoal[i];
     o.aim = aim;
     o.target = this.aim[i];
-    o.speed = this.moving[i]
-      ? Math.hypot(
-          this.curr[2 * i] - this.prev[2 * i],
-          this.curr[2 * i + 1] - this.prev[2 * i + 1],
-        ) * TICK_RATE
-      : 0;
+    // Nothing drives while the battle is paused or waits for a friend's orders.
+    const live = seconds * 1000 - this.snapshotTime < 4 * TICK_MS;
+    o.speed =
+      live && this.moving[i]
+        ? Math.hypot(
+            this.curr[2 * i] - this.prev[2 * i],
+            this.curr[2 * i + 1] - this.prev[2 * i + 1],
+          ) * TICK_RATE
+        : 0;
     o.since = seconds - this.shotAt[i];
     o.dead = seconds - this.diedAt[i];
     o.hp = this.hp[i] / 255;
